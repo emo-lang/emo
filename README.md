@@ -10,305 +10,178 @@ Emo is **clean, explicit, and intuitive**. It draws on three decades of open-sou
 
 - **Highly expressive syntax.** Code should read naturally and say what it means.
 - **Principle of least surprise.** The language rules should match programmer intuition; things should work the way you expect them to.
-- **Multiple compilation targets.** Emo compiles to native executables, to WebAssembly, to other languages such as TypeScript, to the BEAM virtual machine, and to bare metal (the `qemu` target — see EmoOS).
+- **Multiple compilation targets.** Emo compiles to native executables (the `c` target), to WebAssembly, and to bare metal (the `riscv64` target — see EmoOS). The interpreter runs a program directly, no artifact needed; [`docs/demo-targets.md`](docs/demo-targets.md) walks one project through all three build targets.
 
-## Syntax
+## Install
 
-Emo's syntax favors explicitness: everything is visibly what it is — a call looks like a call, a return is written out, a block has one shape.
-
-- **Calls always use explicit parentheses, juxtaposed to the callee.** No optional-parenthesis calls; every call is visibly a call, keeping code readable for beginners and the parser free of ambiguity resolution. The parentheses must touch the callee — `f (a)` with a space in between is an error, never silently a call.
-- **A call may take a trailing block as its final argument.** Right after the closing parenthesis, a block attaches to the call: `page(title: "Home") { ... }` passes a zero-parameter block, and `list(users) -> (user User) { ... }` passes a parameterized one. The block must touch the call, exactly like the parentheses — this is the single notation behind UI trees and callbacks.
-- **Blocks have a single form**: `{ ... }` and `-> (x) { ... }` — the latter being the parameterized block and the anonymous function.
-- **Functions and methods are defined with `def`**, uniformly at top level and inside classes. `def` is the named form of the arrow block: `def total(cart Cart) Decimal { ... }` pairs with `const total = -> (cart Cart) { ... }`.
-- **Bindings are `const` (immutable) or `var` (mutable, block-scoped)** — constants versus variables, self-explanatory by wording. `var` bindings cannot escape their block; capturing one in a closure that outlives the block is a compile error.
-- **Arguments can be passed by position or by name.** Given `def hello(name String)`, both `hello("world")` and `hello(name: "world")` are valid calls. Named form is the natural shape for props and options: `page(title: "Home") { ... }`.
-- **Type annotations are postfix, separated by a space**: parameters as `name String`, return types as `def full_name() String`. **Function signatures always carry explicit types — parameters and return types alike**; signatures are contracts, and contracts are checked strictly. `init` is exempt — it returns the class it constructs. Arrow blocks (`-> (cart Cart) { ... }`) always take annotated parameters but infer their return types; when inference fails, the compiler reports an error asking for an explicit annotation. Elsewhere, annotations remain optional (see Type System).
-- **Predicate methods end in `?`**: `def is_older?() Bool` reads naturally at the call site.
-- **`return` is always explicit** — there is no implicit "last expression is the return value" rule.
-- **`if` has exactly one shape.** `if <cond> { ... }` with an optional `else { ... }` — there is no `else if`, `elif`, or any chaining form; a further test is an `if` visibly nested inside the `else` block. Like all control flow, `if` is a statement.
-- **`case` matches a value against patterns.** Branches are `pattern -> { ... }`, first match wins, and a branch may carry a guard: `Color.red when signal.is_bright?()`. Patterns are enum members by qualified name (`Color.red` — a bare lowercase name is a binding pattern, since members and variables share the lowercase space), literals matching by value, and `_` matching anything. Like all control flow, `case` is a statement: results leave a branch through explicit `return` or binding. A scrutinee that matches no branch is a runtime error — never a silent skip.
-- **Tuples are `(a, b, c)`.** Fixed-length, heterogeneous, immutable values that compare element-wise; the annotation form mirrors the literal — `(Int, String)`. The paren rule resolves by content, with no trailing-comma forms: a comma makes a tuple (`()`, `(a, b)`); a single operator-free value in parentheses is a one-element tuple (`(a)` — grouping a lone value is meaningless); an expression containing operators is a group (`(sum * 3)`, `x && (y || z)`). `(a,)` is a syntax error — the one-element tuple is written `(a)` — and so is a `(` directly opening onto a `(`: `((x))` and `f((a, b))` never parse; an inline tuple argument is bound to a name first. Nesting after a comma is legal and never adjacent: `(a, (b, c))`. In `case` patterns, parentheses are always tuple patterns, destructuring by position: `(Color.red, count) -> { ... }`.
-- **Naming follows a strict case convention, enforced by the compiler.** All types start with an uppercase letter — built-in ones (`String`, `Int`, `Bool`, `Float`, `Char`) and user-defined ones alike (`class Foo`, `interface Bar`, exceptions as in `class Exception`). Everything else — variables, keywords, function names — is lowercase, and function names use snake_case only; camelCase is not allowed.
-- **Strings are always double-quoted, with a single interpolation form.** `"hello, ${name}"` — the braces hold any expression. Escapes are the minimal set `\n \r \t \\ \' \"`. Single quotes denote the `char` type: `'a'` is a character, `"a"` is a String of length one.
-- **`print(value)` writes one line of output** — the value's `.to_string()` rendering plus a newline. Every primitive implements `.to_string()`, and interpolation uses the same rendering.
-- **Comments are `//` to end of line; there are no block comments.**
-
-### Classes
-
-`class` is the single notation for user-defined types: methods live inside the class body, next to the type they belong to.
-
-```emo
-class User {
-  def init(name String, age Int) {
-    self.name = name
-    self.age = age
-  }
-
-  def full_name() String {
-    return self.name + " " + self.age.to_string()
-  }
-
-  def is_older?() Bool {
-    return self.age > 35
-  }
-}
-```
-
-- **`init` is the only window where fields are assigned.** Fields come into existence through `self.x = ...` inside `init`; assigning to `self.x` anywhere else is a compile error. Classes are therefore immutable value types: instances are copied on assignment (copy-on-write under the hood), and two instances with equal content are `==`.
-- **`self` is passed implicitly and used explicitly** — no `self` in signatures, but always spelled out in bodies (`self.name`), so fields never blur with local variables.
-- **No inheritance — neither single nor multiple.** Reuse is served by duck-typed functions, composition, and interfaces instead of class hierarchies.
-
-### Interfaces
-
-Polymorphism is structural: an `interface` declares a set of method signatures, and any class whose shape matches satisfies it — with no `implements` declaration.
-
-```emo
-interface Greeter {
-  def greet() String
-}
-
-class English {
-  def greet() String {
-    return "Hello"
-  }
-}
-
-def welcome(g Greeter) String {
-  return g.greet()
-}
-```
-
-- Interfaces belong to the consumer: an implementation does not need to know the interface exists.
-- Interfaces are compile-time contracts: the checker verifies shapes at annotated positions, while runtime dispatch stays duck-typed with zero overhead.
-- Narrowing applies uniformly: `if g.is(Greeter) { ... }` works for interfaces as it does for classes.
-
-### Enums
-
-An enum is a closed, nominal set of named values — nothing more. Carrying data on members is deliberately excluded as an anti-pattern: when a value must be one of a known set with data attached, the idiomatic shape is an enum tag carried in a tuple — `(Outcome.ok, value)` — destructured directly in `case` and `receive`. Polymorphic data heavier than that is classes organized by an interface, and failure paths are exceptions.
-
-```emo
-enum Color { red, green, blue }
-```
-
-- Members are the only values of the type — there is no way to construct an enum value from outside the set.
-- Members are immutable values: comparable with `==`, hashable, usable as map keys.
-- Matching an enum in `case` must cover every member; the checker reports the missing members wherever the type is decidable.
-
-### Exceptions
-
-Errors are exceptions. An exception is an ordinary class instance, raised like this:
-
-```emo
-raise Exception.new(message: "something went wrong")
-```
-
-Uncaught exceptions kill only the offending process, and supervision is library-level (see Concurrency). There are no checked exceptions.
-
-### Mutability
-
-Mutability is layered, and every layer is explicit:
-
-- `const` bindings never change; `var` bindings are mutable within their block and cannot escape it.
-- Arrays are immutable values: length is fixed and contents are never changed in place — operations that transform an array return a new one, and `==` compares element-wise.
-- Class fields are assigned only inside `init` and freeze afterwards.
-- Long-lived mutable state — per process — lives in a `Box`: `Box.new(0)` constructs, `box.read()` reads, `box.replace(v)` replaces — deliberately nothing else. Sending a Box to another process delivers a snapshot copy, so mutability never crosses a process boundary.
-
-## Type System
-
-Emo is gradually typed: **types are dynamic at runtime, but statically checked at compile time**.
-
-- Runtime semantics are dynamically typed — every value carries a type tag. This aligns natively with BEAM and keeps everyday code free of type ceremony.
-- The compiler has a built-in type-checking pass. Annotations are optional across the language — except on function signatures, where parameters and return types are both explicit — and unannotated code is still inferred and checked, reporting only errors that are certain; annotated code is checked strictly.
-- Typing is structural and flow-sensitive — after `if user.is(Admin)`, `user` is narrowed to `Admin` — matching duck-typing intuition.
-- There is no generics machinery: no generic definition syntax and no type-constraint system. Parameterized types exist only as annotation vocabulary (e.g. `Array[User]`, `Box[Int]`) serving the checker and library signatures; application code relies on inference and rarely sees any type spelling at all. A parameter that receives a block is annotated `Block`.
-- Strictness defaults high and can be relaxed explicitly.
-- Type information feeds back into performance: modules with sufficiently complete type knowledge can be specialized (unboxed representations, direct dispatch) on the native backend.
-
-## Modules and Visibility
-
-Emo's module system is fully structural: no `import`, no `export`, no visibility keywords, and no naming conventions carrying visibility. **The directory tree is the module tree:**
-
-```
-shop/
-  order.emo           # module shop.order
-  pricing.emo         # module shop.pricing
-  internal/
-    discounts.emo     # module shop.internal.discounts — subtree-private
-  checkout.emo        # module shop.checkout
-```
-
-- **The path is the module.** A file automatically becomes the module at its path — no registration, no declaration.
-- **References are qualified paths.** Nothing is imported; paths are used directly, like URLs. When a path is long, an ordinary `const` binding aliases it — no new syntax, since an import statement was only ever an alias assignment:
-
-  ```emo
-  const order = shop.order
-
-  def checkout(cart Cart) Decimal {
-    const total = order.total(cart)
-    return total
-  }
-  ```
-
-- **Visibility is structural.** Definitions inside functions and blocks are private by scoping; module-level definitions are public (addressable by their qualified paths); and an `internal/` directory is subtree-private, enforced by the compiler — everything under `shop/internal/` is usable within `shop` and its descendants, and a compile error anywhere else.
-- **The dependency graph is explicit.** Path references are the dependency declarations, giving automatic module discovery, incremental compilation, and compile-time cycle detection.
-
-## Package Management
-
-Packages slot directly into the module system: a package name becomes a top-level module path prefix. There is no `install` step for libraries — dependency resolution is a side effect of building. Using a package is `require`:
-
-```emo
-require "acme/json_tools"
-
-def parse_config(text String) Json {
-  return json_tools.parse(text)
-}
-```
-
-- **`require` is a file-level statement that brings the package's short name into scope.** It needs no counterpart on the package side — a package's public surface is simply its module tree. Fully qualified paths are always available.
-- **`require` pairs with the manifest, strictly.** Requiring a package that is missing from `deps` is a compile error — strictness comes first, and the manifest changes only by explicit action.
-
-- **Central registry, with configurable endpoints.** Packages are addressed by `name@version` through a central registry, backed by a global content-addressed cache shared across projects — no per-project dependency copies. The registry endpoint is read from the `EMO_REGISTRY` environment variable — set it globally or per project — serving private and on-premises distribution; unset, the standard library's bundled registry ships with the compiler and serves by default.
-- **Scoped package names.** Third-party packages are named under a scope prefix, so ownership is explicit and name squatting has no ground to stand on; the scope prefix becomes the module path prefix. The official standard library alone owns the top-level short names (`json.decode()`, `http.get(url)`).
-- **The manifest is an Emo config file**, written in the restricted profile (terminating, hermetic, side-effect free). **Dependencies are exact versions** — the version a package is developed and tested against — and **targets declare which compilation targets the package supports**:
-
-  ```emo
-  package {
-    name = "acme/json_tools"
-    version = "0.1.0"
-    targets = ["native", "wasm"]
-
-    deps {
-      json = "2.3.1"
-      http = "1.4.2"
-    }
-  }
-  ```
-
-- **Versions are semantic (major.minor.patch), resolved by Minimal Version Selection (MVS).** When different packages require different versions of the same dependency, the smallest version satisfying every requirement wins — for exact requirements, the highest one named. Upgrades are always explicit actions. The lockfile (`emo.lock`) records the resolution with checksums and belongs in version control; `emo deps resolve` writes it, `emo deps update` regenerates it after a pin changes, `emo deps list` reads it — building never rewrites it silently.
-- **Target compatibility is checked at resolution time.** A dependency that does not support the target being built fails resolution with a clear error, not midway through compilation.
-
-## Concurrency
-
-Emo ships with a native concurrency model built around **processes and message passing**, in the spirit of the actor model. This choice is deliberate: it maps natively onto BEAM processes, while the native backend implements it with a scheduler built on OCaml 5 effects — the same foundation proven by runtimes such as Eio.
-
-The concurrency semantics are shaped by the following decisions:
-
-- **`do` starts a process and yields its pid.** `do work(item)` runs the call in a new process; the value of the `do`-expression is the new process's pid, and the call's own result is discarded.
-- **`pid <- message` sends.** `<-` delivers a message to a process's mailbox, and is always written with a space on each side — a juxtaposed `a<-b` is a syntax error rather than a guess, and comparison against a negated value is `a < -b`.
-- **`receive` takes the same branches as `case`.** `receive { ... }` scans the mailbox for the first message matching any branch; non-matching messages stay queued, and the process blocks while nothing matches — selective receive comes from ordinary patterns, with no separate mechanism.
-- **A process learns its own pid with `self_pid()`.** The idiomatic reply pattern is one line — `sender <- (self_pid(), request)` — with the tuple destructured right in the receiver's branch pattern. Pids are opaque values of type `Pid` that compare by identity and render as `<pid 3>`.
-- **`halt()` stops the current process.** So does an unhandled error, and either kills only the offending process; core provides the process-exit signal a supervisor needs and nothing more — kill, wait, and restart policies are library territory.
-- Message passing is the core concurrency primitive; shared-memory primitives are not part of the core semantics.
-- Data is immutable by default, so messages can be passed by copying on BEAM and by reference on the native backend while keeping identical observable semantics.
-- Tail calls are guaranteed; recursion is the idiomatic shape of a receive loop.
-- Crash isolation and supervision are library-level on both backends: an unhandled error kills only the offending process.
-
-## Networking
-
-Networking is a first-class citizen: nearly every modern program talks over the network. Emo provides a unified asynchronous networking API, implemented on each backend by its native facilities:
-
-- **Native (OCaml)**: an effects-based scheduler on top of io_uring (Linux), kqueue (macOS), and IOCP (Windows), with libuv as the portable fallback — the same foundation as the concurrency runtime.
-- **BEAM**: `gen_tcp` / `gen_udp` / `ssl`, one process per connection.
-- **Wasm**: WASI sockets, or fetch/WebSocket in the browser.
-- **TypeScript**: the target runtime's net/HTTP modules.
-
-The API is **direct style**: network calls look like ordinary blocking calls, and the scheduler switches processes under the hood. There is no `async`/`await` and therefore no function coloring — any function can perform IO, and the API ecosystem stays single-tracked. Timeouts are seconds, and every failure — refused connection, unresolvable name, exceeded deadline, closed socket — raises an ordinary Emo exception whose message states the peer, the operation, and the reason.
-
-The core library's socket surface is the `net` module; the standard library's HTTP lives in `http`:
-
-- **Sockets.** `net.connect(host, port, timeout)`, `net.connect_unix(path, timeout)`, `net.tls_connect(host, port, timeout)`, and `net.tls_connect_insecure(host, port, timeout)` — certificate verification is on by default, and the insecure variant is the explicit, visibly dangerous opt-out — return a `TcpConn`. `net.listen(host, port)`, `net.listen_unix(path)`, and `net.listen_tls(host, port, cert_path, key_path)` return a `TcpListener`; `net.udp_bind(host, port)` returns a `UdpSocket`; `net.resolve(host)` resolves a name to its addresses.
-- **Connections.** `read_line()`, `read_exactly(n)`, `read_all()`, `write(data)`, and `close()` — a graceful close delivers pending writes first. `set_timeout(seconds)` bounds the operations that follow (the default is no timeout; `0.0` waits indefinitely). A listener serves `accept()` and reports `port()`; a datagram socket `send_to(host, port, data)`s and `recv_from()`s, and reports `port()`.
-- **HTTP.** `http.get(url)`, `http.post(url, body)`, `http.put(url, body)`, `http.delete(url)`, and the general `http.request(method, url, headers, body, timeout)` return an `HttpResponse` carrying `status`, `headers`, and `body`. Redirects are never followed: a 3xx is a response like any other, and following it is the caller's explicit move. On the server, `http.serve(listener) -> (conn TcpConn) { ... }` is the process-per-connection helper, and `http.serve_requests(listener) -> (req HttpRequest) { ... }` parses each request and writes the handler's `HttpResponse` back — the handler is an ordinary Emo function.
-
-Layering is conventional: sockets (TCP/UDP/Unix domain, plus TLS) live in the core library, and HTTP (client and server) is part of the standard library. TLS starts as an OpenSSL binding on the native backend, with a pure-OCaml TLS stack as an optional alternative.
-
-## Native Builds
-
-`emo build` compiles a program to a standalone native binary — one command, one executable, no separate install step for applications:
+One line, on macOS or Linux (WSL2 included) — the script detects the platform, downloads the latest release, verifies its SHA256, and installs to `~/.emo/bin`:
 
 ```console
-$ emo build main.emo -o myapp
-built myapp
+curl -fsSL https://www.emo-lang.cn/cdn/install.sh | sh
 ```
 
-- **The runtime ships inside the binary.** The scheduler and the networking stack are libraries of the backend: a program that spawns processes and serves HTTP runs identically compiled, with no interpreter and no runtime download.
-- **The compiled output is held to the interpreter's standard.** Every example compiles to a binary whose output matches `emo run` byte-for-byte — asserted in CI, not assumed.
-- **Types feed performance.** Functions whose types are fully known compile to specialized native code — unboxed numbers, direct calls — while regions the checker cannot pin down keep dynamic semantics. `benchmarks/` records the numbers (the same fully annotated program runs measurably faster specialized than with `--no-specialize`).
-- **Builds are incremental.** The build caches by content hash: an unchanged program (and unchanged runtime) rebuilds without invoking the toolchain, and the build reports `(cached)`.
-- **C interop is a `foreign def`.** The declaration names the C symbol and marshals through generated C wrappers:
+Prebuilt archives work too. They cover Apple Silicon Macs and Linux on x86_64 and aarch64 — Intel Macs are not a shipping target. The binary carries the standard library inside it — nothing else to install (a C compiler joins the picture when you build with `emo build -t c`). Grab the archive for your platform from the [download site](https://www.emo-lang.cn/cdn/dist/releases.json), then:
 
-  ```emo
-  foreign def sqrt(x Float) Float = "sqrt"
-  ```
+```console
+$ unzip emo-<version>-macos-arm64.zip
+$ ./emo-<version>-macos-arm64/bin/emo run hello.emo
+```
 
-  `Float`, `String`, and `Bool` cross the boundary today; other types are refused by the checker. Link additional C libraries with `--cclib` (`emo build main.emo --cclib m`). Foreign definitions run only in compiled programs — `emo run` refuses them.
-- **The build requires the OCaml toolchain** — the same one that builds Emo itself; there is no second compiler to install.
+Windows: WSL2 is the supported path — install inside WSL as you would on Linux; a native Windows build is pending the runtime port (see `docs/toolchain-distribution.md`).
 
-## Configuration
-
-Emo is its own configuration language: a config file is just an Emo expression, and loading it means evaluating that expression. No separate format to learn — blocks, literals, string interpolation, and method calls are all available to configuration.
-
-Config files are evaluated in a restricted profile:
-
-- **Termination is guaranteed** — unbounded loops are disabled and iteration is bounded.
-- **Evaluation is hermetic** — the result depends only on the file's content and explicitly declared inputs; no hidden file-system or network access.
-- **Side-effect free** — evaluating a config produces data, nothing else.
-
-Because the type checker is built in, configuration schemas are just type annotations checked by the same pass — no second schema language needed.
-
-For interop with the outside world, JSON/YAML/TOML remain supported as exchange formats: the standard library reads and writes them, with Emo as the source of truth and those formats as export products.
+Wherever you installed from, `emo doctor` checks the environment per target and names what is missing.
 
 ## EmoUI
 
-[EmoUI](https://github.com/emo-lang/emo-ui) is the component-based UI framework written in Emo: UIs composed as trees of components that render from reactive state. Emo's syntax is shaped to serve it, and the principle is **no template language — the UI is plain Emo code**, the same philosophy as configuration. A component tree is nested calls with blocks (illustrative syntax):
+[EmoUI](projects/emo-ui) is the component-based UI framework written in Emo: one declarative tree of components rendering on a macOS/AppKit window and a GTK 4 window. Emo's syntax is shaped to serve it, and the principle is **no template language — the UI is plain Emo code**, the same philosophy as configuration. A component tree is nested calls over an explicit `Array[ui.Node]`:
 
 ```emo
-page(title: "Home") {
-  navbar() {
-    logo()
-    menu(routes)
-  }
+def card(user User) ui.Node {
+  return ui.row([
+    ui.image(user.avatar(), ui.style().with_width(32.0)),
+    ui.text(user.name(), ui.style())
+  ], ui.style().with_gap(8.0))
+}
 
-  list(users) -> (user User) {
-    card(user) {
-      text(user.name)
-      text(user.bio)
-    }
+def inbox(users Array[User]) ui.Node {
+  const rows = ArrayBuilder.new()
+  for var i = 0; i < users.length(); i = i + 1 {
+    rows.push(card(users[i]))
   }
+  return ui.column([
+    ui.text("Inbox", ui.style()),
+    ui.column(rows.to_array(), ui.style().with_padding(12.0))
+  ], ui.style())
 }
 ```
 
-Everything here is ordinary syntax (see Syntax): calls with explicit parentheses, single-form blocks, named arguments. A component tree consists of plain function calls — components are defined as functions (`def card(user User) Component { ... }`), or as classes exposed through a same-named lowercase factory function (`def card(user User) Component { return Card.new(user) }`). From the caller's side, every component is a lowercase function; capitalized types are never invoked, and `.new` never appears in a tree. One rule specific to this domain: structured literals are immutable, so props and component trees are plain immutable data.
+Everything here is ordinary syntax (see [`docs/intro/syntax.md`](docs/intro/syntax.md)): calls with explicit parentheses, named arguments, immutable data. Children are an argument, never a block: a trailing block is for callbacks and iteration, and where it produces a value it returns it. A child list that is not known until it is walked is built with the language's `ArrayBuilder` and handed over as `to_array()`. There is no implicit child collection, and components are ordinary functions — capitalized types are never invoked, and `.new` never appears in a tree.
 
-Reactivity is explicit rather than implicit:
+The framework is settled design:
 
-- Reactivity primitives live in the standard library with explicit, predictable semantics — no hidden dependency graphs.
-- Compiler awareness optimizes them: statically decidable updates compile into targeted refreshes instead of runtime diffing.
+- **One tree type.** `ui.Node` is an interface; `Column`, `Row`, `Text`, `Button`, `TextInput`, `Image`, `Spacer` and `Scroll` are structs with typed props, reached through lowercase constructors (`ui.column`, `ui.text`, `ui.button`, …). A name means the same component on every backend.
+- **Typed styles.** `ui.Style` is a typed value built by `ui.style()` and copied with `with_padding`, `with_gap`, `with_align`, `with_grow`, `with_width` and `with_height` — no stringly map and no default parameters. Its properties are the portable layout vocabulary each backend maps onto its platform's own layout engine.
+- **Elm state.** An application is a model, a pure `update`, a pure `view`, and a backend: `ui.run(view, update, model, backend)`. `view` receives the loop's `Registry`, registers each typed message with `reg.on(msg)` — or a field's factory with `reg.on_input(name, make)`, one stable tag per field for its text and its keys — and gets back the tag the backend delivers; the application's types never cross the backend seam.
+- **One backend seam.** A backend implements `ui.Backend` — `mount(root, events)`, `patch(old, new)`, `run()` — and knows an event as `deliver(tag, text, key)`: a click is `("", 0)`, a field's typed text rides as the text, a key the toolkit does not consume rides as the key on the focused field's tag, and a backend that owns the widget keeps a person's keystrokes across renders. The backend packages are `ui_macos` and `ui_gtk`, plus the headless `ui.debug`.
+- **One app, every backend.** `emo/ui_corpus` is a shared application the gates run unchanged on every backend — its form takes typed text, and one typed step runs on every entry; its debug entry produces identical bytes on both hosted targets `c` and `wasm`.
 
-These decisions interlock with the core design: props are checked by the built-in type checker (gradual typing), UI events are process messages (a UI process plus its mailbox yields the Elm architecture on top of Emo's concurrency), and platform backends only consume the component tree and its reactive updates — the language layer knows no platform details.
+EmoUI is a project of its own under [`projects/emo-ui/`](projects/emo-ui), not a standard-library package, because its native backends carry per-platform shims and manifest fields (`.m`, `frameworks`, `pkg_config`) the standard library does not use. The package references live there: [`ui`](projects/emo-ui/docs/ui.md), [`debug`](projects/emo-ui/docs/debug.md), [`ui_macos`](projects/emo-ui/docs/ui_macos.md), [`ui_gtk`](projects/emo-ui/docs/ui_gtk.md), [`ui_corpus`](projects/emo-ui/docs/ui_corpus.md).
 
 ## EmoOS
 
 Emo's reach extends down to the operating system layer: the language is capable of writing a kernel, so that an Emo kernel plus an Emo shell — with EmoUI on top — forms a complete OS, EmoOS.
 
-The `qemu` compilation target is the bare-metal target. It assumes no OS, no libc, and no default runtime; it supports RISC-V and builds images bootable by QEMU — the kernel development loop is compile, boot, debug, with no hardware required.
+EmoOS is a project of its own under [`projects/emo-os/`](projects/emo-os) — its [README](projects/emo-os/README.md) holds the decided design and the [task tracker](projects/emo-os/docs/TASKS.md).
+
+The desktop above it is its own project too: [`projects/emo-desktop/`](projects/emo-desktop) — the composited-window GUI on EmoOS's gate, the single-language closure's next mile.
+
+## Emo Playground
+
+[`projects/emo-playground/`](projects/emo-playground) is the web app where a visitor writes Emo in the browser and runs it on the server — written in Emo, served by Emo's own `httpd`, running each submission through Emo's own interpreter under a `--curfew` the toolchain holds for it. Its [README](projects/emo-playground/README.md) holds the decided design and the [task tracker](projects/emo-playground/docs/TASKS.md).
+
+The `riscv64` compilation target is the bare-metal target. It assumes no OS, no libc, and no default runtime; it builds freestanding RISC-V images — the kernel development loop is compile, boot, debug, with no hardware required. QEMU is the target's default runner for that loop, not part of the target itself; the same image runs on real RISC-V hardware.
 
 Writing a kernel shapes the language in four ways:
 
 - **Layered core library.** `core` (integers, strings, tuples, control flow) has zero runtime dependencies and is the only layer available to kernel code; the standard library requires the runtime.
 - **Explicit memory primitives.** Raw memory access (`peek`/`poke` and friends) is provided as explicitly named library functions — dangerous operations are visibly dangerous.
 - **Pluggable runtime.** The GC, allocator, and scheduler are replaceable components on the bare-metal target, not injected defaults — a kernel may choose a minimal GC, arenas, or static allocation.
-- **Single-language closure.** The kernel builds with the `qemu` target while the shell and user programs build as ordinary native binaries — one language spanning both sides of the system.
+- **Single-language closure.** The kernel builds with the `riscv64` target while the shell and user programs build as ordinary native binaries — one language spanning both sides of the system.
 
 ## Implementation
 
 The reference implementation of Emo is written in OCaml 5. Self-hosting is explicitly not a goal: Emo's reference implementation stays in OCaml.
 
-Emo interoperates with C through OCaml's first-class C FFI: on the native backend, Emo binaries link directly against C libraries.
+Emo interoperates with C through `foreign def`: the `c` backend calls the symbol directly through the C ABI.
 
 ## Documentation
 
-Documentation lives under `docs/`. Chinese translations are maintained under `docs/zh-CN/`.
+Documentation lives under `docs/`, and this section is its complete map — design documents, guides, and API references. [`docs/main.md`](docs/main.md) is the narrative version: the three design axes, the documentation layout, and the reading paths. The Chinese translation of this page, documentation index included, is [`docs/zh-CN/README.md`](docs/zh-CN/README.md).
+
+### The language
+
+- [`docs/intro/syntax.md`](docs/intro/syntax.md) — the syntax: calls and their trailing blocks, `def` and bindings, control flow, values, and the type-definition constructs.
+- [`docs/reserved_words.md`](docs/reserved_words.md) — every reserved word, reserved literal, and built-in name the compiler holds back.
+- [`docs/intro/type-system.md`](docs/intro/type-system.md) — gradual typing, width-explicit numeric types, structural narrowing.
+- [`docs/intro/modules-and-visibility.md`](docs/intro/modules-and-visibility.md) — the directory tree as the module tree, `internal/` privacy, explicit dependencies.
+- [`docs/intro/package-management.md`](docs/intro/package-management.md) — packages as module prefixes, exact versions resolved by MVS, publishing.
+- [`docs/intro/concurrency.md`](docs/intro/concurrency.md) — processes and message passing: `do`, `<-`, `receive`.
+- [`docs/intro/networking.md`](docs/intro/networking.md) — the direct-style networking API over the `net` and `http` packages.
+- [`docs/intro/configuration.md`](docs/intro/configuration.md) — config as an Emo expression, evaluated in the restricted profile.
+- [`docs/intro/testing.md`](docs/intro/testing.md) — `emo test`, the `test/` convention, and the `expect_*` assertions.
+- [`docs/intro/native-builds.md`](docs/intro/native-builds.md) — `emo build`, the runtime inside the binary, and the `foreign def` C interop.
+- [`docs/intro/macros.md`](docs/intro/macros.md) — compile-time macros: the directives, the `Syntax` API, and the quote surface.
+- [`docs/lang/`](docs/lang/) — the language's core structures, one page each: `Array`, `ArrayBuilder`, `Atomic`, `Box`, `Bytes`, `List`, `Map`, `String`, `Tuple` — the surface, what refuses, and the behavior across processes; every runnable Emo block compiled to Wasm and run when the docs are checked. `emo man <Structure>` reads one in the terminal.
+
+### Guides
+
+- [`docs/intro/tour.md`](docs/intro/tour.md) — the language tour: a quick start and ten chapters, every runnable Emo block compiled to Wasm and run when the docs are checked.
+- [`docs/box-and-class.md`](docs/box-and-class.md) — where mutable state belongs: choosing between `var`, `struct`, `class`, `Box`, and `Atomic`, with runnable examples.
+- [`docs/emo-ui/intro.md`](docs/emo-ui/intro.md) — getting started with EmoUI: a Hello, World window and a counter, both with complete code.
+- [`docs/httpd-guide.md`](docs/httpd-guide.md) — the web-server guide: from a ten-line `httpd.serve` to a JSON API with process-owned state, middleware, and graceful shutdown.
+- [`docs/emosh-guide.md`](docs/emosh-guide.md) — `emosh`, the command interpreter written in Emo: pipelines, redirections, expansion, and the builtins.
+- [`docs/plot-guide.md`](docs/plot-guide.md) — drawing charts with the `plot` package: the whole public API, with examples.
+- [`docs/playwright-guide.md`](docs/playwright-guide.md) — driving a real browser from Emo with the `playwright` package.
+- [`docs/macro-guide.md`](docs/macro-guide.md) — the task-oriented macro walkthrough: recipes and the error table.
+- [`docs/emo-testing-guide.md`](docs/emo-testing-guide.md) — the detailed testing guide: discovery, the four assertion builtins, reporting, and isolation.
+- [`docs/lsp.md`](docs/lsp.md) — the language server, `emo-lsp`, and the editor integrations.
+
+### Compilation targets and the toolchain
+
+- [`docs/c-backend.md`](docs/c-backend.md) — the C backend: emitted C, the C runtime, and the C FFI.
+- [`docs/demo-targets.md`](docs/demo-targets.md) — running one scaffolded project on every target, including how `wasm` and `riscv64` artifacts are executed.
+- [`docs/runtime-and-freestanding.md`](docs/runtime-and-freestanding.md) — what "runtime" and "freestanding" mean, and how they map to Emo's targets.
+- [`docs/toolchain.md`](docs/toolchain.md) — building and installing the `emo` CLI.
+- [`docs/toolchain-distribution.md`](docs/toolchain-distribution.md) — how the toolchain is distributed: the install channels, `emo doctor`, and signing.
+- [`docs/numeric-width.md`](docs/numeric-width.md) — width-explicit numeric types on every target.
+- [`docs/var-escape.md`](docs/var-escape.md) — the `var`-escape rule.
+- [`docs/raw-memory.md`](docs/raw-memory.md) — `peek`/`poke` and the raw-memory surface.
+- [`docs/atomics.md`](docs/atomics.md) — `Atomic`, the synchronized sibling of `Box`.
+- [`docs/gc-heap.md`](docs/gc-heap.md) — the GC heap's arena, object model, and the collector written in Emo.
+
+### The standard library
+
+- [`docs/stdlib.md`](docs/stdlib.md) — the tour: every package, what it is for, and the surface it exposes.
+- [`docs/stdlib/`](docs/stdlib/) — the per-package API references. Grouped roughly:
+  - **Formats and text** — [`json`](docs/stdlib/json.md), [`yaml`](docs/stdlib/yaml.md), [`toml`](docs/stdlib/toml.md), [`xml`](docs/stdlib/xml.md), [`csv`](docs/stdlib/csv.md), [`template`](docs/stdlib/template.md), [`config`](docs/stdlib/config.md), [`dom`](docs/stdlib/dom.md), [`base64`](docs/stdlib/base64.md), [`hex`](docs/stdlib/hex.md).
+  - **Numbers and charts** — [`float`](docs/stdlib/float.md), [`math`](docs/stdlib/math.md), [`fastmath`](docs/stdlib/fastmath.md), [`quad`](docs/stdlib/quad.md), [`plot`](docs/stdlib/plot.md).
+  - **Systems and IO** — [`file`](docs/stdlib/file.md), [`os`](docs/stdlib/os.md), [`dotenv`](docs/stdlib/dotenv.md), [`bufio`](docs/stdlib/bufio.md), [`term`](docs/stdlib/term.md), [`net`](docs/stdlib/net.md), [`http`](docs/stdlib/http.md), [`httpd`](docs/stdlib/httpd.md), [`valkey`](docs/stdlib/valkey.md), [`websocket`](docs/stdlib/websocket.md), [`playwright`](docs/stdlib/playwright.md), [`wayland`](docs/stdlib/wayland.md), [`sync`](docs/stdlib/sync.md), [`time`](docs/stdlib/time.md), [`slog`](docs/stdlib/slog.md), [`syscall`](docs/stdlib/syscall.md) (the EmoOS gate's user side).
+  - **Runtime and data** — [`crypto`](docs/stdlib/crypto.md), [`rand`](docs/stdlib/rand.md), [`uuid`](docs/stdlib/uuid.md), [`sql`](docs/stdlib/sql.md), [`sqlite3`](docs/stdlib/sqlite3.md), [`postgres`](docs/stdlib/postgres.md), [`gc`](docs/stdlib/gc.md), [`wasm`](docs/stdlib/wasm.md).
+
+The standard-library overview, every page under `docs/stdlib/`, the introduction pages, and the core-structure pages are embedded into the compiler binary at build time; `emo man <page>` reads one — laid out for a terminal, printed as markdown when piped — and `emo man` lists them. Edit the Markdown there and the manual follows.
+
+### Projects
+
+Each project has its own documentation beside its code:
+
+- **EmoUI** — [`projects/emo-ui/docs/`](projects/emo-ui/docs/README.md): the component framework for macOS and GTK 4.
+- **EmoOS** — [`projects/emo-os/`](projects/emo-os/README.md): the kernel, the shell, and the path to a complete operating system.
+- **Emo desktop** — [`projects/emo-desktop/`](projects/emo-desktop/README.md): the composited-window GUI on EmoOS's gate.
+- **EmoDB** — [`projects/emo-db/`](projects/emo-db/README.md), with the design record in [`docs/emo-db.md`](docs/emo-db.md): one SQL surface over two engines.
+- **Emo shell** — [`projects/emo-shell/`](projects/emo-shell/), with the guide in [`docs/emosh-guide.md`](docs/emosh-guide.md).
+- **Emo Playground** — [`projects/emo-playground/`](projects/emo-playground/README.md): the browser playground served by Emo's own `httpd`.
+- **Emo Wasm** — [`projects/emo-wasm/`](projects/emo-wasm/README.md): the standalone WebAssembly runner built on the `wasm` package.
+
+### Assessments and design records
+
+These documents record an investigation, a decision, or a direction. They are not tutorials, and some of them are historical: read them for the reasoning, not as current reference.
+
+- **EmoUI** — [`docs/emo-ui.md`](docs/emo-ui.md) (the feasibility assessment and design direction), [`docs/emo-ui-composition.md`](docs/emo-ui-composition.md) (how a tree gets written), [`docs/emo-ui-check.md`](docs/emo-ui-check.md) (the decision gate), [`docs/emo-ui-missing.md`](docs/emo-ui-missing.md) (what remains open).
+- **Platforms** — [`docs/unkernel.md`](docs/unkernel.md), [`docs/noctalia-desktop.md`](docs/noctalia-desktop.md), [`docs/noctalia-v5.md`](docs/noctalia-v5.md), [`docs/industrial-software.md`](docs/industrial-software.md).
+- **Languages and toolchains** — [`docs/lua-backend.md`](docs/lua-backend.md), [`docs/zig-backend.md`](docs/zig-backend.md), [`docs/esp32.md`](docs/esp32.md), [`docs/xv6.md`](docs/xv6.md), [`docs/rtos-assessment.md`](docs/rtos-assessment.md).
+- **Data and mathematics** — [`docs/sql-database.md`](docs/sql-database.md), [`docs/math-netlib.md`](docs/math-netlib.md), [`docs/visualization.md`](docs/visualization.md).
+- **Language mechanics** — [`docs/macros.md`](docs/macros.md), the working design behind the macro surface (the tutorial is [`docs/intro/macros.md`](docs/intro/macros.md), the recipes are [`docs/macro-guide.md`](docs/macro-guide.md)).
+
+### Internals and tracking
+
+- [`docs/TASKS.md`](docs/TASKS.md) — the implementation task checklist, one section per milestone.
+- [`plan/README.md`](plan/README.md) — the step plans and their status table.
+- [`docs/emo-test-ir.md`](docs/emo-test-ir.md) — why the assertion builtins stay interpreter-only, and what a compiled build does with `test/`.
+- [`docs/temp-check-bugs.md`](docs/temp-check-bugs.md) — a working list of open bugs carried out of `CHECK.md`, not a design document.
+
+### Chinese translations
+
+Every page above has a Chinese mirror under [`docs/zh-CN/`](docs/zh-CN/README.md), except [`docs/emo-test-ir.md`](docs/emo-test-ir.md), [`docs/temp-check-bugs.md`](docs/temp-check-bugs.md), and [`docs/macros.md`](docs/macros.md). When an English page changes, update the mirror or note on the English page that the translation has not followed yet.
 
 ## License
 

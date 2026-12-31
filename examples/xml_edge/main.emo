@@ -1,0 +1,61 @@
+import "xml"
+
+// The xml package's edges: entity forms, CDATA, self-closing
+// elements, same-name children (get takes the first), attribute
+// order and quoting, mixed content, and decode/encode round-trips.
+
+// ---- entity forms ----
+const (R.ok, ents) = xml.decode("<r a=\"&#65;\">&#x4e16;&lt;&amp;&gt;&quot;&apos;&#x1f600;</r>")
+println(ents.text().to_bytes().length().to_string())
+println(ents.encode())
+println(ents.attr("a"))
+
+// ---- attributes: order preserved, both quote styles ----
+const (R.ok, attrs) = xml.decode("<e one='1' two=\"2\" three='333' />")
+println(attrs.encode())
+if attrs.is(xml.XmlElement) {
+  println(attrs.attrs().length().to_string())
+  println(attrs.attr("two"))
+}
+
+// ---- same-name children: get takes the first ----
+const (R.ok, many) = xml.decode("<list><i>1</i><i>2</i><i>3</i></list>")
+if many.is(xml.XmlElement) {
+  println(many.get("i").text())
+  println(many.children().length().to_string())
+  println(many.text())
+}
+
+// ---- mixed content and round trips ----
+const (R.ok, mixed) = xml.decode("<p>plain <b>bold</b> after</p>")
+println(mixed.encode())
+if mixed.is(xml.XmlElement) {
+  println(mixed.children().length().to_string())
+  println(mixed.text())
+}
+
+// ---- self-closing and nested ----
+const (R.ok, nest) = xml.decode("<outer><inner><deepest x=\"y\"/></inner></outer>")
+println(nest.encode())
+if nest.is(xml.XmlElement) {
+  println(nest.get("inner").get("deepest").attr("x"))
+}
+
+// ---- a document with declaration, comment, and PI ----
+const (R.ok, full) = xml.decode("<?xml version=\"1.0\" encoding=\"utf-8\"?><!-- leading --><?render fancy?><r/>")
+println(full.encode())
+println(full.name())
+
+// ---- malformed input: the failure comes back as a value ----
+case xml.decode("<a><b></a>") {
+  (R.error, why) then { println(why) }
+  (R.ok, _)      then { println("unexpected ok") }
+}
+case xml.decode("<a>") {
+  (R.error, why) then { println(why) }
+  (R.ok, _)      then { println("unexpected ok") }
+}
+case xml.decode("<a>&nope;</a>") {
+  (R.error, why) then { println(why) }
+  (R.ok, _)      then { println("unexpected ok") }
+}

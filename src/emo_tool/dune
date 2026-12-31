@@ -1,0 +1,6 @@
+(library
+ (name emo_tool)
+ (libraries unix)
+ (foreign_stubs
+  (language c)
+  (names emo_tool_stub)))

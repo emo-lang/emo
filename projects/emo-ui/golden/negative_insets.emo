@@ -1,0 +1,11 @@
+// The insets' refusal (step 108): a negative edge has no meaning a box
+// can carry, so the copy refuses it wherever the value was born.
+//
+//   emo run negative_insets.emo   -> exits 1
+
+def main() {
+  println(ui.debug.brief(ui.style().with_insets(ui.insets(8.0, 4.0, 8.0,
+    0.0 - 4.0))))
+}
+
+main()

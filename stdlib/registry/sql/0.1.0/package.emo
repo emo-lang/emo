@@ -1,0 +1,9 @@
+package {
+  name = "sql"
+  version = "0.1.0"
+  targets = ["c", "wasm"]
+
+  deps {
+    "float" = "0.1.0"
+  }
+}

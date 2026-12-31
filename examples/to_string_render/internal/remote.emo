@@ -1,0 +1,17 @@
+// A struct with a `to_string` method and one without: the rendering rule
+// rides the module boundary, and neither answer changes a rendered value.
+struct Remote {
+  def init(n Int64) {
+    self.n = n
+  }
+}
+
+struct Pretty {
+  def init(n Int64) {
+    self.n = n
+  }
+
+  def to_string() String {
+    return "Remote(${self.n})"
+  }
+}

@@ -1,0 +1,33 @@
+unclosed=<div><p>hi</p></div>
+ancestor=<div><p>x</p></div>
+implied=<ul><li>a<li>b</li></li></ul>
+script-eof=<script>var a = 1</script>
+textarea-eof=<textarea>a&lt;b</textarea>
+nobody=<div>xy</div>
+top-stray=hi
+extra-close=<p>a</p>
+void-close=<br>x
+close-attrs=<div>x</div>y
+script-junk=<script>x</script>y
+empty-close=
+selfclose=<div></div>x
+dup-attr=<div class="a">x</div>
+stray-slash=<div class="a">x</div>
+junk-tag=<div class="a">x</div>
+lt-value=<img alt="a&lt;b">
+junk-value=<a href="a&quot;b">c</a>
+raw-lt=<p>a &lt; b</p>
+bare-amp=<p>AT&amp;T</p>
+bad-ref=<p>&amp;#zz;</p>
+no-semi=<p>&amp;copy</p>
+numeric-no-semi=<p>A rings</p>
+zero-ref=<p>&amp;#0;</p>
+surrogate=<p>&amp;#xD800;</p>
+beyond=<p>&amp;#99999999999;</p>
+cdata=<p>a<!--[CDATA[x]]-->b</p>
+pi=<!--?php echo 1; ?-->
+comment-eof=<!--howdy-->
+doctype-eof=<!doctype html>
+truncated=
+depth: dom: nesting deeper than 512 at byte 2565
+find-li=2

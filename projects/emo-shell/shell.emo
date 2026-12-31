@@ -1,0 +1,533 @@
+import "os"
+import "bufio"
+
+// The shell's session: the state every command shares and the writers
+// every command uses. The parsing, the expansion, and the execution
+// live in their own modules; this one owns what they share — the last
+// exit status the next command observes as $?, whether the shell
+// keeps running, the line reader, and the three writers.
+//
+// Every byte emosh emits goes through os.write on the raw descriptor
+// — never through a buffered stdout — so a fork child running a
+// builtin cannot lose its output to `_exit`'s skipped flushes, and
+// the parent's words and the children's bytes interleave in the order
+// they were written, deterministically, on both targets.
+//
+// The line reader is bufio over the session's input descriptor — fd
+// 0 for the standard session, a script file's descriptor when emosh
+// was started with one. In an interactive session the terminal's own
+// line discipline does the editing — cooked mode, the way a shell
+// without a line editor reads — and the session's opening moves (in
+// exec) ignore sig_int and sig_quit so a Ctrl-C discards the current
+// line instead of killing the shell; a fork child restores the
+// default disposition before its exec. A session whose input is not
+// a tty is a script: no prompt, and the shell dies by its own
+// errors. A `-c` session carries its line on the shell itself and
+// never opens a reader at all; the positional parameters ride with
+// it.
+
+// One background job: the number the user names as %n, the pipeline's
+// member pids (the last stage the representative the job's status
+// rides), the command text the notifications speak, and the two
+// mutable answers — the pipeline's final status once the
+// representative has been reaped, and the members still unreaped
+// beside it.
+class Job {
+  def init(n Int64, rep Int64, rest Array[Int64], text String) {
+    self.n = n
+    self.rep = rep
+    self.rest = rest
+    self.text = text
+    self.final = 0 - 1
+  }
+
+  // Whether the whole pipeline is in: the representative reaped and
+  // its status recorded.
+  def done() Bool {
+    return self.final >= 0
+  }
+
+  // The pipeline's status, valid once done() answers true.
+  def final_status() Int64 {
+    return self.final
+  }
+
+  // One nohang round: a still-running representative answers false; a
+  // reaped one is decoded, the stragglers waited down blocking (they
+  // die on their pipes the moment the representative does), and true
+  // comes back.
+  def poll() Bool {
+    if self.done() {
+      return true
+    }
+    case os.waitpid_nohang(self.rep) {
+      (R.ok, w) then {
+        if w[0] != 0 {
+          const rest = self.rest
+          for var k = 0; k < rest.length(); k = k + 1 {
+            os.waitpid(rest[k])
+          }
+          self.rest = []
+          self.final = decode_status(w[1])
+          return true
+        }
+        return false
+      }
+      (R.error, _) then { return false }
+    }
+  }
+
+  // The blocking form, fg's and wait's: the representative parked on
+  // until it is in, the stragglers waited down behind it.
+  def wait_blocking() Int64 {
+    if self.done() {
+      return self.final
+    }
+    const w = os.waitpid(self.rep)
+    const rest = self.rest
+    for var k = 0; k < rest.length(); k = k + 1 {
+      os.waitpid(rest[k])
+    }
+    self.rest = []
+    const status = decode_status(w[1])
+    self.final = status
+    return status
+  }
+}
+
+// The kernel's raw status word to the exit status the session speaks:
+// a signal death 128 + signal, an exit the code.
+def decode_status(raw Int64) Int64 {
+  if os.wait_signaled(raw) {
+    return 128 + os.wait_signal(raw)
+  }
+  return os.wait_exit_code(raw)
+}
+
+// One declared binding: the name, its value, and whether `const`
+// froze it against redeclaration and unset.
+struct Var {
+  def init(name String, value String, constant Bool) {
+    self.name = name
+    self.value = value
+    self.constant = constant
+  }
+}
+
+// One `def`'d function: the name and the body as it was parsed —
+// calls run the body in place, the session's own state in hand. The
+// parse side's own Func naming stays there; this is the table's entry.
+struct FuncEntry {
+  def init(name String, body Array[parse.Item]) {
+    self.name = name
+    self.body = body
+  }
+}
+
+// The empty tables the session opens with — the def return type
+// annotating the literal, the const-annotation grammar not taking
+// bracketed types.
+def empty_vars() Array[Var] {
+  return []
+}
+
+def empty_funcs() Array[FuncEntry] {
+  return []
+}
+
+def empty_args_stack() Array[Array[String]] {
+  return []
+}
+
+class Shell {
+  def init(interactive Bool, name String, input os.File, args Array[String], one_shot Bool, command String) {
+    self.interactive = interactive
+    self.name = name
+    self.args = args
+    self.one_shot = one_shot
+    self.command = command
+    self.pid = os.getpid()
+    self.last_bg = 0
+    self.jobs Array[Job] = []
+    self.vars = empty_vars()
+    self.funcs = empty_funcs()
+    self.args_stack = empty_args_stack()
+    self.signal = 0
+    self.last_status = 0
+    self.running = true
+    self.reader = bufio.reader(input)
+    self.history Array[String] = []
+    self.assume_tty = false
+    case os.getenv("EMOSH_ASSUME_TTY") {
+      (R.ok, _) then { self.assume_tty = true }
+      (R.error, _) then {}
+    }
+  }
+
+  // ---- the three writers ----
+
+  // Bytes to stdout, raw.
+  def out(s String) Void {
+    os.write(1, s)
+  }
+
+  // One line to stdout, raw.
+  def line(s String) Void {
+    os.write(1, s + "\n")
+  }
+
+  // One line to stderr, raw.
+  def err(s String) Void {
+    os.write(2, s + "\n")
+  }
+
+  // ---- the state commands share ----
+
+  // The exit status the next command observes as $?, and the status
+  // the shell itself leaves with at end of input.
+  def status() Int64 {
+    return self.last_status
+  }
+
+  def set_status(status Int64) Void {
+    self.last_status = status
+  }
+
+  // Whether the session goes on: `exit` clears it.
+  def keeps_running() Bool {
+    return self.running
+  }
+
+  def stop() Void {
+    self.running = false
+  }
+
+  // ---- the background jobs ----
+
+  // One job more: it takes the smallest free number, and the
+  // session's $! moves to its representative pid.
+  def job_new(rep Int64, rest Array[Int64], text String) Job {
+    const taken = self.jobs
+    var n = 1
+    var taken_n = true
+    while taken_n {
+      taken_n = false
+      for var k = 0; k < taken.length(); k = k + 1 {
+        if taken[k].n == n {
+          taken_n = true
+        }
+      }
+      if taken_n {
+        n = n + 1
+      }
+    }
+    const job = Job.new(n: n, rep: rep, rest: rest, text: text)
+    self.jobs = self.jobs.append(job)
+    self.last_bg = rep
+    return job
+  }
+
+  // One job by number, or the refusal.
+  def find_job(n Int64) (R, Job) {
+    const taken = self.jobs
+    for var k = 0; k < taken.length(); k = k + 1 {
+      if taken[k].n == n {
+        return (R.ok, taken[k])
+      }
+    }
+    return (R.error, "no such job")
+  }
+
+  // The job leaves the table — being reported and being removed are
+  // the same act, the notification the report.
+  def drop_job(n Int64) Void {
+    const taken = self.jobs
+    const kept = ArrayBuilder.new()
+    for var k = 0; k < taken.length(); k = k + 1 {
+      if taken[k].n != n {
+        kept.push(taken[k])
+      }
+    }
+    self.jobs = kept.to_array()
+  }
+
+  // One poll over every job, the finished ones announced and dropped:
+  // `[1] done sleep 5`, the status riding after `done` when it is not
+  // zero — the rows ride stderr with the prompt they accompany, so a
+  // redirected stdout stays clean. The interactive loop calls this
+  // before each prompt.
+  def notify() Void {
+    const taken = self.jobs
+    const kept = ArrayBuilder.new()
+    for var k = 0; k < taken.length(); k = k + 1 {
+      const j = taken[k]
+      if j.poll() {
+        const status = j.final_status()
+        var row = "[" + j.n.to_string() + "] done"
+        if status != 0 {
+          row = row + " " + status.to_string()
+        }
+        self.err(row + " " + j.text)
+      } else {
+        kept.push(j)
+      }
+    }
+    self.jobs = kept.to_array()
+  }
+
+  // The jobs listing: whatever is still running, the classic shape
+  // with the pid in it.
+  def list_jobs() Void {
+    const taken = self.jobs
+    for var k = 0; k < taken.length(); k = k + 1 {
+      const j = taken[k]
+      self.line("[" + j.n.to_string() + "] " + j.rep.to_string() + " running " + j.text)
+    }
+  }
+
+  // The jobless wait: every job parked on, the table emptied.
+  def wait_all() Int64 {
+    const taken = self.jobs
+    for var k = 0; k < taken.length(); k = k + 1 {
+      taken[k].wait_blocking()
+    }
+    self.jobs = []
+    return 0
+  }
+
+  // ---- the declared bindings ----
+
+  // One binding set: an existing name takes the new value (the const
+  // flag unchanged — the caller refuses consts before coming here), a
+  // new name appends.
+  def var_set(name String, value String) Void {
+    const taken = self.vars
+    const fresh = ArrayBuilder.new()
+    var replaced = false
+    for var k = 0; k < taken.length(); k = k + 1 {
+      if taken[k].name == name {
+        fresh.push(Var.new(name: name, value: value, constant: taken[k].constant))
+        replaced = true
+      } else {
+        fresh.push(taken[k])
+      }
+    }
+    if !replaced {
+      fresh.push(Var.new(name: name, value: value, constant: false))
+    }
+    self.vars = fresh.to_array()
+  }
+
+  // A const declared: the table grows the binding with the flag set.
+  def var_declare_const(name String, value String) Void {
+    const taken = self.vars
+    const fresh = ArrayBuilder.new()
+    var replaced = false
+    for var k = 0; k < taken.length(); k = k + 1 {
+      if taken[k].name == name {
+        fresh.push(Var.new(name: name, value: value, constant: true))
+        replaced = true
+      } else {
+        fresh.push(taken[k])
+      }
+    }
+    if !replaced {
+      fresh.push(Var.new(name: name, value: value, constant: true))
+    }
+    self.vars = fresh.to_array()
+  }
+
+  // One binding's value, or the refusal.
+  def var_lookup(name String) (R, String) {
+    const taken = self.vars
+    for var k = 0; k < taken.length(); k = k + 1 {
+      if taken[k].name == name {
+        return (R.ok, taken[k].value)
+      }
+    }
+    return (R.error, "unset")
+  }
+
+  // Whether the binding is a const.
+  def var_is_const(name String) Bool {
+    const taken = self.vars
+    for var k = 0; k < taken.length(); k = k + 1 {
+      if taken[k].name == name {
+        return taken[k].constant
+      }
+    }
+    return false
+  }
+
+  // Whether the binding exists at all.
+  def var_bound(name String) Bool {
+    const taken = self.vars
+    for var k = 0; k < taken.length(); k = k + 1 {
+      if taken[k].name == name {
+        return true
+      }
+    }
+    return false
+  }
+
+  // The binding leaves the table.
+  def var_drop(name String) Void {
+    const taken = self.vars
+    const kept = ArrayBuilder.new()
+    for var k = 0; k < taken.length(); k = k + 1 {
+      if taken[k].name != name {
+        kept.push(taken[k])
+      }
+    }
+    self.vars = kept.to_array()
+  }
+
+  // The flat name=value list the expander reads ($x consults the
+  // declarations before the environment).
+  def vars_list() Array[String] {
+    const taken = self.vars
+    const flat = ArrayBuilder.new()
+    for var k = 0; k < taken.length(); k = k + 1 {
+      flat.push(taken[k].name + "=" + taken[k].value)
+    }
+    return flat.to_array()
+  }
+
+  // ---- the functions ----
+
+  // One `def` bound: an existing name takes the new body, a new name
+  // appends — redefinition is ordinary.
+  def func_define(name String, body Array[parse.Item]) Void {
+    const taken = self.funcs
+    const fresh = ArrayBuilder.new()
+    var replaced = false
+    for var k = 0; k < taken.length(); k = k + 1 {
+      if taken[k].name == name {
+        fresh.push(FuncEntry.new(name: name, body: body))
+        replaced = true
+      } else {
+        fresh.push(taken[k])
+      }
+    }
+    if !replaced {
+      fresh.push(FuncEntry.new(name: name, body: body))
+    }
+    self.funcs = fresh.to_array()
+  }
+
+  // One function by name, or the refusal.
+  def func_find(name String) (R, FuncEntry) {
+    const taken = self.funcs
+    for var k = 0; k < taken.length(); k = k + 1 {
+      if taken[k].name == name {
+        return (R.ok, taken[k])
+      }
+    }
+    return (R.error, "no such function")
+  }
+
+  // The function roster's names, the editor's completion reading
+  // them — the driver refreshes the editor's list before every read.
+  def func_names() Array[String] {
+    const taken = self.funcs
+    const names = ArrayBuilder.new()
+    for var k = 0; k < taken.length(); k = k + 1 {
+      names.push(taken[k].name)
+    }
+    return names.to_array()
+  }
+
+  // ---- the typed-line history ----
+
+  // One accepted line joins the tail (an empty line never does —
+  // there is nothing to recall in it).
+  def history_add(line String) Void {
+    if line != "" {
+      const taken = self.history
+      const fresh = ArrayBuilder.new()
+      for var k = 0; k < taken.length(); k = k + 1 {
+        fresh.push(taken[k])
+      }
+      fresh.push(line)
+      self.history = fresh.to_array()
+    }
+  }
+
+  def history_lines() Array[String] {
+    return self.history
+  }
+
+  // A session's opening move: the file's lines take the table's
+  // place, the recall now reaching before this session's first line.
+  def history_load(lines Array[String]) Void {
+    self.history = lines
+  }
+
+  // ---- the positionals ($1.., $#, $@) ----
+
+  // A call pushes its arguments; the body runs against them; the
+  // return pops back to what the caller had.
+  def args_push(args Array[String]) Void {
+    const stack = self.args_stack
+    const fresh = ArrayBuilder.new()
+    for var k = 0; k < stack.length(); k = k + 1 {
+      fresh.push(stack[k])
+    }
+    fresh.push(args)
+    self.args_stack = fresh.to_array()
+  }
+
+  def args_pop() Void {
+    const stack = self.args_stack
+    const kept = ArrayBuilder.new()
+    for var k = 0; k < stack.length() - 1; k = k + 1 {
+      kept.push(stack[k])
+    }
+    self.args_stack = kept.to_array()
+  }
+
+  // What $1.. answers right now: the innermost call's arguments, or
+  // the session's own when no call is in flight.
+  def current_args() Array[String] {
+    const stack = self.args_stack
+    if stack.length() > 0 {
+      return stack[stack.length() - 1]
+    }
+    return self.args
+  }
+
+  // ---- the walker signals ----
+
+  // 0 none, 1 break, 2 continue, 3 return — set by the builtins,
+  // consumed by the loop and function walkers, cleared on the way out.
+  def set_signal(n Int64) Void {
+    self.signal = n
+  }
+
+  def read_signal() Int64 {
+    return self.signal
+  }
+
+  def clear_signal() Void {
+    self.signal = 0
+  }
+
+  // One more line of input; the empty string means end of input,
+  // trailing newline kept the bufio way.
+  def read_line() String {
+    return self.reader.read_line()
+  }
+}
+
+// The trailing newline read_line keeps — and a carriage return a
+// Windows-fed script carries — are input, not command text.
+def strip_newline(raw String) String {
+  var line = raw
+  if line != "" && line.substring(line.length() - 1, 1) == "\n" {
+    line = line.substring(0, line.length() - 1)
+  }
+  if line != "" && line.substring(line.length() - 1, 1) == "\r" {
+    line = line.substring(0, line.length() - 1)
+  }
+  return line
+}

@@ -31,9 +31,9 @@ let scheduler_tests =
         let output =
           run_source
             {|
-def worker() Int {
+def worker() Int64 {
   receive {
-    (sender, n) -> {
+    (sender, n) then {
       sender <- (self_pid(), n * 2)
       return worker()
     }
@@ -43,20 +43,93 @@ def worker() Int {
 const pid = do worker()
 pid <- (self_pid(), 21)
 receive {
-  (_who, result) -> { print(result) }
-  _ -> { print("unmatched") }
+  (_who, result) then { println(result) }
+  _ then { println("unmatched") }
 }
-print("done")
+println("done")
 |}
         in
         Alcotest.(check string) "output" "42\ndone\n" output);
+    tc "a spawn on a method call runs the method in the new process" (fun () ->
+        let output =
+          run_source
+            {|
+struct Speaker {
+  def init(name String, owner Pid) {
+    self.name = name
+    self.owner = owner
+  }
+
+  def say(text String) Int64 {
+    self.owner <- (self_pid(), self.name + " says " + text)
+    return 0
+  }
+}
+
+const me = self_pid()
+const ada = Speaker.new(name: "ada", owner: me)
+const pid = do ada.say("hello")
+receive {
+  (from, text) then {
+    println(text)
+    println(from == pid)
+  }
+}
+println("done")
+|}
+        in
+        Alcotest.(check string) "output" "ada says hello\ntrue\ndone\n" output);
+    tc "a method spawn's receiver and arguments are the spawner's" (fun () ->
+        let output =
+          run_source
+            {|
+struct Speaker {
+  def init(owner Pid) {
+    self.owner = owner
+  }
+
+  def say(caller Pid, text String) Int64 {
+    self.owner <- (self_pid(), text + (caller == self_pid()).to_string())
+    return 0
+  }
+}
+
+def pick(who Speaker, owner Pid) Speaker {
+  owner <- (self_pid(), "the receiver was evaluated")
+  return who
+}
+
+const me = self_pid()
+const ada = Speaker.new(owner: me)
+const pid = do pick(ada, me).say(self_pid(), "the argument names the child: ")
+receive {
+  (from, text) then {
+    println(text)
+    println(from == me)
+  }
+}
+receive {
+  (from, text) then {
+    println(text)
+    println(from == pid)
+  }
+}
+|}
+        in
+        Alcotest.(check string)
+          "output"
+          "the receiver was evaluated\n\
+           true\n\
+           the argument names the child: false\n\
+           true\n"
+          output);
     tc "pids render as <pid N> and compare by identity" (fun () ->
         let output =
           run_source
             {|
-def echo() Int {
+def echo() Int64 {
   receive {
-    reply_to -> {
+    reply_to then {
       reply_to <- self_pid()
       return halt()
     }
@@ -66,15 +139,15 @@ def echo() Int {
 const pid = do echo()
 pid <- self_pid()
 receive {
-  theirs -> {
-    print(pid)
-    print(theirs == pid)
-    print(pid == self_pid())
+  theirs then {
+    println(pid)
+    println(theirs == pid)
+    println(pid == self_pid())
   }
 }
 |}
         in
-        Alcotest.(check string) "output" "<pid 1>\ntrue\nfalse\n" output);
+        Alcotest.(check string) "output" "<pid 2>\ntrue\nfalse\n" output);
     tc "selective receive keeps non-matching messages queued" (fun () ->
         let output =
           run_source
@@ -82,10 +155,10 @@ receive {
 self_pid() <- "later"
 self_pid() <- ("now", 7)
 receive {
-  ("now", n) -> { print(n) }
+  ("now", n) then { println(n) }
 }
 receive {
-  msg -> { print(msg) }
+  msg then { println(msg) }
 }
 |}
         in
@@ -94,7 +167,7 @@ receive {
         let output =
           run_source
             {|
-def slow(reply_to Pid) Int {
+def slow(reply_to Pid) Int64 {
   const a = 1
   const b = 2
   const c = a + b
@@ -104,9 +177,9 @@ def slow(reply_to Pid) Int {
 
 const pid = do slow(self_pid())
 receive {
-  n -> { print(n) }
+  n then { println(n) }
 }
-print("after")
+println("after")
 |}
         in
         Alcotest.(check string) "output" "3\nafter\n" output);
@@ -114,15 +187,15 @@ print("after")
         let output =
           run_source
             {|
-def quitter() Int {
+def quitter() Int64 {
   receive {
-    _ -> { return halt() }
+    _ then { return halt() }
   }
 }
 
 const q = do quitter()
 q <- "bye"
-print("main continues")
+println("main continues")
 |}
         in
         Alcotest.(check bool)
@@ -170,15 +243,15 @@ let isolation_tests =
         let output =
           run_source
             {|
-def bomber() Int {
+def bomber() Int64 {
   receive {
-    _ -> { raise Exception.new("boom") }
+    _ then { raise Exception.new("boom") }
   }
 }
 
 const b = do bomber()
 b <- "light the fuse"
-print("still here")
+println("still here")
 |}
         in
         Alcotest.(check string) "output" "still here\n" output);
@@ -186,16 +259,16 @@ print("still here")
         let output =
           run_source
             {|
-def divider() Int {
+def divider() Int64 {
   receive {
-    (_, 0) -> { return 1 / 0 }
-    (_, n) -> { return 100 / n }
+    (_, 0) then { return 1 / 0 }
+    (_, n) then { return 100 / n }
   }
 }
 
 const d = do divider()
 d <- (self_pid(), 0)
-print("main survives")
+println("main survives")
 |}
         in
         Alcotest.(check string) "output" "main survives\n" output);
@@ -210,9 +283,9 @@ print("main survives")
             List.iter (Emo_eval.eval_item env)
               (Emo_parser.parse_program ~file:"<test>"
                  ~source:
-                   {|def quitter() Int {
+                   {|def quitter() Int64 {
   receive {
-    _ -> { return halt() }
+    _ then { return halt() }
   }
 }
 |});
@@ -243,9 +316,9 @@ let box_tests =
         let output =
           run_source
             {|
-def reader(reply_to Pid) Int {
+def reader(reply_to Pid) Int64 {
   receive {
-    b -> {
+    b then {
       reply_to <- b.read()
       return halt()
     }
@@ -257,9 +330,9 @@ const r = do reader(self_pid())
 r <- box
 box.replace(99)
 receive {
-  v -> { print(v) }
+  v then { println(v) }
 }
-print(box.read())
+println(box.read())
 |}
         in
         (* The receiver saw the snapshot taken at send time; the sender's
@@ -269,9 +342,9 @@ print(box.read())
         let output =
           run_source
             {|
-def mutator(reply_to Pid) Int {
+def mutator(reply_to Pid) Int64 {
   receive {
-    b -> {
+    b then {
       b.replace(7)
       reply_to <- "mutated"
       return halt()
@@ -283,7 +356,7 @@ const box = Box.new(1)
 const m = do mutator(self_pid())
 m <- box
 receive {
-  _ -> { print(box.read()) }
+  _ then { println(box.read()) }
 }
 |}
         in
@@ -292,9 +365,9 @@ receive {
         let output =
           run_source
             {|
-def reader(reply_to Pid) Int {
+def reader(reply_to Pid) Int64 {
   receive {
-    (b, tag) -> {
+    (b, tag) then {
       reply_to <- (b.read(), tag)
       return halt()
     }
@@ -304,9 +377,9 @@ def reader(reply_to Pid) Int {
 const r = do reader(self_pid())
 r <- (Box.new(5), "deep")
 receive {
-  (v, tag) -> {
-    print(tag)
-    print(v)
+  (v, tag) then {
+    println(tag)
+    println(v)
   }
 }
 |}
@@ -343,9 +416,9 @@ let run_det ?seed source =
    the classic race the deterministic scheduler pins down. *)
 let racy =
   {|
-def echo(name String) Int {
+def echo(name String) Int64 {
   receive {
-    reply_to -> {
+    reply_to then {
       reply_to <- name
       return halt()
     }
@@ -357,10 +430,10 @@ const b = do echo("b")
 a <- self_pid()
 b <- self_pid()
 receive {
-  m1 -> { print(m1) }
+  m1 then { println(m1) }
 }
 receive {
-  m2 -> { print(m2) }
+  m2 then { println(m2) }
 }
 |}
 
@@ -390,17 +463,18 @@ let determinism_tests =
           List.exists
             (fun e ->
               match (e, event) with
-              | Emo_sched_det.Spawned _, Emo_sched_det.Spawned _ -> true
-              | Emo_sched_det.Sent (f, _), Emo_sched_det.Sent (f', _) -> f = f'
+              | Emo_sched_det.Spawned a, Emo_sched_det.Spawned b -> a = b
+              | Emo_sched_det.Sent (f, t), Emo_sched_det.Sent (f', t') ->
+                  f = f' && t = t'
               | _ -> false)
             log
         in
         Alcotest.(check bool)
           "records a spawn" true
-          (has (Emo_sched_det.Spawned 1));
+          (has (Emo_sched_det.Spawned 2));
         Alcotest.(check bool)
           "records a send" true
-          (has (Emo_sched_det.Sent (0, 1)));
+          (has (Emo_sched_det.Sent (1, 2)));
         Alcotest.(check bool)
           "records exits" true
           (List.exists
@@ -432,9 +506,37 @@ let determinism_tests =
            observable result set is the same. *)
         Alcotest.(check string)
           "result set" (sorted_out eio_out) (sorted_out own_out));
+    tc "the root exiting cancels a parked process instead of deadlocking"
+      (fun () ->
+        let output, _ =
+          run_det
+            {|def parked() Int64 {
+  receive {
+    _ then { return 0 }
+  }
+}
+
+do parked()
+println("root done")
+|}
+        in
+        Alcotest.(check string) "output" "root done\n" output);
+    tc "the root exiting drops a runnable process" (fun () ->
+        let output, _ =
+          run_det
+            {|def work(n Int64) Int64 {
+  for var i = 0; i < n; i = i + 1 { println(i) }
+  return 0
+}
+
+do work(5)
+println("root done")
+|}
+        in
+        Alcotest.(check string) "output" "root done\n" output);
     tc "a system-wide deadlock is an error" (fun () ->
         match run_det {|receive {
-  _ -> { print("never") }
+  _ then { println("never") }
 }
 |} with
         | _ -> Alcotest.fail "expected E3012"
@@ -451,13 +553,13 @@ let determinism_tests =
 (* 500k round trips = 1M messages between two processes. *)
 let ping_pong =
   {|
-def pong(n Int) Int {
+def pong(n Int64) Int64 {
   receive {
-    ("ping", reply_to) -> {
+    ("ping", reply_to) then {
       reply_to <- "pong"
       return pong(n + 1)
     }
-    ("done", report_to) -> {
+    ("done", report_to) then {
       report_to <- n
       return halt()
     }
@@ -466,30 +568,30 @@ def pong(n Int) Int {
 
 const p = do pong(0)
 const me = self_pid()
-def round(i Int) Int {
+def round(i Int64) Int64 {
   if i == 0 {
     p <- ("done", me)
     return 0
   } else {
     p <- ("ping", me)
     receive {
-      _ -> { return round(i - 1) }
+      _ then { return round(i - 1) }
     }
   }
 }
 
 round(500000)
 receive {
-  n -> { print(n) }
+  n then { println(n) }
 }
 |}
 
 (* 1000 workers, each answering once; the main process folds the answers. *)
 let fan_out =
   {|
-def worker(reply_to Pid) Int {
+def worker(reply_to Pid) Int64 {
   receive {
-    n -> {
+    n then {
       reply_to <- n * 2
       return halt()
     }
@@ -497,7 +599,7 @@ def worker(reply_to Pid) Int {
 }
 
 const me = self_pid()
-def launch(i Int) Int {
+def launch(i Int64) Int64 {
   if i == 0 {
     return 0
   } else {
@@ -509,29 +611,29 @@ def launch(i Int) Int {
 
 launch(1000)
 
-def collect(n Int, sum Int) Int {
+def collect(n Int64, sum Int64) Int64 {
   if n == 0 {
     return sum
   } else {
     receive {
-      v -> { return collect(n - 1, sum + v) }
+      v then { return collect(n - 1, sum + v) }
     }
   }
 }
 
-print(collect(1000, 0))
+println(collect(1000, 0))
 |}
 
 (* A receive loop recursing a million times — the native stack stays flat. *)
 let deep_loop =
   {|
-def looper(n Int) Int {
+def looper(n Int64) Int64 {
   receive {
-    ("stop", report_to) -> {
+    ("stop", report_to) then {
       report_to <- n
       return halt()
     }
-    _ -> {
+    _ then {
       return looper(n + 1)
     }
   }
@@ -539,7 +641,7 @@ def looper(n Int) Int {
 
 const l = do looper(0)
 const me = self_pid()
-def feed(i Int) Int {
+def feed(i Int64) Int64 {
   if i == 0 {
     l <- ("stop", me)
     return 0
@@ -551,7 +653,7 @@ def feed(i Int) Int {
 
 feed(1000000)
 receive {
-  n -> { print(n) }
+  n then { println(n) }
 }
 |}
 
@@ -579,13 +681,13 @@ let stress_tests =
         let output =
           run_source
             {|
-def looper(n Int) Int {
+def looper(n Int64) Int64 {
   receive {
-    ("stop", report_to) -> {
+    ("stop", report_to) then {
       report_to <- n
       return halt()
     }
-    ("tick", reply_to) -> {
+    ("tick", reply_to) then {
       reply_to <- "ack"
       return looper(n + 1)
     }
@@ -594,28 +696,28 @@ def looper(n Int) Int {
 
 const l = do looper(0)
 const me = self_pid()
-def feed(i Int, who Pid) Int {
+def feed(i Int64, who Pid) Int64 {
   if i == 0 {
     who <- ("stop", me)
     return 0
   } else {
     who <- ("tick", me)
     receive {
-      _ -> { return feed(i - 1, who) }
+      _ then { return feed(i - 1, who) }
     }
   }
 }
 
 feed(100000, l)
 receive {
-  n -> { print(n) }
+  n then { println(n) }
 }
 |}
         in
         Alcotest.(check string) "output" "100000\n" output);
   ]
 
-(* ---- Networking: the TCP surface (T12.1) ----
+(* ---- Networking: the TCP surface (T13.1) ----
 
    Every test runs on the own scheduler over real loopback sockets: a
    listener on port 0, a spawned server process, and a client in the root
@@ -666,18 +768,34 @@ let net_tests =
         let output, _events =
           run_det
             {|
-def serve(listener TcpListener) Int {
-  const conn = listener.accept()
-  conn.write(conn.read_line() + "\n")
-  return serve(listener)
+def serve(listener TcpListener) Void {
+  case listener.accept() {
+    (R.error, why) then { println("accept failed: ${why}") }
+    (R.ok, conn)   then {
+      case conn.read_line() {
+        (R.error, why) then { println("read failed: ${why}") }
+        (R.ok, line)   then {
+          conn.write(line + "\n")
+          serve(listener)
+        }
+      }
+    }
+  }
 }
 
-const listener = net_listen("127.0.0.1", 0)
+const (R.ok, listener) = emo.net_listen("127.0.0.1", 0)
 do serve(listener)
-const conn = net_connect("127.0.0.1", listener.port(), 0.0)
-conn.write("ping\n")
-print(conn.read_line())
-print("done")
+case emo.net_connect("127.0.0.1", listener.port(), 0.0) {
+  (R.error, why) then { println("connect failed: ${why}") }
+  (R.ok, conn)   then {
+    conn.write("ping\n")
+    case conn.read_line() {
+      (R.error, why) then { println("read failed: ${why}") }
+      (R.ok, line)   then { println(line) }
+    }
+    println("done")
+  }
+}
 |}
         in
         Alcotest.(check string) "output" "ping\ndone\n" output);
@@ -685,9 +803,9 @@ print("done")
         let output, _events =
           run_det
             {|
-const listener = net_listen("127.0.0.1", 0)
-print(listener.port() > 0)
-print(listener.port() < 65536)
+const (R.ok, listener) = emo.net_listen("127.0.0.1", 0)
+println(listener.port() > 0)
+println(listener.port() < 65536)
 |}
         in
         Alcotest.(check string) "output" "true\ntrue\n" output);
@@ -695,177 +813,248 @@ print(listener.port() < 65536)
         let output, _events =
           run_det
             {|
-def once(listener TcpListener) Int {
-  const conn = listener.accept()
-  conn.write("bye")
-  return conn.close()
+def once(listener TcpListener) Void {
+  case listener.accept() {
+    (R.error, why) then { println("accept failed: ${why}") }
+    (R.ok, conn)   then {
+      conn.write("bye")
+      conn.close()
+    }
+  }
 }
 
-const listener = net_listen("127.0.0.1", 0)
+const (R.ok, listener) = emo.net_listen("127.0.0.1", 0)
 do once(listener)
-const conn = net_connect("127.0.0.1", listener.port(), 0.0)
-print(conn.read_all())
-print(conn.read_all())
-print("after")
-|}
-        in
-        Alcotest.(check string) "output" "bye\n\nafter\n" output);
-    tc "connecting to a closed port raises a precise exception" (fun () ->
-        let port = closed_port () in
-        let message =
-          run_det_raised
-            (Printf.sprintf
-               {|
-net_connect("127.0.0.1", %d, 0.0)
-print("unreachable")
-|} port)
-        in
-        Alcotest.(check string)
-          "message"
-          (Printf.sprintf "connection refused to 127.0.0.1:%d" port)
-          message);
-    tc "a read deadline raises a precise exception" (fun () ->
-        let message =
-          run_det_raised
-            {|
-def silent(listener TcpListener) Int {
-  const conn = listener.accept()
-  return halt()
-}
-
-const listener = net_listen("127.0.0.1", 0)
-do silent(listener)
-const conn = net_connect("127.0.0.1", listener.port(), 0.0)
-conn.set_timeout(0.2)
-print(conn.read_line())
-|}
-        in
-        let expected_prefix = "timed out reading a line from 127.0.0.1:" in
-        let ok =
-          String.length message >= String.length expected_prefix
-          && String.sub message 0 (String.length expected_prefix)
-             = expected_prefix
-        in
-        Alcotest.(check bool) "timeout message names the peer" true ok);
-    tc "reading a closed connection raises" (fun () ->
-        let message =
-          run_det_raised
-            {|
-const listener = net_listen("127.0.0.1", 0)
-const conn = net_connect("127.0.0.1", listener.port(), 0.0)
-conn.close()
-conn.read_line()
-|}
-        in
-        let expected_prefix = "the connection to 127.0.0.1:" in
-        let ok =
-          String.length message >= String.length expected_prefix
-          && String.sub message 0 (String.length expected_prefix)
-             = expected_prefix
-        in
-        Alcotest.(check bool) "closed-connection message" true ok);
-    tc "closing a connection twice raises" (fun () ->
-        let message =
-          run_det_raised
-            {|
-const listener = net_listen("127.0.0.1", 0)
-const conn = net_connect("127.0.0.1", listener.port(), 0.0)
-conn.close()
-conn.close()
-|}
-        in
-        let expected_prefix = "the connection to 127.0.0.1:" in
-        let ok =
-          String.length message >= String.length expected_prefix
-          && String.sub message 0 (String.length expected_prefix)
-             = expected_prefix
-        in
-        Alcotest.(check bool) "double-close message" true ok);
-    tc "a close mid-line surfaces as a precise exception" (fun () ->
-        let message =
-          run_det_raised
-            {|
-def cut(listener TcpListener) Int {
-  const conn = listener.accept()
-  conn.write("half")
-  return conn.close()
-}
-
-const listener = net_listen("127.0.0.1", 0)
-do cut(listener)
-const conn = net_connect("127.0.0.1", listener.port(), 0.0)
-conn.read_line()
-|}
-        in
-        let expected_prefix = "the connection to 127.0.0.1:" in
-        let expected_suffix = "closed mid-line" in
-        let ok =
-          String.length message
-          >= String.length expected_prefix + String.length expected_suffix
-          && String.sub message 0 (String.length expected_prefix)
-             = expected_prefix
-          &&
-          let n = String.length message in
-          String.sub message
-            (n - String.length expected_suffix)
-            (String.length expected_suffix)
-          = expected_suffix
-        in
-        Alcotest.(check bool) "mid-line close message" true ok);
-    tc "udp sockets exchange datagrams both ways" (fun () ->
-        let output, _events =
-          run_det
-            {|
-const a = net_udp_bind("127.0.0.1", 0)
-const b = net_udp_bind("127.0.0.1", 0)
-a.send_to("127.0.0.1", b.port(), "datagram")
-case b.recv_from() {
-  (data, host, port) -> {
-    print(data)
-    print(host == "127.0.0.1")
-    print(port == a.port())
+case emo.net_connect("127.0.0.1", listener.port(), 0.0) {
+  (R.error, why) then { println("connect failed: ${why}") }
+  (R.ok, conn)   then {
+    case conn.read_all() {
+      (R.error, why) then { println("read failed: ${why}") }
+      (R.ok, text)   then { println(text) }
+    }
+    case conn.read_all() {
+      (R.error, why) then { println("read failed: ${why}") }
+      (R.ok, text)   then { println(text) }
+    }
+    println("after")
   }
 }
 |}
         in
-        Alcotest.(check string) "output" "datagram\ntrue\ntrue\n" output);
-    tc "a udp receive deadline raises a precise exception" (fun () ->
-        let message =
-          run_det_raised
+        Alcotest.(check string) "output" "bye\n\nafter\n" output);
+    tc "connecting to a closed port answers a precise reason" (fun () ->
+        let port = closed_port () in
+        let output, _events =
+          run_det
+            (Printf.sprintf
+               {|
+const result = emo.net_connect("127.0.0.1", %d, 0.0)
+case result {
+  (R.error, why) then { println(why) }
+  (R.ok, _)      then { println("connected?!") }
+}
+|}
+               port)
+        in
+        Alcotest.(check string)
+          "output"
+          (Printf.sprintf "connection refused to 127.0.0.1:%d\n" port)
+          output);
+    (* The deadline is also a clock: its wake must not wait behind the
+       poll. With a socket waiter parked, a fired timer used to leave the
+       loop in `select` for the rest of its whole-second timeout, and
+       every deadline answered that second late. *)
+    tc "a read deadline answers its reason at the deadline" (fun () ->
+        let started = Unix.gettimeofday () in
+        let output, _events =
+          run_det
             {|
-const a = net_udp_bind("127.0.0.1", 0)
+def silent(listener TcpListener) Void {
+  case listener.accept() {
+    (R.error, why) then { println("accept failed: ${why}") }
+    (R.ok, conn)   then { halt() }
+  }
+}
+
+const (R.ok, listener) = emo.net_listen("127.0.0.1", 0)
+do silent(listener)
+case emo.net_connect("127.0.0.1", listener.port(), 0.0) {
+  (R.error, why) then { println("connect failed: ${why}") }
+  (R.ok, conn)   then {
+    conn.set_timeout(0.2)
+    case conn.read_line() {
+      (R.error, why) then { println(why) }
+      (R.ok, line)   then { println(line) }
+    }
+  }
+}
+|}
+        in
+        let elapsed = Unix.gettimeofday () -. started in
+        let expected_prefix = "timed out reading a line from 127.0.0.1:" in
+        let ok =
+          String.length output >= String.length expected_prefix
+          && String.sub output 0 (String.length expected_prefix)
+             = expected_prefix
+        in
+        Alcotest.(check bool) "timeout reason names the peer" true ok;
+        Alcotest.(check bool)
+          (Printf.sprintf "a 0.2s deadline answered in %.3fs" elapsed)
+          true (elapsed < 0.9));
+    tc "reading a closed connection answers the reason" (fun () ->
+        let output, _events =
+          run_det
+            {|
+const (R.ok, listener) = emo.net_listen("127.0.0.1", 0)
+case emo.net_connect("127.0.0.1", listener.port(), 0.0) {
+  (R.error, why) then { println("connect failed: ${why}") }
+  (R.ok, conn)   then {
+    conn.close()
+    case conn.read_line() {
+      (R.error, why) then { println(why) }
+      (R.ok, line)   then { println(line) }
+    }
+  }
+}
+|}
+        in
+        let expected_prefix = "the connection to 127.0.0.1:" in
+        let ok =
+          String.length output >= String.length expected_prefix
+          && String.sub output 0 (String.length expected_prefix)
+             = expected_prefix
+        in
+        Alcotest.(check bool) "closed-connection reason" true ok);
+    tc "closing a connection twice answers the reason" (fun () ->
+        let output, _events =
+          run_det
+            {|
+const (R.ok, listener) = emo.net_listen("127.0.0.1", 0)
+case emo.net_connect("127.0.0.1", listener.port(), 0.0) {
+  (R.error, why) then { println("connect failed: ${why}") }
+  (R.ok, conn)   then {
+    conn.close()
+    case conn.close() {
+      (R.error, why) then { println(why) }
+      (R.ok, _)      then { println("closed again?!") }
+    }
+  }
+}
+|}
+        in
+        let expected_prefix = "the connection to 127.0.0.1:" in
+        let ok =
+          String.length output >= String.length expected_prefix
+          && String.sub output 0 (String.length expected_prefix)
+             = expected_prefix
+        in
+        Alcotest.(check bool) "double-close reason" true ok);
+    tc "a close mid-line surfaces as a precise reason" (fun () ->
+        let output, _events =
+          run_det
+            {|
+def cut(listener TcpListener) Void {
+  case listener.accept() {
+    (R.error, why) then { println("accept failed: ${why}") }
+    (R.ok, conn)   then {
+      conn.write("half")
+      conn.close()
+    }
+  }
+}
+
+const (R.ok, listener) = emo.net_listen("127.0.0.1", 0)
+do cut(listener)
+case emo.net_connect("127.0.0.1", listener.port(), 0.0) {
+  (R.error, why) then { println("connect failed: ${why}") }
+  (R.ok, conn)   then {
+    case conn.read_line() {
+      (R.error, why) then { println(why) }
+      (R.ok, line)   then { println(line) }
+    }
+  }
+}
+|}
+        in
+        let expected_prefix = "the connection to 127.0.0.1:" in
+        let ok =
+          String.length output >= String.length expected_prefix
+          && String.sub output 0 (String.length expected_prefix)
+             = expected_prefix
+          && contains_substring output "closed mid-line"
+        in
+        Alcotest.(check bool) "mid-line close reason" true ok);
+    tc "udp sockets exchange datagrams both ways" (fun () ->
+        let output, _events =
+          run_det
+            {|
+const (R.ok, a) = emo.net_udp_bind("127.0.0.1", 0)
+const (R.ok, b) = emo.net_udp_bind("127.0.0.1", 0)
+a.send_to("127.0.0.1", b.port(), "datagram")
+case b.recv_from() {
+  (R.ok, (data, host, port)) then {
+    println(data)
+    println(host == "127.0.0.1")
+    println(port == a.port())
+  }
+  (R.error, why) then { println("recv failed: ${why}") }
+}
+|}
+        in
+        Alcotest.(check string) "output" "datagram\ntrue\ntrue\n" output);
+    tc "a udp receive deadline answers a precise reason" (fun () ->
+        let output, _events =
+          run_det
+            {|
+const (R.ok, a) = emo.net_udp_bind("127.0.0.1", 0)
 a.set_timeout(0.1)
 case a.recv_from() {
-  _ -> { print("received") }
+  (R.ok, _)      then { println("received") }
+  (R.error, why) then { println(why) }
 }
-print("unreachable")
 |}
         in
         let expected_prefix = "timed out waiting to receive on 127.0.0.1:" in
         let ok =
-          String.length message >= String.length expected_prefix
-          && String.sub message 0 (String.length expected_prefix)
+          String.length output >= String.length expected_prefix
+          && String.sub output 0 (String.length expected_prefix)
              = expected_prefix
         in
-        Alcotest.(check bool) "udp timeout message names the socket" true ok);
+        Alcotest.(check bool) "udp timeout reason names the socket" true ok);
     tc "unix-domain sockets echo over the connection surface" (fun () ->
         let path = unix_test_path "echo" in
         let output, _events =
           run_det
             (Printf.sprintf
                {|
-def serve(listener TcpListener) Int {
-  const conn = listener.accept()
-  conn.write(conn.read_line() + "\n")
-  return serve(listener)
+def serve(listener TcpListener) Void {
+  case listener.accept() {
+    (R.error, why) then { println("accept failed: ${why}") }
+    (R.ok, conn)   then {
+      case conn.read_line() {
+        (R.error, why) then { println("read failed: ${why}") }
+        (R.ok, line)   then {
+          conn.write(line + "\n")
+          serve(listener)
+        }
+      }
+    }
+  }
 }
 
-const listener = net_listen_unix("%s")
+const (R.ok, listener) = emo.net_listen_unix("%s")
 do serve(listener)
-const conn = net_connect_unix("%s", 0.0)
-conn.write("hello unix\n")
-print(conn.read_line())
-print("done")
+case emo.net_connect_unix("%s", 0.0) {
+  (R.error, why) then { println("connect failed: ${why}") }
+  (R.ok, conn)   then {
+    conn.write("hello unix\n")
+    case conn.read_line() {
+      (R.error, why) then { println("read failed: ${why}") }
+      (R.ok, line)   then { println(line) }
+    }
+    println("done")
+  }
+}
 |}
                path path)
         in
@@ -876,37 +1065,41 @@ print("done")
           run_det_raised
             (Printf.sprintf
                {|
-const listener = net_listen_unix("%s")
+const (R.ok, listener) = emo.net_listen_unix("%s")
 listener.port()
-|} path)
+|}
+               path)
         in
         Alcotest.(check string)
           "message"
           (Printf.sprintf "a unix-domain listener (unix socket %s) has no port"
              path)
           message);
-    tc "connecting to an absent unix path raises a precise exception" (fun () ->
+    tc "connecting to an absent unix path answers a precise reason" (fun () ->
         let path = unix_test_path "absent" in
-        let message =
-          run_det_raised
+        let output, _events =
+          run_det
             (Printf.sprintf
-               {|net_connect_unix("%s", 0.0)
-print("unreachable")
-|} path)
+               {|case emo.net_connect_unix("%s", 0.0) {
+  (R.error, why) then { println(why) }
+  (R.ok, _)      then { println("connected?!") }
+}
+|}
+               path)
         in
         let expected_prefix = "cannot connect to unix socket " in
         let ok =
-          String.length message >= String.length expected_prefix
-          && String.sub message 0 (String.length expected_prefix)
+          String.length output >= String.length expected_prefix
+          && String.sub output 0 (String.length expected_prefix)
              = expected_prefix
         in
-        Alcotest.(check bool) "absent-path message" true ok);
+        Alcotest.(check bool) "absent-path reason" true ok);
     tc "resolution reaches addresses by name" (fun () ->
         let output, _events =
           run_det
             {|
-const addrs = net_resolve("localhost")
-print(addrs.length() > 0)
+const (R.ok, addrs) = emo.net_resolve("localhost")
+println(addrs.length() > 0)
 |}
         in
         Alcotest.(check string) "output" "true\n" output);
@@ -914,114 +1107,467 @@ print(addrs.length() > 0)
         let output, _events =
           run_det
             {|
-def serve(listener TcpListener) Int {
-  const conn = listener.accept()
-  conn.write(conn.read_line() + "\n")
-  return serve(listener)
+def serve(listener TcpListener) Void {
+  case listener.accept() {
+    (R.error, why) then { println("accept failed: ${why}") }
+    (R.ok, conn)   then {
+      case conn.read_line() {
+        (R.error, why) then { println("read failed: ${why}") }
+        (R.ok, line)   then {
+          conn.write(line + "\n")
+          serve(listener)
+        }
+      }
+    }
+  }
 }
 
-const listener = net_listen("127.0.0.1", 0)
+const (R.ok, listener) = emo.net_listen("127.0.0.1", 0)
 do serve(listener)
-const conn = net_connect("localhost", listener.port(), 0.0)
-conn.write("by name\n")
-print(conn.read_line())
-print("done")
+case emo.net_connect("localhost", listener.port(), 0.0) {
+  (R.error, why) then { println("connect failed: ${why}") }
+  (R.ok, conn)   then {
+    conn.write("by name\n")
+    case conn.read_line() {
+      (R.error, why) then { println("read failed: ${why}") }
+      (R.ok, line)   then { println(line) }
+    }
+    println("done")
+  }
+}
 |}
         in
         Alcotest.(check string) "output" "by name\ndone\n" output);
-    tc "an unresolvable host raises a precise exception" (fun () ->
-        let message =
-          run_det_raised
+    tc "an unresolvable host answers a precise reason" (fun () ->
+        let output, _events =
+          run_det
             {|
-net_resolve("definitely not a host")
-print("unreachable")
+case emo.net_resolve("definitely not a host") {
+  (R.error, why) then { println(why) }
+  (R.ok, _)      then { println("resolved?!") }
+}
 |}
         in
         Alcotest.(check string)
-          "message" "cannot resolve host `definitely not a host`" message);
+          "output" "cannot resolve host `definitely not a host`\n" output);
     tc "udp sends resolve the peer by name" (fun () ->
         let output, _events =
           run_det
             {|
 // Both sockets and the send resolve `localhost` the same way, so the
 // first resolved address serves bind and send alike.
-const a = net_udp_bind("localhost", 0)
-const b = net_udp_bind("localhost", 0)
+const (R.ok, a) = emo.net_udp_bind("localhost", 0)
+const (R.ok, b) = emo.net_udp_bind("localhost", 0)
 a.send_to("localhost", b.port(), "named")
 case b.recv_from() {
-  (data, _host, _port) -> { print(data) }
+  (R.ok, (data, _host, _port)) then { println(data) }
+  (R.error, why)               then { println("recv failed: ${why}") }
 }
 |}
         in
         Alcotest.(check string) "output" "named\n" output);
     tc "a TLS handshake to a self-signed certificate fails closed" (fun () ->
-        let message =
-          run_det_raised
+        let output, _events =
+          run_det
             {|
-def serve(listener TcpListener) Int {
-  const conn = listener.accept()
-  conn.write(conn.read_line() + "\n")
-  return serve(listener)
+def serve(listener TcpListener) Void {
+  case listener.accept() {
+    (R.error, why) then { println("accept failed: ${why}") }
+    (R.ok, conn)   then {
+      case conn.read_line() {
+        (R.error, why) then { println("read failed: ${why}") }
+        (R.ok, line)   then {
+          conn.write(line + "\n")
+          serve(listener)
+        }
+      }
+    }
+  }
 }
 
-const listener = net_listen_tls("127.0.0.1", 0, "fixtures/tls-cert.pem", "fixtures/tls-key.pem")
+const (R.ok, listener) = emo.net_listen_tls("127.0.0.1", 0, "fixtures/tls-cert.pem", "fixtures/tls-key.pem")
 do serve(listener)
-const conn = net_tls_connect("localhost", listener.port(), 0.0)
-conn.write("no\n")
-print("unreachable")
+case emo.net_tls_connect("localhost", listener.port(), 0.0) {
+  (R.error, why) then { println(why) }
+  (R.ok, conn)   then {
+    conn.write("no\n")
+    println("handshook?!")
+  }
+}
 |}
         in
         let expected_prefix = "the TLS handshake with localhost:" in
         let ok =
-          String.length message >= String.length expected_prefix
-          && String.sub message 0 (String.length expected_prefix)
+          String.length output >= String.length expected_prefix
+          && String.sub output 0 (String.length expected_prefix)
              = expected_prefix
-          && contains_substring message "verify"
+          && contains_substring output "verify"
         in
         Alcotest.(check bool) "verification fails closed" true ok);
     tc "TLS round-trips when verification is explicitly skipped" (fun () ->
         let output, _events =
           run_det
             {|
-def serve(listener TcpListener) Int {
-  const conn = listener.accept()
-  conn.write(conn.read_line() + "\n")
-  return serve(listener)
+def serve(listener TcpListener) Void {
+  case listener.accept() {
+    (R.error, why) then { println("accept failed: ${why}") }
+    (R.ok, conn)   then {
+      case conn.read_line() {
+        (R.error, why) then { println("read failed: ${why}") }
+        (R.ok, line)   then {
+          conn.write(line + "\n")
+          serve(listener)
+        }
+      }
+    }
+  }
 }
 
-const listener = net_listen_tls("127.0.0.1", 0, "fixtures/tls-cert.pem", "fixtures/tls-key.pem")
+const (R.ok, listener) = emo.net_listen_tls("127.0.0.1", 0, "fixtures/tls-cert.pem", "fixtures/tls-key.pem")
 do serve(listener)
-const conn = net_tls_connect_insecure("localhost", listener.port(), 0.0)
-conn.write("secret over tls\n")
-print(conn.read_line())
-print("done")
+case emo.net_tls_connect_insecure("localhost", listener.port(), 0.0) {
+  (R.error, why) then { println("connect failed: ${why}") }
+  (R.ok, conn)   then {
+    conn.write("secret over tls\n")
+    case conn.read_line() {
+      (R.error, why) then { println("read failed: ${why}") }
+      (R.ok, line)   then { println(line) }
+    }
+    println("done")
+  }
+}
 |}
         in
         Alcotest.(check string) "output" "secret over tls\ndone\n" output);
-    tc "a TLS listener with a missing certificate raises a precise error"
-      (fun () ->
-        let message =
-          run_det_raised
+    tc "a verified TLS handshake rides SSL_CERT_FILE's CA" (fun () ->
+        (* The fixture CA signs fixtures/tls-server-cert.pem (SAN:
+           localhost, 127.0.0.1), so the default verify paths — pointed
+           at the CA by the environment — verify the handshake that the
+           self-signed pair above can never pass. The same fixture
+           serves the c binary from T51.5. *)
+        let old = Sys.getenv_opt "SSL_CERT_FILE" in
+        Unix.putenv "SSL_CERT_FILE" "fixtures/tls-ca.pem";
+        let output, _events =
+          run_det
             {|
-net_listen_tls("127.0.0.1", 0, "fixtures/absent-cert.pem", "fixtures/absent-key.pem")
-print("unreachable")
+def serve(listener TcpListener) Void {
+  case listener.accept() {
+    (R.error, why) then { println("accept failed: ${why}") }
+    (R.ok, conn)   then {
+      case conn.read_line() {
+        (R.error, why) then { println("read failed: ${why}") }
+        (R.ok, line)   then {
+          conn.write("verified: " + line + "\n")
+          conn.close()
+        }
+      }
+    }
+  }
+}
+
+const (R.ok, listener) = emo.net_listen_tls("127.0.0.1", 0, "fixtures/tls-server-cert.pem", "fixtures/tls-server-key.pem")
+do serve(listener)
+case emo.net_tls_connect("localhost", listener.port(), 0.0) {
+  (R.error, why) then { println("connect failed: ${why}") }
+  (R.ok, conn)   then {
+    conn.write("hello\n")
+    case conn.read_line() {
+      (R.error, why) then { println("read failed: ${why}") }
+      (R.ok, line)   then { println(line) }
+    }
+    conn.close()
+    println("done")
+  }
+}
+|}
+        in
+        (match old with
+        | Some v -> Unix.putenv "SSL_CERT_FILE" v
+        | None -> Unix.unsetenv "SSL_CERT_FILE");
+        Alcotest.(check string) "output" "verified: hello\ndone\n" output);
+    tc "a TLS echo server and client meet in one process" (fun () ->
+        (* Both ends handshake through one scheduler: the client parks
+           on WANT_READ/WANT_WRITE while the server's accept parks on
+           the same fd, and the loopback makes progress from both
+           sides. This is also the shape of the c target's loopback
+           test (emo_cli_test). *)
+        let old = Sys.getenv_opt "SSL_CERT_FILE" in
+        Unix.putenv "SSL_CERT_FILE" "fixtures/tls-ca.pem";
+        let output, _events =
+          run_det
+            {|
+def echo_lines(conn TcpConn) Void {
+  case conn.read_line() {
+    (R.error, why) then {
+      println("server read failed: ${why}")
+      conn.close()
+    }
+    (R.ok, line)   then {
+      conn.write("echo: " + line + "\n")
+      echo_lines(conn)
+    }
+  }
+}
+
+def serve(listener TcpListener) Void {
+  case listener.accept() {
+    (R.error, why) then { println("accept failed: ${why}") }
+    (R.ok, conn)   then { echo_lines(conn) }
+  }
+}
+
+const (R.ok, listener) = emo.net_listen_tls("127.0.0.1", 0, "fixtures/tls-server-cert.pem", "fixtures/tls-server-key.pem")
+do serve(listener)
+case emo.net_tls_connect("localhost", listener.port(), 5.0) {
+  (R.error, why) then { println("connect failed: ${why}") }
+  (R.ok, conn)   then {
+    conn.write("loopback\n")
+    case conn.read_line() {
+      (R.error, why) then { println("read failed: ${why}") }
+      (R.ok, line)   then { println(line) }
+    }
+    conn.close()
+    println("done")
+  }
+}
+|}
+        in
+        (match old with
+        | Some v -> Unix.putenv "SSL_CERT_FILE" v
+        | None -> Unix.unsetenv "SSL_CERT_FILE");
+        Alcotest.(check string) "output" "echo: loopback\ndone\n" output);
+    tc "a TLS listener with a missing certificate answers a precise reason"
+      (fun () ->
+        let output, _events =
+          run_det
+            {|
+case emo.net_listen_tls("127.0.0.1", 0, "fixtures/absent-cert.pem", "fixtures/absent-key.pem") {
+  (R.error, why) then { println(why) }
+  (R.ok, _)      then { println("listening?!") }
+}
 |}
         in
         let expected_prefix =
           "cannot load the TLS certificate for 127.0.0.1:0"
         in
         Alcotest.(check bool)
-          "missing-certificate message" true
-          (String.length message >= String.length expected_prefix
-          && String.sub message 0 (String.length expected_prefix)
+          "missing-certificate reason" true
+          (String.length output >= String.length expected_prefix
+          && String.sub output 0 (String.length expected_prefix)
              = expected_prefix));
+    tc "a TLS client trusts its own CA file" (fun () ->
+        (* The same handshake as the SSL_CERT_FILE test, with the trust
+           store named per connection instead of by the environment. *)
+        let output, _events =
+          run_det
+            {|
+def serve(listener TcpListener) Void {
+  case listener.accept() {
+    (R.error, why) then { println("accept failed: ${why}") }
+    (R.ok, conn)   then {
+      case conn.read_line() {
+        (R.error, why) then { println("read failed: ${why}") }
+        (R.ok, line)   then {
+          conn.write("own ca: " + line + "\n")
+          conn.close()
+        }
+      }
+    }
+  }
+}
+
+const (R.ok, listener) = emo.net_listen_tls("127.0.0.1", 0, "fixtures/tls-server-cert.pem", "fixtures/tls-server-key.pem")
+do serve(listener)
+case emo.net_tls_connect_with("localhost", listener.port(), 5.0, "fixtures/tls-ca.pem", "", "", "", false) {
+  (R.error, why) then { println("connect failed: ${why}") }
+  (R.ok, conn)   then {
+    conn.write("hello\n")
+    case conn.read_line() {
+      (R.error, why) then { println("client read failed: ${why}") }
+      (R.ok, line)   then { println(line) }
+    }
+    conn.close()
+    println("done")
+  }
+}
+|}
+        in
+        Alcotest.(check string) "output" "own ca: hello\ndone\n" output);
+    tc "server_name lets an IP connect verify against a DNS name" (fun () ->
+        (* The fixture's SAN is DNS:localhost, so connecting to the IP
+           verifies only when server_name names the certificate. *)
+        let output, _events =
+          run_det
+            {|
+def serve(listener TcpListener) Void {
+  case listener.accept() {
+    (R.error, why) then { println("accept failed: ${why}") }
+    (R.ok, conn)   then {
+      case conn.read_line() {
+        (R.error, why) then { println("read failed: ${why}") }
+        (R.ok, line)   then {
+          conn.write("named: " + line + "\n")
+          conn.close()
+        }
+      }
+    }
+  }
+}
+
+const (R.ok, listener) = emo.net_listen_tls("127.0.0.1", 0, "fixtures/tls-server-cert.pem", "fixtures/tls-server-key.pem")
+do serve(listener)
+case emo.net_tls_connect_with("127.0.0.1", listener.port(), 5.0, "fixtures/tls-ca.pem", "", "", "localhost", false) {
+  (R.error, why) then { println("connect failed: ${why}") }
+  (R.ok, conn)   then {
+    conn.write("hello\n")
+    case conn.read_line() {
+      (R.error, why) then { println("client read failed: ${why}") }
+      (R.ok, line)   then { println(line) }
+    }
+    conn.close()
+    println("done")
+  }
+}
+|}
+        in
+        Alcotest.(check string) "output" "named: hello\ndone\n" output);
+    tc "a server_name the certificate does not name fails verification"
+      (fun () ->
+        let output, _events =
+          run_det
+            {|
+def serve(listener TcpListener) Void {
+  case listener.accept() {
+    (R.error, why) then { println("accept failed: ${why}") }
+    (R.ok, conn)   then {
+      conn.write("unexpected\n")
+      conn.close()
+    }
+  }
+}
+
+const (R.ok, listener) = emo.net_listen_tls("127.0.0.1", 0, "fixtures/tls-server-cert.pem", "fixtures/tls-server-key.pem")
+do serve(listener)
+case emo.net_tls_connect_with("127.0.0.1", listener.port(), 5.0, "fixtures/tls-ca.pem", "", "", "wrong.example", false) {
+  (R.error, why) then { println("connect failed: ${why}") }
+  (R.ok, conn)   then {
+    println("unexpected success")
+    conn.close()
+  }
+}
+|}
+        in
+        Alcotest.(check bool)
+          "client refused the certificate" true
+          (contains_substring output
+             "connect failed: the TLS handshake with 127.0.0.1:");
+        Alcotest.(check bool)
+          "no response crossed the failed handshake" false
+          (contains_substring output "unexpected"));
+    tc "verifying an IP literal is refused with an actionable reason" (fun () ->
+        (* X509_VERIFY_PARAM_set1_host, which ocaml-ssl's set_host uses,
+           checks DNS names only; silently skipping verification for an
+           address would make the same call verify on one target and not
+           on another, so every target refuses it up front. *)
+        let output, _events =
+          run_det
+            {|
+case emo.net_tls_connect("127.0.0.1", 9, 1.0) {
+  (R.error, why) then { println(why) }
+  (R.ok, _)      then { println("connected?!") }
+}
+|}
+        in
+        Alcotest.(check string)
+          "output"
+          "tls: cannot verify a certificate for the IP address `127.0.0.1`; \
+           pass server_name with the certificate's DNS name\n"
+          output);
+    tc "mutual TLS admits a client whose certificate the server trusts"
+      (fun () ->
+        (* fixtures/tls-cert.pem is self-signed, so it doubles as the
+           client certificate and the server's one-entry client CA. *)
+        let output, _events =
+          run_det
+            {|
+def serve(listener TcpListener) Void {
+  case listener.accept() {
+    (R.error, why) then { println("accept failed: ${why}") }
+    (R.ok, conn)   then {
+      case conn.read_line() {
+        (R.error, why) then { println("read failed: ${why}") }
+        (R.ok, line)   then {
+          conn.write("mutual: " + line + "\n")
+          conn.close()
+        }
+      }
+    }
+  }
+}
+
+const (R.ok, listener) = emo.net_listen_tls_with("127.0.0.1", 0, "fixtures/tls-server-cert.pem", "fixtures/tls-server-key.pem", "fixtures/tls-cert.pem", true)
+do serve(listener)
+case emo.net_tls_connect_with("localhost", listener.port(), 5.0, "fixtures/tls-ca.pem", "fixtures/tls-cert.pem", "fixtures/tls-key.pem", "", false) {
+  (R.error, why) then { println("connect failed: ${why}") }
+  (R.ok, conn)   then {
+    conn.write("hello\n")
+    case conn.read_line() {
+      (R.error, why) then { println("client read failed: ${why}") }
+      (R.ok, line)   then { println(line) }
+    }
+    conn.close()
+    println("done")
+  }
+}
+|}
+        in
+        Alcotest.(check string) "output" "mutual: hello\ndone\n" output);
+    tc "mutual TLS rejects a client that presents no certificate" (fun () ->
+        let output, _events =
+          run_det
+            {|
+def serve(listener TcpListener) Void {
+  case listener.accept() {
+    (R.error, why) then { println("accept failed: ${why}") }
+    (R.ok, conn)   then {
+      case conn.read_line() {
+        (R.error, why) then { println("read failed: ${why}") }
+        (R.ok, line)   then {
+          conn.write("unexpected: " + line + "\n")
+          conn.close()
+        }
+      }
+    }
+  }
+}
+
+const (R.ok, listener) = emo.net_listen_tls_with("127.0.0.1", 0, "fixtures/tls-server-cert.pem", "fixtures/tls-server-key.pem", "fixtures/tls-cert.pem", true)
+do serve(listener)
+case emo.net_tls_connect_with("localhost", listener.port(), 5.0, "fixtures/tls-ca.pem", "", "", "", false) {
+  (R.error, why) then { println("connect failed: ${why}") }
+  (R.ok, conn)   then {
+    case conn.read_line() {
+      (R.error, why) then { println("client read failed: ${why}") }
+      (R.ok, line)   then { println("unexpected: ${line}") }
+    }
+    conn.close()
+  }
+}
+|}
+        in
+        Alcotest.(check bool)
+          "the connection failed somewhere" true
+          (contains_substring output "failed");
+        Alcotest.(check bool)
+          "no request reached the handler" false
+          (contains_substring output "unexpected"));
     tc "networking is refused outside a scheduler" (fun () ->
         let diagnostic =
           match
             Emo_eval.run_without_scheduler (fun () ->
                 let items =
                   Emo_parser.parse_program ~file:"<test>"
-                    ~source:{|const c = net_connect("127.0.0.1", 1, 0.0)|}
+                    ~source:{|const c = emo.net_connect("127.0.0.1", 1, 0.0)|}
                 in
                 let env = Emo_eval.global_env () in
                 List.iter (Emo_eval.eval_item env) items)
@@ -1040,7 +1586,7 @@ print("unreachable")
   ]
 
 let () =
-  Alcotest.run "emo_sched"
+  Alcotest.run ~bail:true "emo_sched"
     [
       ("scheduler", scheduler_tests);
       ("isolation", isolation_tests);

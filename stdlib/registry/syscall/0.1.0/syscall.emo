@@ -1,0 +1,746 @@
+// The gate's user side (EmoOS T4.3, T4.4): the typed Emo surface over
+// the raw ecall — the only thing a user program sees of the kernel
+// boundary. This package is not the hosted `os`: it answers to the
+// EmoOS kernel, and it admits the riscv64 target alone. The contract
+// is the kernel's docs/syscalls.md — the verb in a7, six words beside
+// it, one answer back: >= 0 the payload, < 0 the refusal's reason. The
+// raw ecall lives in these bodies and nowhere else a user program
+// writes.
+
+// The calling process ends. The root's exit ends the machine; a
+// spawned process's exit answers its parent's wait. Never returns.
+def exit(code Int64) Void {
+  ecall(0, code, 0, 0, 0, 0, 0)
+}
+
+// The len bytes at buf ride the kernel's console. The answer is
+// (R.ok, the byte count), or (R.error, why) by the error convention —
+// the gate's refusal reasons (2 buf's range outside the caller's
+// memory, 3 the memory there not writable, 4 len out of range, 5 the
+// kernel out of a resource) as the message that names it.
+def write(buf Int64, len Int64) (R, Int64) {
+  var answer = ecall(1, buf, len, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The next byte from the console, blocking until one exists. The byte
+// is 0..255.
+def read() Int64 {
+  return ecall(2, 0, 0, 0, 0, 0, 0)
+}
+
+// The next event of the machine's merged input stream (EmoOS T8.3,
+// the desktop segment's first verb), blocking until one exists. The
+// answer packs the event into one word: the type in bits 48..63 (the
+// device's own event types — 0 the separator, 1 a key, 2 a relative
+// move, 3 an absolute one — and 0x454D the machine's byte event), the
+// code in bits 32..47, the value in bits 0..31. The stream merges the
+// virtio-input device's events with the serial console's bytes, the
+// bytes first; one reader at a time.
+def input_read() Int64 {
+  return ecall(12, 0, 0, 0, 0, 0, 0)
+}
+
+// The desktop segment's commit (EmoOS T8.4): the buffer the grant
+// names lands whole — the damage rect (x, y, w, h) is what the device
+// takes and what the scanout shows, the transfer and the flush both
+// complete before the answer. The grant id 0 is the screen carve's —
+// the caller must be the holder the kernel's authorization table
+// names (reason 3 otherwise); a grant id the table does not hold is
+// reason 4 until the window grants land; a rect outside the display,
+// or empty, reason 4 as well. Answers (R.ok, 0) or (R.error, why).
+def present(grant Int64, x Int64, y Int64, w Int64, h Int64) (R, Int64) {
+  var answer = ecall(10, grant, x, y, w, h, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The desktop segment's enumeration (EmoOS T8.4): the index-th
+// output's rectangle, packed (the width in bits 32..63, the height in
+// bits 0..31). An index no output answers is (R.error, "bad
+// argument") — one display is the first answer, not the only shape.
+def output_info(index Int64) (R, Int64) {
+  var answer = ecall(11, index, 0, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// A window buffer of the given size (EmoOS T8.5, verb 13): a
+// contiguous run of the allocator's blocks, mapped into this process's
+// own table at the identity of its physical addresses, owned by the
+// grant the answer names. The answer packs the buffer's location above
+// the grant id: the base's frame number in bits 32..63 — the byte
+// address this program paints is it shifted left by 12 (the frame
+// number keeps the word's sign bit true) — and the grant id in bits
+// 0..31; the id is what present and win_close name the buffer by.
+// (R.error, "the kernel is out of a resource") when the machine
+// cannot back the run or the table has no row left; "bad argument"
+// for a size past a window's bound.
+def win_new(w Int64, h Int64) (R, Int64) {
+  var answer = ecall(13, w, h, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The window buffer's release (EmoOS T8.5, verb 14): the run back to
+// the allocator, the grant gone. Closing a grant this process does not
+// own is (R.error, "not writable"); an id no grant holds is "bad
+// argument".
+def win_close(grant Int64) (R, Int64) {
+  var answer = ecall(14, grant, 0, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The compositor's focus (EmoOS T8.6, verb 15): the stack records the
+// window as the focused one — the input routing the focus will drive
+// is the desktop side's. The owner and the id are the gate's checks.
+def win_focus(grant Int64) (R, Int64) {
+  var answer = ecall(15, grant, 0, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The compositor's move (EmoOS T8.6, verb 16): the position the
+// composition blits the window's frame at. The x rides the blit's
+// word granularity (even, or "bad argument"); the bounds against the
+// display's mode are the compositor's to judge ("bad argument"
+// outside).
+def win_move(grant Int64, x Int64, y Int64) (R, Int64) {
+  var answer = ecall(16, grant, x, y, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The surface's role (EmoOS T8.13, verb 17 — the desktop protocol's
+// third seam): the window buffer the grant names becomes a surface of
+// that role on the compositor's stack — 0 a toplevel, 1 a popup, 2 a
+// subsurface, 3 a panel — and the stack's verbs and the present act on
+// surfaces alone: a buffer with no role declared meets "bad argument"
+// at all of them. Toplevel is the role the compositor implements; the
+// other three are refused with "bad argument" too, by their number —
+// the caller, who chose the role, is the one to name it — as is a role
+// past the vocabulary, or a second declaration for one surface. A full
+// stack is "the kernel is out of a resource".
+def win_role(grant Int64, role Int64) (R, Int64) {
+  var answer = ecall(17, grant, role, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The pointer devices' enumeration (EmoOS T8.13, verb 18): the index-th
+// pointer's axes — the maxima the device's own config states, the X's
+// in bits 32..63 and the Y's in bits 0..31 — the range a program scales
+// the stream's absolute reports to the display by, as the compositor
+// scales its cursor. An index no device answers is (R.error, "bad
+// argument") — one pointer is the first answer, not the only shape.
+def input_info(index Int64) (R, Int64) {
+  var answer = ecall(18, index, 0, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The parent binding (EmoOS T8.15, verb 19, emo-desktop A9.3): a popup
+// or a subsurface declares the toplevel it hangs from — its position
+// is the parent's from then on, its own coordinates relative, the
+// walk painting it immediately above its parent, the parent's death
+// taking it too. The caller must own both grants; a panel or a
+// toplevel takes no parent, and a parent that is no live toplevel is
+// the compositor's refusal.
+def win_parent(grant Int64, parent Int64) (R, Int64) {
+  var answer = ecall(19, grant, parent, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The buffer's format (EmoOS T8.15, verb 20, emo-desktop A9.3): the
+// negotiation's field — the caller names the pixel format it painted,
+// the gate records it on the row. XRGB8888 (0) is the first accepted
+// value; a format the compositor does not carry is refused by its
+// number.
+def win_format(grant Int64, format Int64) (R, Int64) {
+  var answer = ecall(20, grant, format, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The surface's scale (EmoOS T8.15, verb 21, emo-desktop A9.3): the
+// negotiation's other field — the scale the compositor's walk honors
+// when it carries the buffer. Scale 1 was the first accepted value;
+// the values grow under it now (emo-desktop A16.4, EmoOS T10.4): a
+// whole number past one carries the buffer at that multiple, nearest
+// neighbor — the maximize the desktop's windows speak, the repaint
+// riding the move paired beside it. A scale below 1 is "bad argument".
+def win_scale(grant Int64, scale Int64) (R, Int64) {
+  var answer = ecall(21, grant, scale, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The shape's words (emo-desktop M30, verb 33, A30.2): the radius and
+// the softness the compositor's mask and shadow wear — the toplevels'
+// 10 and 16 the rows carry unset, zero the radius the bare rectangle,
+// zero the softness the mask alone. The shape binds at its
+// declaration; the second call is the argument refusal.
+def win_shape(grant Int64, radius Int64, softness Int64) (R, Int64) {
+  var answer = ecall(33, grant, radius, softness, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The window's resize (emo-desktop M39, EmoOS T20.1, verb 70): the
+// toplevel's new run — the compositor takes it, swaps the stack
+// entry's run, remaps this process's table, marks the old rect and
+// the new the damage, composes, and answers the win_new-shaped pair:
+// the new base's frame number in bits 32..63 (the byte address this
+// program paints is it shifted left by 12) above this window's grant
+// id — the grant the surface keeps, the buffer's contents not. The
+// fresh run goes out blank (win_new's own rule): the client repaints,
+// its first present the new size's own, and the resize event (0x5253
+// "RS") rides the merged stream to this process's next read — the
+// grant in the code field, the new size packed w above h in the
+// value. The size's halves pin at sixteen bits each — the event's
+// packing's own — and win_new's product bound stands. (R.error, "not
+// writable") for a grant this process does not own; "bad argument"
+// for the sizes, for a surface whose role takes no resize (the
+// toplevels' own — a popup's, a subsurface's, a panel's own refused
+// by its role), and for an id no grant holds.
+def win_resize(grant Int64, w Int64, h Int64) (R, Int64) {
+  var answer = ecall(70, grant, w, h, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The minimize (emo-desktop A16.3, verb 25, EmoOS T10.3): the toplevel
+// off the compositor's walk — the pixels the hide unmakes are the
+// damage the answer's own composition repaints, the entry kept (the
+// position and the grant are the restore's memory), the focus it held
+// fallen to the window beside it. The desktop's open (verb 26) is the
+// way back. A grant that is no toplevel, or one already hidden, is
+// "bad argument"; a grant this process does not own, "not writable".
+def win_minimize(grant Int64) (R, Int64) {
+  var answer = ecall(25, grant, 0, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The desktop's open (emo-desktop A16.3, verb 26, EmoOS T10.3): the
+// dock tile's word — the window owned by that pid raised to the top
+// and named the focused one, the hidden one unhidden first, the
+// composition's answer carrying the reappearance whole. The caller
+// must own a panel — the desktop's strip is the authority here, not
+// the window's ownership, for the desktop names its apps by pid and
+// asks after them the same way; an app calling this is "not
+// writable", a pid with no window "bad argument".
+def win_desk_open(pid Int64) (R, Int64) {
+  var answer = ecall(26, pid, 0, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// A notification raised (emo-desktop M25, EmoOS T11.2, verb 27): the
+// title the tlen bytes at title (1 to 64) and the body the blen bytes
+// at body (0 to 192) go into the notification service's pending queue,
+// which holds eight raised and not yet taken — nothing evicted, the
+// full queue the resource refusal and the caller's to retry once the
+// shell has drained. The answer is (R.ok, the notification's id), the
+// service's monotonic number — 1 or more, 0 the empty seat's sentinel.
+// Both buffers are raw addresses in this program's own memory, like
+// write's buffer; the gate checks them and the byte bounds before the
+// bytes are copied into the request slot inside the trap.
+def notify(title Int64, tlen Int64, body Int64, blen Int64) (R, Int64) {
+  var answer = ecall(27, title, tlen, body, blen, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// A notification taken (verb 28): at most one packed notification lands
+// in the cap bytes at buf and the answer is its packed size — the
+// 24-byte head first (the id at 0, the title's length at 8, the body's
+// at 16), then the title's and the body's bytes. An empty queue answers
+// (R.ok, 0), the cheap poll's answer; a cap under the head's 24 bytes
+// is "bad argument", and a cap under the first entry's packed size is
+// refused without consuming (the caller retries with a bigger buffer).
+// The first taker names the notification center's owner — the desktop
+// claims it at its first take — and every later taker another pid is
+// "not writable", so an app's take is the permission refusal.
+def notify_take(buf Int64, cap Int64) (R, Int64) {
+  var answer = ecall(28, buf, cap, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The wall clock (emo-desktop M26, EmoOS T12.1, verb 29): the seconds
+// since the Unix epoch, UTC — the board's goldfish RTC read by the gate
+// itself (no service between: one register page, two loads). The answer
+// is (R.ok, the seconds); the gate never refuses this verb.
+def time() (R, Int64) {
+  var answer = ecall(29, 0, 0, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The workspace assigned (emo-desktop M27, EmoOS T13.2, verb 30): the
+// caller's toplevel carries another desk — off the shown one's eye or
+// onto it, the pixels the move unmakes and makes the answer's own
+// composition repaints. A desk holds four the machine's bound; a grant
+// that is no live toplevel, or a desk past the bound, is "bad
+// argument"; a grant this process does not own, "not writable".
+def win_workspace(grant Int64, desk Int64) (R, Int64) {
+  var answer = ecall(30, grant, desk, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The desk shown (emo-desktop M27, EmoOS T13.2, verb 31): the shell's
+// switch — the named desk's windows on the display, the outgoing desk's
+// focus remembered, the incoming desk's restored. The caller must own a
+// panel (the desktop's authority, the desktop's open's own rule); an
+// app's switch is "not writable", a desk past the bound "bad
+// argument". Showing the shown desk answers plainly, nothing composed.
+def desk_show(desk Int64) (R, Int64) {
+  var answer = ecall(31, desk, 0, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The desks asked (emo-desktop M27, EmoOS T13.2, verb 32): the packed
+// word — the active desk in the low byte, the occupancy mask above it,
+// a bit set while a live toplevel carries the desk (the minimized are
+// alive where they are). The pager's per-paint read, the clock's own
+// habit; the gate never refuses this verb.
+def desk_workspace() (R, Int64) {
+  var answer = ecall(32, 0, 0, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The window stack's export (emo-desktop M39's A39.3, EmoOS T20.2:
+// verb 72): as many 64-byte records as `cap` holds, the stack's order
+// bottom to top — grant, owner pid, absolute x, y, painted width and
+// height, role, flags (bit 0 hidden, bits 8..11 the workspace). The
+// shell's read: the root pass or the wallpaper's owner; any other
+// caller is refused by name.
+def win_stack(buf Int64, cap Int64) (R, Int64) {
+  var answer = ecall(72, buf, cap, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The machine's end through the desktop's power-off (emo-desktop M40,
+// EmoOS T-48, verb 71): the caller must be the panel's owner (the
+// shell's own line and the Control Center), the root pass, or the
+// focused surface's owner — the window the user's keyboard is in. The
+// machine ends through the root's exit route (the DMA proof, the
+// frames account, then the SBI poweroff), so the call never returns;
+// a background caller is the permission refusal, "not writable".
+def poweroff() (R, Int64) {
+  var answer = ecall(71, 0, 0, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The clipboard's write (emo-desktop M34, EmoOS T15.1, verb 34): the
+// `len` bytes at `buf` replace the clipboard whole — `len` 0 clears
+// it. The writer is the focused surface's owner, the app the stream's
+// copy key reaches: a background caller is (R.error, "not writable"),
+// a buffer outside the caller's memory or longer than the clipboard's
+// page is the range or the out-of-range reason. The gate copies
+// inside the trap, so the clipboard never holds half a selection.
+def clip_set(buf Int64, len Int64) (R, Int64) {
+  var answer = ecall(34, buf, len, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The clipboard's read (emo-desktop M34, EmoOS T15.1, verb 35): as
+// many of the clipboard's bytes as fit land at `buf` — at most `cap`
+// of them — and the answer is the count. Reading is any process's: a
+// paste is the focused app's by the stream's routing, and the bytes
+// are no secret.
+def clip_get(buf Int64, cap Int64) (R, Int64) {
+  var answer = ecall(35, buf, cap, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The frame callback (EmoOS T8.15, verb 22, emo-desktop A9.3): the
+// caller parks, and the answer is the tick — the next composition's
+// completion, the flush that put a frame on the display. The
+// animation story's client side: a program that redraws on this
+// answer paces itself by the compositor's rhythm, never by a
+// constant. Virtio-gpu has no vblank; the composition is the machine's
+// frame pulse.
+def win_frame() (R, Int64) {
+  var answer = ecall(22, 0, 0, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The desktop protocol's version (EmoOS T8.15, verb 23, emo-desktop
+// A9.3): one word, the negotiation's anchor — the answer is 1, the
+// protocol the verbs 10..35 carry (the numbering's additions-only rule:
+// the additions never move the word). A client that reads it before
+// its first desktop call knows every shape this document names.
+def desktop_version() (R, Int64) {
+  var answer = ecall(23, 0, 0, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// A new process enters this program's top level on a fresh stack —
+// the image's consts are its consts (they are the image's memory), so
+// the first process's const is how the child knows it is the child.
+// Coordinate through raw cells or the console; the answer is
+// (R.ok, the child's pid number) — the number wait takes. The pipe
+// ends the caller holds are the child's too (M38): the spawn is the
+// boot pass's own fork, the bindings the same copy.
+def spawn() (R, Int64) {
+  var answer = ecall(3, 0, 0, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// A program from the disk (emo-desktop A11.1, verb 24): the ELF the
+// name_len bytes at name name — a file on the volume, read through the
+// filesystem service — becomes its own image and its own process: the
+// kernel loads it into a run of its own, builds the child's table off
+// the image's own segments (per-image segment tables), and enters it
+// at the ELF's entry. The answer is (R.ok, the child's pid number),
+// the number wait takes; the child's exit answers it. "no such file"
+// for a name the volume does not hold; "the kernel is out of a
+// resource" while another exec request is staged or the machine
+// cannot back the image.
+def exec(name Int64, name_len Int64) (R, Int64) {
+  var answer = ecall(24, name, name_len, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The exec with the line's arguments (EmoOS plan B, T1.4a): the args'
+// text (at most 512 bytes, split at spaces) lands on the child's first
+// stack as argv[1..]; argv[0] is the name.
+def exec_args(name Int64, name_len Int64, args Int64, args_len Int64) (R, Int64) {
+  var answer = ecall(48, name, name_len, args, args_len, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The spawn with the environment (EmoOS plan B, T3.4): verb 48's
+// staging gains the envp text on the same execargs page verb 54's
+// replace uses — the launcher and the shell share one builder.
+def exec_args_env(name Int64, name_len Int64, args Int64, args_len Int64,
+                  env Int64, env_len Int64) (R, Int64) {
+  var answer = ecall(48, name, name_len, args, args_len, env, env_len)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The caller's image replaced in place (EmoOS plan B, T1.4b3b): the
+// name, the argv text and the envp text stage on the same door the C
+// library's `execve` rides; the caller's process keeps its pid and
+// becomes the new image. Never returns on success.
+def execve(name Int64, name_len Int64, args Int64, args_len Int64,
+           env Int64, env_len Int64) (R, Int64) {
+  var answer = ecall(54, name, name_len, args, args_len, env, env_len)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The caller's world split (emo-desktop M38's A38.2, verb 52): the
+// child answers (R.ok, 0), the parent (R.ok, the child's pid). The
+// image, the stack, the arena and the pipe ends the caller holds are
+// copied — the child resumes this same call, its own world from there.
+// Only an exec'd image may fork; `fork_self` is the machine's, this
+// wrapper the typed surface.
+def fork() (R, Int64) {
+  var answer = fork_self()
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The pipes (EmoOS plan B, T1.5): two fresh ends of a new pipe bound
+// to the caller's descriptors — rfd the read end, wfd the write end —
+// answering the pipe's id; the ring's bytes out through pipe_read
+// (blocking on an empty ring a writer may still fill, 0 the last
+// writer's close), in through pipe_write (what the ring's room takes,
+// the broken pipe when no reader is left); pipe_probe names a
+// descriptor's kind (0 no pipe, 1 the read end, 2 the write end);
+// pipe_dup moves an end onto another descriptor; pipe_close drops
+// one. The bindings survive a fork and the lows 0..2 an exec.
+def pipe_bind(rfd Int64, wfd Int64) (R, Int64) {
+  var answer = ecall(55, rfd, wfd, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+def pipe_read(fd Int64, buf Int64, cap Int64) (R, Int64) {
+  var answer = ecall(56, fd, buf, cap, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+def pipe_probe(fd Int64) (R, Int64) {
+  var answer = ecall(57, fd, 0, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// pipe_write on a readerless pipe also raises SIGPIPE on the caller
+// (T1.6): a caller with the default disposition ends there, one that
+// ignores or catches SIGPIPE gets the (R.error, "broken pipe") pair.
+def pipe_write(fd Int64, buf Int64, len Int64) (R, Int64) {
+  var answer = ecall(58, fd, buf, len, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+def pipe_dup(oldfd Int64, newfd Int64) (R, Int64) {
+  var answer = ecall(59, oldfd, newfd, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+def pipe_close(fd Int64) (R, Int64) {
+  var answer = ecall(60, fd, 0, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The watch (emo-desktop M38): the caller becomes the pipe's one
+// watch — every write that lands bytes in the ring the fd reads
+// answers one of the caller's input reads with the ready event
+// (`0x5052`, the watched fd in the code, the pipe's id in the value),
+// whatever window holds the focus. The fd must be a read end; the
+// latest arming names the pipe; the watch clears when the watched end
+// drops.
+def pipe_watch(fd Int64) (R, Int64) {
+  var answer = ecall(69, fd, 0, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// A signal raised on a target (verb 61, T1.6): a positive pid names one
+// process, 0 the caller's own process group, a negative pid the group
+// its number names. Signal 0 is the permission probe and raises
+// nothing. The vocabulary is SIGINT 2, SIGQUIT 3, SIGKILL 9, SIGUSR1 10,
+// SIGSEGV 11, SIGPIPE 13, SIGTERM 15, SIGCHLD 17; a signal outside it
+// is (R.error, "bad argument").
+def kill(pid Int64, sig Int64) (R, Int64) {
+  var answer = ecall(61, pid, sig, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// A signal's disposition (verb 62, T1.6): disp 0 the default, 1 ignored
+// (SIG_IGN), or a handler's address inside the caller's executable
+// segments. Answers (R.ok, the old disposition) or (R.error, why).
+// SIGKILL takes neither ignore nor a handler. A signal ignored before
+// a fork stays ignored in the child.
+def sig_action(sig Int64, disp Int64) (R, Int64) {
+  var answer = ecall(62, sig, disp, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The blocked-signal word (verb 63, T1.6): how 0 blocks the signals in
+// set, 1 unblocks them, 2 replaces the mask whole; set's bit for a
+// signal is `1 << sig` (bit 13 is SIGPIPE). Answers (R.ok, the old
+// mask). SIGKILL's bit is dropped. A signal raised while blocked
+// stays pending until it is unblocked, where a disposition of SIG_IGN
+// consumes it without acting.
+def sig_mask(how Int64, set Int64) (R, Int64) {
+  var answer = ecall(63, how, set, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The caller's pending signal word (verb 65): the bits of signals
+// raised and not yet delivered, held back by the mask or a running
+// handler. A non-blocking probe.
+def sig_pending() Int64 {
+  return ecall(65, 0, 0, 0, 0, 0, 0)
+}
+
+// The exit of the child with that pid number, blocking until it
+// happens; 0 or a negative pid the first of the caller's children
+// (T1.4b2). The answer is (R.ok, the child's status word) or
+// (R.error, why); the wire packs the child's pid above the status —
+// the exit code above the low byte for an exit, the signal's number
+// for a signal death (T1.6) — so a caller that wants the code shifts
+// it out itself.
+def wait(pid Int64) (R, Int64) {
+  var answer = ecall(4, pid, 0, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer & 4294967295)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The filesystem (EmoOS T7.2, docs/fs.md): whole files by name, the
+// name the name_len bytes at name (1 to 24 of them, no NUL and no
+// newline), the bytes at raw addresses in this program's own memory
+// like write's buffer. file_write makes the file the len bytes at buf
+// (at most 2048), replacing one of that name, answering the count;
+// file_read lands the file's bytes at buf, at most cap of them,
+// answering the file's size — a size past cap says the buffer was
+// short; file_list lands the names, each followed by a newline,
+// answering the bytes written; file_remove answers 0. A name no file
+// holds is the refusal "no such file"; a full disk or name table is
+// "the kernel is out of a resource". A request made while the service
+// is between one instance and the next waits for the next.
+def file_write(name Int64, name_len Int64, buf Int64, len Int64) (R, Int64) {
+  var answer = ecall(6, name, name_len, buf, len, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+def file_read(name Int64, name_len Int64, buf Int64, cap Int64) (R, Int64) {
+  var answer = ecall(7, name, name_len, buf, cap, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+def file_list(buf Int64, cap Int64) (R, Int64) {
+  var answer = ecall(8, buf, cap, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The typed directory listing (EmoOS plan B, T1.2d): the named
+// directory's immediate children, each a type byte (0 file, 1
+// directory), a length byte and the name; answers the bytes written.
+// The root is the empty name.
+def list_dir(name Int64, name_len Int64, buf Int64, cap Int64) (R, Int64) {
+  var answer = ecall(45, name, name_len, buf, cap, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+def file_remove(name Int64, name_len Int64) (R, Int64) {
+  var answer = ecall(9, name, name_len, 0, 0, 0, 0)
+  if answer >= 0 {
+    return (R.ok, answer)
+  }
+  return (R.error, why_of(answer))
+}
+
+// The gate's refusal reason, as the message that names it.
+def why_of(answer Int64) String {
+  if answer == -2 {
+    return "outside the caller's memory"
+  }
+  if answer == -6 {
+    return "no such file"
+  }
+  if answer == -3 {
+    return "not writable"
+  }
+  if answer == -4 {
+    return "bad argument"
+  }
+  if answer == -5 {
+    return "the kernel is out of a resource"
+  }
+  if answer == -32 {
+    return "broken pipe"
+  }
+  return "unknown verb"
+}

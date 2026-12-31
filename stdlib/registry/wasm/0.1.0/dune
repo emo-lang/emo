@@ -1,0 +1,561 @@
+; The smoke rule makes the wasm package non-inert: `dune test` runs
+; `emo run smoke.emo` and diffs its stdout against expected.txt, so a
+; red line here means the runtime's own golden broke. The second pair
+; runs the full list under the wasm_spec alias (step 21's acceptance
+; gate).
+
+(rule
+ (alias runtest)
+ (deps
+  (:emo %{workspace_root}/_build/default/src/emo_cli/emo.exe)
+  smoke.emo
+  wasm.emo
+  cli.emo
+  (source_tree .)
+  testdata/cases.smoke.txt
+  package.emo)
+ (action
+  (with-stdout-to
+   smoke.actual
+   (setenv
+    EMO_CACHE_DIR
+    ".emo-deps-cache"
+    (run %{emo} run smoke.emo)))))
+
+(rule
+ (alias runtest)
+ (deps smoke.actual expected.txt)
+ (action
+  (diff expected.txt smoke.actual)))
+
+(rule
+ (alias runtest)
+ (deps
+  (:emo %{workspace_root}/_build/default/src/emo_cli/emo.exe)
+  leb-fixture.emo
+  wasm.emo
+  cli.emo
+  (source_tree .)
+  package.emo)
+ (action
+  (with-stdout-to
+   leb-fixture.actual
+   (setenv
+    EMO_CACHE_DIR
+    ".emo-deps-cache"
+    (run %{emo} run leb-fixture.emo)))))
+
+(rule
+ (alias runtest)
+ (deps leb-fixture.actual leb-fixture.expected.txt)
+ (action
+  (diff leb-fixture.expected.txt leb-fixture.actual)))
+
+(rule
+ (alias runtest)
+ (deps
+  (:emo %{workspace_root}/_build/default/src/emo_cli/emo.exe)
+  type-fixture.emo
+  wasm.emo
+  cli.emo
+  (source_tree .)
+  package.emo)
+ (action
+  (with-stdout-to
+   type-fixture.actual
+   (setenv
+    EMO_CACHE_DIR
+    ".emo-deps-cache"
+    (run %{emo} run type-fixture.emo)))))
+
+(rule
+ (alias runtest)
+ (deps type-fixture.actual type-fixture.expected.txt)
+ (action
+  (diff type-fixture.expected.txt type-fixture.actual)))
+
+(rule
+ (alias wasm_spec)
+ (deps
+  (:emo %{workspace_root}/_build/default/src/emo_cli/emo.exe)
+  spec.emo
+  wasm.emo
+  cli.emo
+  (source_tree .)
+  testdata/cases.all.txt
+  package.emo)
+ (action
+  (with-stdout-to
+   spec.actual
+   (setenv
+    EMO_CACHE_DIR
+    ".emo-deps-cache"
+    (run %{emo} run spec.emo)))))
+
+(rule
+ (alias wasm_spec)
+ (deps spec.actual spec.expected.txt)
+ (action
+  (diff spec.expected.txt spec.actual)))
+
+; The run corpus (step 22). The smoke slice rides the default test;
+; the full list is the wasm_runs alias. The drivers only walk the
+; list — execution lands with the interpreter tasks.
+
+(rule
+ (alias runtest)
+ (deps
+  (:emo %{workspace_root}/_build/default/src/emo_cli/emo.exe)
+  runs-smoke.emo
+  wasm.emo
+  cli.emo
+  (source_tree .)
+  testdata/runs.smoke.txt
+  package.emo)
+ (action
+  (with-stdout-to
+   runs-smoke.actual
+   (setenv
+    EMO_CACHE_DIR
+    ".emo-deps-cache"
+    (run %{emo} run runs-smoke.emo)))))
+
+(rule
+ (alias runtest)
+ (deps runs-smoke.actual runs.expected.txt)
+ (action
+  (diff runs.expected.txt runs-smoke.actual)))
+
+; The GC reference-word fixture (BUG-28): the codec accepts and parses
+; the dumper's GC reference words, matches them, and runs the selected
+; corpus commands through the interpreter.
+
+(rule
+ (alias runtest)
+ (deps
+  (:emo %{workspace_root}/_build/default/src/emo_cli/emo.exe)
+  runlist-fixture.emo
+  wasm.emo
+  cli.emo
+  (source_tree .)
+  testdata/runs.gc-refs.txt
+  package.emo)
+ (action
+  (with-stdout-to
+   runlist-fixture.actual
+   (setenv
+    EMO_CACHE_DIR
+    ".emo-deps-cache"
+    (run %{emo} run runlist-fixture.emo)))))
+
+(rule
+ (alias runtest)
+ (deps runlist-fixture.actual runlist-fixture.expected.txt)
+ (action
+  (diff runlist-fixture.expected.txt runlist-fixture.actual)))
+
+(rule
+ (alias wasm_runs)
+ (deps
+  (:emo %{workspace_root}/_build/default/src/emo_cli/emo.exe)
+  (:sharded %{workspace_root}/devtools/wasm-runs-sharded.sh)
+  (source_tree .)
+  package.emo)
+ (action
+  (with-stdout-to
+   runs.actual
+   (run %{sharded} %{emo} . 8))))
+
+(rule
+ (alias wasm_runs)
+ (deps runs.actual runs.all.expected.txt)
+ (action
+  (diff runs.all.expected.txt runs.actual)))
+
+; The instance-model fixture (T22.2).
+
+(rule
+ (alias runtest)
+ (deps
+  (:emo %{workspace_root}/_build/default/src/emo_cli/emo.exe)
+  instance-fixture.emo
+  wasm.emo
+  cli.emo
+  (source_tree .)
+  package.emo)
+ (action
+  (with-stdout-to
+   instance-fixture.actual
+   (setenv
+    EMO_CACHE_DIR
+    ".emo-deps-cache"
+    (run %{emo} run instance-fixture.emo)))))
+
+(rule
+ (alias runtest)
+ (deps instance-fixture.actual instance-fixture.expected.txt)
+ (action
+  (diff instance-fixture.expected.txt instance-fixture.actual)))
+
+; The value-model fixture (T22.3).
+
+(rule
+ (alias runtest)
+ (deps
+  (:emo %{workspace_root}/_build/default/src/emo_cli/emo.exe)
+  value-fixture.emo
+  (source_tree .)
+  package.emo)
+ (action
+  (with-stdout-to
+   value-fixture.actual
+   (setenv
+    EMO_CACHE_DIR
+    ".emo-deps-cache"
+    (run %{emo} run value-fixture.emo)))))
+
+(rule
+ (alias runtest)
+ (deps value-fixture.actual value-fixture.expected.txt)
+ (action
+  (diff value-fixture.expected.txt value-fixture.actual)))
+
+; The integer-family fixture (T22.4).
+
+(rule
+ (alias runtest)
+ (deps
+  (:emo %{workspace_root}/_build/default/src/emo_cli/emo.exe)
+  int-fixture.emo
+  (source_tree .)
+  package.emo)
+ (action
+  (with-stdout-to
+   int-fixture.actual
+   (setenv
+    EMO_CACHE_DIR
+    ".emo-deps-cache"
+    (run %{emo} run int-fixture.emo)))))
+
+(rule
+ (alias runtest)
+ (deps int-fixture.actual int-fixture.expected.txt)
+ (action
+  (diff int-fixture.expected.txt int-fixture.actual)))
+
+; The float-family fixture (T22.5, bridge and moves).
+
+(rule
+ (alias runtest)
+ (deps
+  (:emo %{workspace_root}/_build/default/src/emo_cli/emo.exe)
+  float-fixture.emo
+  (source_tree .)
+  package.emo)
+ (action
+  (with-stdout-to
+   float-fixture.actual
+   (setenv
+    EMO_CACHE_DIR
+    ".emo-deps-cache"
+    (run %{emo} run float-fixture.emo)))))
+
+(rule
+ (alias runtest)
+ (deps float-fixture.actual float-fixture.expected.txt)
+ (action
+  (diff float-fixture.expected.txt float-fixture.actual)))
+
+; The float conversion/rounding fixture (T22.5, part 2).
+
+(rule
+ (alias runtest)
+ (deps
+  (:emo %{workspace_root}/_build/default/src/emo_cli/emo.exe)
+  float-convert-fixture.emo
+  (source_tree .)
+  package.emo)
+ (action
+  (with-stdout-to
+   float-convert-fixture.actual
+   (setenv
+    EMO_CACHE_DIR
+    ".emo-deps-cache"
+    (run %{emo} run float-convert-fixture.emo)))))
+
+(rule
+ (alias runtest)
+ (deps float-convert-fixture.actual float-convert-fixture.expected.txt)
+ (action
+  (diff float-convert-fixture.expected.txt float-convert-fixture.actual)))
+
+; The store fixture (T22.6).
+
+(rule
+ (alias runtest)
+ (deps
+  (:emo %{workspace_root}/_build/default/src/emo_cli/emo.exe)
+  store-fixture.emo
+  (source_tree .)
+  package.emo)
+ (action
+  (with-stdout-to
+   store-fixture.actual
+   (setenv
+    EMO_CACHE_DIR
+    ".emo-deps-cache"
+    (run %{emo} run store-fixture.emo)))))
+
+(rule
+ (alias runtest)
+ (deps store-fixture.actual store-fixture.expected.txt)
+ (action
+  (diff store-fixture.expected.txt store-fixture.actual)))
+
+; The frame-machine fixture (T22.7).
+
+(rule
+ (alias runtest)
+ (deps
+  (:emo %{workspace_root}/_build/default/src/emo_cli/emo.exe)
+  fac-fixture.emo
+  wasm.emo
+  cli.emo
+  (source_tree .)
+  package.emo)
+ (action
+  (with-stdout-to
+   fac-fixture.actual
+   (setenv
+    EMO_CACHE_DIR
+    ".emo-deps-cache"
+    (run %{emo} run fac-fixture.emo)))))
+
+(rule
+ (alias runtest)
+ (deps fac-fixture.actual fac-fixture.expected.txt)
+ (action
+  (diff fac-fixture.expected.txt fac-fixture.actual)))
+
+; The call-stack fixture: the call stack is the machine's own, so a
+; deep recursion runs where the interpreter's own recursion faulted.
+
+(rule
+ (alias runtest)
+ (deps
+  (:emo %{workspace_root}/_build/default/src/emo_cli/emo.exe)
+  depth-fixture.emo
+  wasm.emo
+  cli.emo
+  (source_tree .)
+  package.emo)
+ (action
+  (with-stdout-to
+   depth-fixture.actual
+   (setenv
+    EMO_CACHE_DIR
+    ".emo-deps-cache"
+    (run %{emo} run depth-fixture.emo)))))
+
+(rule
+ (alias runtest)
+ (deps depth-fixture.actual depth-fixture.expected.txt)
+ (action
+  (diff depth-fixture.expected.txt depth-fixture.actual)))
+
+; The linking fixture (T22.8).
+
+(rule
+ (alias runtest)
+ (deps
+  (:emo %{workspace_root}/_build/default/src/emo_cli/emo.exe)
+  link-fixture.emo
+  wasm.emo
+  cli.emo
+  (source_tree .)
+  package.emo)
+ (action
+  (with-stdout-to
+   link-fixture.actual
+   (setenv
+    EMO_CACHE_DIR
+    ".emo-deps-cache"
+    (run %{emo} run link-fixture.emo)))))
+
+(rule
+ (alias runtest)
+ (deps link-fixture.actual link-fixture.expected.txt)
+ (action
+  (diff link-fixture.expected.txt link-fixture.actual)))
+
+; The spectest host fixture (T22.9).
+
+(rule
+ (alias runtest)
+ (deps
+  (:emo %{workspace_root}/_build/default/src/emo_cli/emo.exe)
+  host-fixture.emo
+  wasm.emo
+  cli.emo
+  (source_tree .)
+  package.emo)
+ (action
+  (with-stdout-to
+   host-fixture.actual
+   (setenv
+    EMO_CACHE_DIR
+    ".emo-deps-cache"
+    (run %{emo} run host-fixture.emo)))))
+
+(rule
+ (alias runtest)
+ (deps host-fixture.actual host-fixture.expected.txt)
+ (action
+  (diff host-fixture.expected.txt host-fixture.actual)))
+
+; The user-host fixture (T75.3).
+
+(rule
+ (alias runtest)
+ (deps
+  (:emo %{workspace_root}/_build/default/src/emo_cli/emo.exe)
+  host-user-fixture.emo
+  wasm.emo
+  cli.emo
+  (source_tree .)
+  package.emo)
+ (action
+  (with-stdout-to
+   host-user-fixture.actual
+   (setenv
+    EMO_CACHE_DIR
+    ".emo-deps-cache"
+    (run %{emo} run host-user-fixture.emo)))))
+
+(rule
+ (alias runtest)
+ (deps host-user-fixture.actual host-user-fixture.expected.txt)
+ (action
+  (diff host-user-fixture.expected.txt host-user-fixture.actual)))
+
+; The host-reentry fixture (the re-entrancy rung).
+
+(rule
+ (alias runtest)
+ (deps
+  (:emo %{workspace_root}/_build/default/src/emo_cli/emo.exe)
+  host-reentry-fixture.emo
+  wasm.emo
+  cli.emo
+  (source_tree .)
+  package.emo)
+ (action
+  (with-stdout-to
+   host-reentry-fixture.actual
+   (setenv
+    EMO_CACHE_DIR
+    ".emo-deps-cache"
+    (run %{emo} run host-reentry-fixture.emo)))))
+
+(rule
+ (alias runtest)
+ (deps host-reentry-fixture.actual host-reentry-fixture.expected.txt)
+ (action
+  (diff host-reentry-fixture.expected.txt host-reentry-fixture.actual)))
+
+; The wasi fixture (T77.4).
+
+(rule
+ (alias runtest)
+ (deps
+  (:emo %{workspace_root}/_build/default/src/emo_cli/emo.exe)
+  wasi-fixture.emo
+  wasm.emo
+  cli.emo
+  (source_tree .)
+  package.emo)
+ (action
+  (with-stdout-to
+   wasi-fixture.actual
+   (setenv
+    EMO_CACHE_DIR
+    ".emo-deps-cache"
+    (run %{emo} run wasi-fixture.emo)))))
+
+(rule
+ (alias runtest)
+ (deps wasi-fixture.actual wasi-fixture.expected.txt)
+ (action
+  (diff wasi-fixture.expected.txt wasi-fixture.actual)))
+
+; The emo host fixture (T107.5).
+
+(rule
+ (alias runtest)
+ (deps
+  (:emo %{workspace_root}/_build/default/src/emo_cli/emo.exe)
+  emo-host-fixture.emo
+  wasm.emo
+  cli.emo
+  (source_tree .)
+  package.emo)
+ (action
+  (with-stdout-to
+   emo-host-fixture.actual
+   (setenv
+    EMO_CACHE_DIR
+    ".emo-deps-cache"
+    (run %{emo} run emo-host-fixture.emo)))))
+
+(rule
+ (alias runtest)
+ (deps emo-host-fixture.actual emo-host-fixture.expected.txt)
+ (action
+  (diff emo-host-fixture.expected.txt emo-host-fixture.actual)))
+
+; The grant-path fixture (BUG-21): a relative guest path joins the
+; guest cwd (the inverse map already proved by `emo-host-fixture`)
+; rather than the raw host cwd under a redirect or root mount.
+(rule
+ (alias runtest)
+ (deps
+  (:emo %{workspace_root}/_build/default/src/emo_cli/emo.exe)
+  path-fixture.emo
+  (source_tree .)
+  package.emo)
+ (action
+  (with-stdout-to
+   path-fixture.actual
+   (setenv
+    EMO_CACHE_DIR
+    ".emo-deps-cache"
+    (run %{emo} run path-fixture.emo)))))
+
+(rule
+ (alias runtest)
+ (deps path-fixture.actual path-fixture.expected.txt)
+ (action
+  (diff path-fixture.expected.txt path-fixture.actual)))
+
+; The GC type fixture (T107.1).
+
+(rule
+ (alias runtest)
+ (deps
+  (:emo %{workspace_root}/_build/default/src/emo_cli/emo.exe)
+  gc-fixture.emo
+  (source_tree .)
+  package.emo)
+ (action
+  (with-stdout-to
+   gc-fixture.actual
+   (setenv
+    EMO_CACHE_DIR
+    ".emo-deps-cache"
+    (run %{emo} run gc-fixture.emo)))))
+
+(rule
+ (alias runtest)
+ (deps gc-fixture.actual gc-fixture.expected.txt)
+ (action
+  (diff gc-fixture.expected.txt gc-fixture.actual)))

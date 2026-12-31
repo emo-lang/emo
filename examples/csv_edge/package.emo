@@ -1,0 +1,9 @@
+package {
+  name = "emo/csv_edge"
+  version = "0.1.0"
+  targets = ["c", "wasm"]
+
+  deps {
+    "csv" = "0.1.0"
+  }
+}

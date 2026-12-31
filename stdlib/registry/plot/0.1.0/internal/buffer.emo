@@ -1,0 +1,36 @@
+import "bytes"
+
+// The renderers' writer: the chunked accumulation is `bytes.Sink`'s
+// (linear writes, one exact-length copy at `join`, and all four hosted
+// targets), wrapped with the fluent `write_*` helpers the SVG backend
+// chains and the Bytes answer the renderer contract returns.
+
+struct Buffer {
+  def init() {
+    self.sink = bytes.sink()
+  }
+
+  def write(s String) Buffer {
+    self.sink.write(s)
+    return self
+  }
+
+  def write_f64(x Float64) Buffer {
+    return self.write(x.to_string())
+  }
+
+  def write_int(n Int64) Buffer {
+    return self.write(n.to_string())
+  }
+
+  def write_color(c (Int64, Int64, Int64)) Buffer {
+    if c[0] < 0 || c[0] > 255 || c[1] < 0 || c[1] > 255 || c[2] < 0 || c[2] > 255 {
+      raise Exception.new(message: "plot: a color's channels live in 0 to 255, got (${c[0]}, ${c[1]}, ${c[2]})")
+    }
+    return self.write("rgb(" + c[0].to_string() + "," + c[1].to_string() + "," + c[2].to_string() + ")")
+  }
+
+  def join() Bytes {
+    return self.sink.to_string().to_bytes()
+  }
+}

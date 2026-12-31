@@ -1,0 +1,10 @@
+package {
+  name = "emo/ui_chart_corpus_proof"
+  version = "0.1.0"
+  targets = ["c", "wasm"]
+
+  deps {
+    "emo/ui" = "0.1.0"
+    "emo/ui_chart" = "0.1.0"
+  }
+}

@@ -1,0 +1,259 @@
+// The GTK package's own test: the point box model, checked as values
+// rather than as a window. The GTK half is what the corpus gate runs
+// under EMO_GUI_AUTOTEST; here `layout` returns the frames, so a
+// position that drifts fails with a readable number.
+//
+//   emo run test.emo
+//
+// The module is pure, so the interpreter runs it: `ui_gtk.emo`'s
+// foreign defs are not loaded (E3009).
+
+def check(ok Bool, what String) {
+  if ok {
+    println("ok   ${what}")
+  } else {
+    raise Exception.new(message: "assertion failed: ${what}")
+  }
+}
+
+def at(ds Array[box.Draw], text String) box.Draw {
+  for var i = 0; i < ds.length(); i = i + 1 {
+    if ds[i].text() == text {
+      return ds[i]
+    }
+  }
+  raise Exception.new(message: "no draw for ${text}")
+}
+
+// ---- padding and gap ------------------------------------------------
+
+def padded() ui.Node {
+  return ui.column([
+    ui.text("ab", ui.style()),
+    ui.text("c", ui.style())
+  ], ui.style().with_padding(10.0).with_gap(5.0))
+}
+
+// ---- a row lines its children up ------------------------------------
+
+def paired(a ui.Align) ui.Node {
+  return ui.row([
+    ui.image("i.png", ui.style()),
+    ui.column([
+      ui.text("x", ui.style()),
+      ui.text("y", ui.style()),
+      ui.text("z", ui.style())
+    ], ui.style())
+  ], ui.style().with_align(a))
+}
+
+// ---- `grow` takes the height a column has left over -----------------
+
+def growing() ui.Node {
+  return ui.column([
+    ui.text("a", ui.style()),
+    ui.column([
+      ui.text("b", ui.style())
+    ], ui.style().with_grow(true)),
+    ui.text("c", ui.style())
+  ], ui.style())
+}
+
+// ---- controls carry their intrinsic size and their tag --------------
+
+def controls() ui.Node {
+  return ui.row([
+    ui.button("go", 7, ui.style()),
+    ui.text("x", ui.style())
+  ], ui.style())
+}
+
+def fixed_input() ui.Node {
+  return ui.row([
+    ui.text_input("n", 0 - 1, ui.style().with_width(120.0))
+  ], ui.style())
+}
+
+def empty() ui.Node {
+  return ui.spacer(ui.style())
+}
+
+def layout_checks() {
+  const ds = box.layout(padded(), 100.0, 100.0)
+  const a = at(ds, "ab")
+  check(ds.length() == 2, "a column flattens to its two leaves")
+  check(a.x() == 10.0, "padding moves a child right")
+  check(a.y() == 10.0, "and down")
+  check(a.w() == 16.0, "a text leaf is eight points per character wide")
+  check(a.h() == 20.0, "and one line high")
+  const c = at(ds, "c")
+  check(c.y() == 35.0, "the gap separates the two children")
+
+  const start = at(box.layout(paired(ui.Align.start), 200.0, 100.0), "x")
+  check(start.y() == 0.0, "start puts a shorter child at the top")
+  const center = at(box.layout(paired(ui.Align.center), 200.0, 100.0), "x")
+  check(center.y() == 20.0, "a row centers a shorter child down its height")
+  const end = at(box.layout(paired(ui.Align.end), 200.0, 100.0), "x")
+  check(end.y() == 40.0, "and end puts it at the bottom")
+
+  const grow = box.layout(growing(), 200.0, 100.0)
+  check(at(grow, "b").y() == 20.0, "a grower starts where the child above ends")
+  check(at(grow, "c").y() == 80.0,
+    "and takes the column's leftover height")
+
+  const cs = box.layout(controls(), 200.0, 60.0)
+  const go = at(cs, "go")
+  check(go.kind() == box.Kind.button, "a button is a button")
+  check(go.event() == 7, "and carries its event tag")
+  check(go.w() == 48.0, "a button is eight points per character plus its chrome")
+  check(go.h() == 30.0, "and one control high")
+  check(at(cs, "x").x() == 48.0, "the next child follows the button")
+
+  const input = at(box.layout(fixed_input(), 200.0, 60.0), "n")
+  check(input.w() == 120.0, "a fixed width overrides the intrinsic one")
+  check(input.h() == 24.0, "an input is one control high")
+  check(input.kind() == box.Kind.input, "and says it is an input")
+
+  check(box.layout(empty(), 200.0, 60.0).length() == 0,
+    "a spacer paints nothing")
+}
+
+// ---- a diff's frames stand beside their slots ------------------------
+//
+// `layout` lays a tree out; `layout_of` lays a diff out, and every frame
+// it emits carries the slot its leaf fills. A first render's slots are
+// all new; a continued leaf's slot names where it stood.
+
+def slot_checks() {
+  const first = box.layout_of(ui.fresh(padded()), 100.0, 100.0)
+  check(first.length() == 2 && !first[0].slot().kept()
+    && !first[1].slot().kept(), "a first render keeps nothing")
+  check(first[0].draw().text() == "ab" && first[0].draw().w() == 16.0,
+    "and lays the tree out as `layout` does")
+  check(first[0].slot().path() == "/0" && first[1].slot().path() == "/1",
+    "a leaf's slot is its place in the tree")
+
+  const changed = ui.column([
+    ui.text("ab", ui.style()),
+    ui.text("zz", ui.style())
+  ], ui.style().with_padding(10.0).with_gap(5.0))
+  const kept = box.layout_of(ui.diff(padded(), changed), 100.0, 100.0)
+  check(kept[1].slot().kept() && kept[1].slot().from() == "/1"
+    && kept[1].slot().path() == "/1", "a changed text keeps its slot")
+  check(kept[1].draw().text() == "zz" && kept[1].draw().w() == 16.0,
+    "and the frame is the new node's")
+
+  const before = ui.row([
+    ui.keyed("a", ui.text("x", ui.style())),
+    ui.keyed("b", ui.button("go", 7, ui.style()))
+  ], ui.style())
+  const after = ui.row([
+    ui.keyed("b", ui.button("go", 7, ui.style())),
+    ui.keyed("a", ui.text("x", ui.style()))
+  ], ui.style())
+  const moved = box.layout_of(ui.diff(before, after), 200.0, 60.0)
+  check(moved[0].slot().kept() && moved[0].slot().from() == "/1"
+    && moved[0].slot().path() == "/0"
+    && moved[0].draw().kind() == box.Kind.button,
+    "a reordered leaf keeps its slot, and both of its places")
+  check(moved[0].draw().x() == 0.0 && moved[1].draw().x() == 48.0,
+    "and stands where the new tree has it")
+
+  const plain = ui.row([
+    ui.text("go", ui.style()),
+    ui.text("x", ui.style())
+  ], ui.style())
+  const swapped = box.layout_of(ui.diff(controls(), plain), 200.0, 60.0)
+  check(!swapped[0].slot().kept() && swapped[0].slot().was() == 0,
+    "a leaf whose struct changed is not kept, and names the one it displaces")
+
+  const blank = box.layout_of(ui.fresh(ui.column([
+    ui.spacer(ui.style()),
+    ui.text("x", ui.style())
+  ], ui.style())), 200.0, 60.0)
+  check(blank.length() == 1 && blank[0].slot().path() == "/1",
+    "a leaf that paints nothing leaves no frame, and the next one's slot is its own")
+}
+
+// ---- overlay, split and the viewport offset (step 101) ----------------
+
+def layout101_checks() {
+  // An overlay's children share one frame: both leaves start at 0,0.
+  const ov = box.layout_of(ui.fresh(ui.overlay([
+    ui.text("a", ui.style()),
+    ui.text("b", ui.style())
+  ], ui.style())), 100.0, 40.0)
+  check(ov.length() == 2 && ov[0].draw().x() == 0.0
+    && ov[1].draw().x() == 0.0 && ov[0].draw().y() == ov[1].draw().y(),
+    "an overlay's children share one frame")
+
+  // A split at 0.25 puts the first at the left edge and the second at a
+  // quarter of the width.
+  const sp = box.layout_of(ui.fresh(ui.split(ui.text("l", ui.style()),
+    ui.text("r", ui.style()), 0.25, ui.SplitAxis.horizontal, 0 - 1,
+    ui.style())), 100.0, 20.0)
+  check(sp.length() == 2 && sp[0].draw().x() == 0.0
+    && sp[1].draw().x() == 25.0, "a split divides its axis at the ratio")
+
+  // A scrolled viewport shifts its content up by the offset and clips a
+  // child that would sit outside the frame.
+  const sc = box.layout_of(ui.fresh(ui.scrolled([
+    ui.text("top", ui.style()),
+    ui.text("low", ui.style())
+  ], 0.0, 30.0, ui.style().with_height(40.0))), 100.0, 40.0)
+  // "top" at y=0 shifts to -30 and falls outside the frame; "low" at y=20
+  // shifts to -10 and is kept, so the clip leaves the one child visible.
+  check(sc.length() == 1 && sc[0].draw().text() == "low"
+    && sc[0].draw().y() == 0.0 - 10.0,
+    "a viewport shifts its content by the offset and clips the rest")
+}
+
+// ---- the rich style's measure (step 108) ------------------------------
+//
+// The insets are the padding edge by edge; the bounds floor and cap
+// whatever a box measures; the aspect derives the axis the style
+// leaves unfixed; a grower's share stops at its maximum.
+
+def insetted() ui.Node {
+  return ui.column([
+    ui.text("ab", ui.style())
+  ], ui.style().with_insets(ui.insets(12.0, 16.0, 12.0, 16.0)))
+}
+
+def layout108_checks() {
+  const ins = at(box.layout(insetted(), 200.0, 100.0), "ab")
+  check(ins.x() == 16.0 && ins.y() == 12.0,
+    "the insets move a child by its left and its top")
+  const floored = at(box.layout(ui.column([
+    ui.text("ab", ui.style().with_min_width(100.0))
+  ], ui.style()), 200.0, 100.0), "ab")
+  check(floored.w() == 100.0, "a minimum floors the measured width")
+  const capped = at(box.layout(ui.column([
+    ui.text("ab", ui.style().with_max_width(10.0))
+  ], ui.style()), 200.0, 100.0), "ab")
+  check(capped.w() == 10.0, "and a maximum caps it")
+  const wide = at(box.layout(ui.column([
+    ui.text("ab", ui.style().with_width(100.0).with_aspect(2.0))
+  ], ui.style()), 200.0, 100.0), "ab")
+  check(wide.h() == 50.0, "a fixed width and an aspect derive the height")
+  const tall = at(box.layout(ui.column([
+    ui.text("ab", ui.style().with_height(60.0).with_aspect(3.0))
+  ], ui.style()), 200.0, 100.0), "ab")
+  check(tall.w() == 180.0, "and a fixed height derives the width")
+  const grower = box.layout(ui.column([
+    ui.text("a", ui.style()),
+    ui.column([
+      ui.text("b", ui.style())
+    ], ui.style().with_grow(true).with_max_height(30.0)),
+    ui.text("c", ui.style())
+  ], ui.style()), 200.0, 100.0)
+  check(at(grower, "b").h() == 20.0,
+    "a leaf inside a capped grower keeps its own height")
+  check(at(grower, "c").y() == 50.0,
+    "a grower's share stops at its maximum, and the next child follows")
+}
+
+layout_checks()
+slot_checks()
+layout101_checks()
+layout108_checks()

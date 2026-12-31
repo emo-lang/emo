@@ -1,0 +1,356 @@
+// The os module: the process-level surface a systems program needs —
+// process ids, fork, exec, wait, pipes, descriptor plumbing, the
+// environment, the signals, the working directory, directory listing,
+// and raw (unbuffered, fd-based) file IO. Data-driven failures
+// are values: the call returns `(R.ok, value)` or `(R.error, reason)`,
+// the reason a string stating exactly which system call failed and why
+// (`os: open /x: no such file...`) — no error codes, no nil.
+//
+// The descriptor surface comes in two layers. File wraps an open
+// descriptor as a stream — read, write, close — for code that treats
+// a file like any other stream; it raises on failure, because the
+// stream shapes it satisfies have no second answer. The raw calls
+// below take and answer numbers with the `(R.ok, value)` split
+// intact, for code that decides what a failure means.
+//
+// The module is POSIX: it runs on the c target, the one
+// with a Unix-shaped host. On the wasm target the fd, directory, and
+// working-directory half runs — every call crosses to the host's own
+// file system through the module's syscalls — while the process half
+// (fork, exec, wait, pipe, the process ids, the descriptor plumbing,
+// the environment, the signals, isatty, argv) raises when called: a
+// WasmGC module has no process to fork. The bytecode target stays
+// undeclared: declaring this package for it is a package error before
+// any code runs.
+//
+// waitpid returns the kernel's raw 16-bit status word, decoded by the
+// wait_* helpers below — the same encoding every Unix kernel uses, so
+// the numbers survive unchanged across the c target. The
+// wait_* decoders themselves are pure bit arithmetic and run everywhere
+// the package resolves.
+
+// The signal numbers a shell and its children live by. The classic
+// Unix set, stable across the mac and the Linux kernels — the same
+// numbers the wait_* decoders answer and signal_ignore / signal_default
+// take.
+const sig_hup = 1
+const sig_int = 2
+const sig_quit = 3
+const sig_kill = 9
+const sig_pipe = 13
+const sig_term = 15
+
+def getpid() Int64 {
+  return emo.os_getpid()
+}
+
+def getppid() Int64 {
+  return emo.os_getppid()
+}
+
+// The pause: the milliseconds a caller waits, nanoseconds off the
+// host's clock.
+def sleep_ms(ms Int64) (R, Int64) {
+  return emo.os_sleep_ms(ms)
+}
+
+def fork() (R, Int64) {
+  return emo.os_fork()
+}
+
+def waitpid(pid Int64) (Int64, Int64) {
+  return emo.os_waitpid(pid)
+}
+
+// The polling half of waitpid: the caller keeps going when no child
+// has exited yet, the way a shell polls its background jobs without
+// parking on them. A child that has exited answers (pid, the same raw
+// status word waitpid carries); children but none exited yet answers
+// (0, 0); a pid that is nobody's child refuses, the same errno reason
+// on every target.
+def waitpid_nohang(pid Int64) (R, (Int64, Int64)) {
+  return emo.os_waitpid_nohang(pid)
+}
+
+// The child process half of waitpid: true when the child exited through
+// exit or a return from main, false when it was signaled or stopped.
+def wait_exited(status Int64) Bool {
+  return (status & 127) == 0
+}
+
+// The exit status, valid only when wait_exited(status) is true.
+def wait_exit_code(status Int64) Int64 {
+  return (status >> 8) & 255
+}
+
+def wait_signaled(status Int64) Bool {
+  return (status & 127) != 0
+}
+
+// The terminating signal number, valid only when wait_signaled(status) is true.
+def wait_signal(status Int64) Int64 {
+  return status & 127
+}
+
+def wait_stopped(status Int64) Bool {
+  return (status & 127) == 127
+}
+
+// The stopping signal number, valid only when wait_stopped(status) is true.
+def wait_stop_signal(status Int64) Int64 {
+  return (status >> 8) & 255
+}
+
+// Sends sig to pid — a process id, or its negative for the whole process
+// group with that id, the discipline a supervisor lives by: one call
+// ends a group. The sig_* constants above are the numbers. An
+// out-of-range signal refuses ahead of the call, the same fixed reason
+// on every target.
+def kill(pid Int64, sig Int64) (R, Int64) {
+  return emo.os_kill(pid, sig)
+}
+
+// Moves pid into the process group pgid (pgid 0 means pid's own). The
+// fork child's first call — its own new group, made before the exec —
+// is the discipline a shell lives by: the parent can then end the
+// whole group with one kill of the negative pid.
+def setpgid(pid Int64, pgid Int64) (R, Int64) {
+  return emo.os_setpgid(pid, pgid)
+}
+
+// Puts the descriptor's terminal into raw mode and answers the state
+// that was there — the words tty_restore hands back — or the errno
+// reason as a value: a pipe or a regular file refuses with ENOTTY,
+// the same bytes on every target. Raw means one read one byte as
+// typed: no echo, no line discipline, no signal generation — the
+// line editor's own reading. The caller restores before any command
+// runs, so children keep the classic cooked terminal.
+def tty_raw(fd Int64) (R, Array[Int64]) {
+  return emo.os_tty_raw(fd)
+}
+
+// Hands the terminal its saved words back. The blob answers to the
+// same runtime that made it — an opaque round trip, its words never
+// read outside the pair — and a foreign descriptor refuses with the
+// errno reason as a value.
+def tty_restore(fd Int64, saved Array[Int64]) (R, Int64) {
+  return emo.os_tty_restore(fd, saved)
+}
+
+def pipe() (R, (File, File)) {
+  case emo.os_pipe() {
+    (R.error, why) then { return (R.error, why) }
+    (R.ok, ends)  then { return (R.ok, (file(ends[0]), file(ends[1]))) }
+  }
+}
+
+// Replaces the calling process. argv[0] is conventionally the program
+// name again; the list must end where the arguments end. On success this
+// call never returns — the process is gone — and on failure it returns,
+// the fork child's cue to `_exit` (a raise here would run the parent's
+// cleanup a second time).
+def execv(path String, argv Array[String]) Void {
+  emo.os_execv(path, argv)
+}
+
+// Replaces the calling process with `file`, searched through the PATH
+// environment variable the way the shell's own lookup is (a file name
+// with a slash in it is used as-is). argv[0] is conventionally the
+// program name again; the list must end where the arguments end. On
+// success this call never returns — the process is gone. On failure
+// it answers the errno reason, the same text on every target
+// (`os: execvp: No such file or directory` for a name the PATH does
+// not carry, `os: execvp: Permission denied` for one it cannot run) —
+// the fork child's cue to `_exit` (a raise here would run the
+// parent's cleanup a second time).
+def execvp(file String, argv Array[String]) (R, Int64) {
+  return emo.os_execvp(file, argv)
+}
+
+// Copies old_fd onto new_fd, closing new_fd first if it was open — the
+// plumbing a shell uses to point a child's stdin or stdout at a pipe
+// end or a file before the exec.
+def dup2(old_fd Int64, new_fd Int64) (R, Int64) {
+  return emo.os_dup2(old_fd, new_fd)
+}
+
+// Whether fd is attached to a terminal.
+def isatty(fd Int64) Bool {
+  return emo.os_isatty(fd)
+}
+
+// The process's own argument vector, argv[0] the name the process was
+// started with.
+def argv() Array[String] {
+  return emo.os_argv()
+}
+
+// The environment: unset is a value like every other data-driven
+// failure — (R.error, `os: getenv NAME: is not set`).
+def getenv(name String) (R, String) {
+  return emo.os_getenv(name)
+}
+
+// Sets or replaces name in this process's environment; the fork child
+// inherits it across the exec.
+def setenv(name String, value String) (R, Int64) {
+  return emo.os_setenv(name, value)
+}
+
+def unsetenv(name String) (R, Int64) {
+  return emo.os_unsetenv(name)
+}
+
+// The discipline a shell lives by: ignore a signal in the shell's own
+// process, restore the default in the fork child before the exec. A
+// disposition of ignored survives the exec — that is why the child
+// undoes it — a handler's does not.
+def signal_ignore(sig Int64) (R, Int64) {
+  return emo.os_signal_ignore(sig)
+}
+
+def signal_default(sig Int64) (R, Int64) {
+  return emo.os_signal_default(sig)
+}
+
+// Exits immediately without unwinding — the fork child's way out. Ordinary
+// cleanup such as flush handlers does not run, which is exactly what makes
+// a forked child safe: it cannot run its parent's cleanup a second time.
+def _exit(status Int64) Void {
+  emo.os__exit(status)
+}
+
+// An open descriptor as a stream: open_read, open_write, open_append,
+// and both ends of pipe answer one, and stdin, stdout, and stderr are
+// the process's own three. A File is unbuffered — every read and
+// write crosses to the kernel — and satisfies io.Reader and io.Writer
+// by shape, so bufio.reader and bufio.writer take it unchanged.
+struct File {
+  def init(fd Int64) {
+    self.fd = fd
+  }
+
+  // The underlying descriptor, for the raw calls and the descriptor
+  // plumbing (dup2, isatty, tty_raw) that take a number.
+  def fd() Int64 {
+    return self.fd
+  }
+
+  // Up to n bytes; the empty string at end of stream. The body calls
+  // the runtime door directly: a bare `read` here would name this
+  // method, not the module's own read.
+  def read(n Int64) String {
+    case emo.os_read(self.fd, n) {
+      (R.error, why) then { raise Exception.new(message: why) }
+      (R.ok, text)   then { return text }
+    }
+  }
+
+  // Every byte or a raise: a short kernel write is the rest written
+  // in turn, so the count is always data's full length.
+  def write(data String) Int64 {
+    var at = 0
+    while at < data.length() {
+      case emo.os_write(self.fd, data.substring(at, data.length() - at)) {
+        (R.error, why) then { raise Exception.new(message: why) }
+        (R.ok, put) then {
+          if put < 1 {
+            raise Exception.new(message: "os: write ${self.fd}: no bytes taken")
+          }
+          at = at + put
+        }
+      }
+    }
+    return data.length()
+  }
+
+  // Closes the descriptor; closing one already closed raises the
+  // errno reason, like every other File failure.
+  def close() Void {
+    case emo.os_close(self.fd) {
+      (R.error, why) then { raise Exception.new(message: why) }
+      (R.ok, _)      then {}
+    }
+  }
+}
+
+// Wraps a descriptor the program already holds — an inherited number,
+// or one a raw call answered.
+def file(fd Int64) File {
+  return File.new(fd: fd)
+}
+
+def stdin() File {
+  return file(0)
+}
+
+def stdout() File {
+  return file(1)
+}
+
+def stderr() File {
+  return file(2)
+}
+
+def open_read(path String) (R, File) {
+  case emo.os_open_read(path) {
+    (R.error, why) then { return (R.error, why) }
+    (R.ok, fd)    then { return (R.ok, file(fd)) }
+  }
+}
+
+def open_write(path String) (R, File) {
+  case emo.os_open_write(path) {
+    (R.error, why) then { return (R.error, why) }
+    (R.ok, fd)    then { return (R.ok, file(fd)) }
+  }
+}
+
+def open_append(path String) (R, File) {
+  case emo.os_open_append(path) {
+    (R.error, why) then { return (R.error, why) }
+    (R.ok, fd)    then { return (R.ok, file(fd)) }
+  }
+}
+
+// Reads up to n bytes; the empty string means end of file.
+def read(fd Int64, n Int64) (R, String) {
+  return emo.os_read(fd, n)
+}
+
+def write(fd Int64, data String) (R, Int64) {
+  return emo.os_write(fd, data)
+}
+
+def close(fd Int64) (R, Int64) {
+  return emo.os_close(fd)
+}
+
+// The entry names of a directory, byte-order sorted, excluding "." and "..".
+def list_dir(path String) (R, Array[String]) {
+  return emo.os_list_dir(path)
+}
+
+def mkdir(path String) (R, Int64) {
+  return emo.os_mkdir(path)
+}
+
+def rmdir(path String) (R, Int64) {
+  return emo.os_rmdir(path)
+}
+
+def unlink(path String) (R, Int64) {
+  return emo.os_unlink(path)
+}
+
+def rename(old_path String, new_path String) (R, Int64) {
+  return emo.os_rename(old_path, new_path)
+}
+
+def getcwd() String {
+  return emo.os_getcwd()
+}
+
+def chdir(path String) (R, Int64) {
+  return emo.os_chdir(path)
+}

@@ -1,0 +1,4 @@
+root yes
+redirect yes
+same yes
+failed 0

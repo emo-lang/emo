@@ -1,0 +1,21 @@
+import "emo/ui"
+
+// The text corpus (step 105): a fixed-width card holding a wrapped
+// paragraph and an ellipsized caption, printed through the debug form, so
+// the wrap mode's bytes are pinned on the interpreter and all four
+// compiled targets.
+//
+//   emo run main.emo   -> the lines below
+
+def card() ui.Node {
+  return ui.column([
+    ui.paragraph("alpha beta gamma delta", ui.style()),
+    ui.text("abcdefghijklmno", ui.style().with_wrap(ui.Wrap.ellipsis))
+  ], ui.style().with_width(120.0))
+}
+
+def main() {
+  println(ui.debug.render(card()))
+}
+
+main()

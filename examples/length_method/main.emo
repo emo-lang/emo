@@ -1,0 +1,29 @@
+// A struct method named like a runtime method: `length` is the runtime
+// builtin on strings, arrays, tuples, Lists, and builders, but an
+// instance that defines `length` answers its own method first — the
+// interpreter's rule — on every target. The dynamic call through an
+// untyped value is the same rule where the checker cannot name the
+// receiver's struct; a value read out of a heterogeneous Map is such a
+// value.
+
+struct Words {
+  def init(text String) {
+    self.text = text
+  }
+
+  def length() Int64 {
+    return 100 + self.text.length()
+  }
+}
+
+const w = Words.new(text: "abcd")
+println(w.length())
+println(w.length() + 1)
+
+const bag = Map.new()
+bag.set("plain", "plain")
+bag.set("words", w)
+const plain = bag.get("plain")
+println(plain.length())
+const dyn = bag.get("words")
+println(dyn.length())

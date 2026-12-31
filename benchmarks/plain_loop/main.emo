@@ -1,0 +1,11 @@
+// Plain for-loop — the iteration statement (step 26), beside the
+// tail-recursive loop in loops_tail.
+//
+//   emo build main.emo --target c -o main.c-bin
+//
+// The c target lowers the loop to labels and jumps.
+var total = 0
+for var i = 0; i < 10000000; i = i + 1 {
+  total = total + 1
+}
+println(total)

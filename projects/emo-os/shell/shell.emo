@@ -1,0 +1,939 @@
+// The shell (T7.3, docs/shell.md; the desktop's face since emo-desktop
+// A12.1): the machine's foreground — a user pass on its own table,
+// speaking the gate and nothing else. Every byte in and out rides the
+// console service's write verb and the merged stream's byte events;
+// every file operation rides the filesystem service's verbs. The line
+// is built one fed byte at a time (`feed`, the desktop loop's hand —
+// the stream's 0x454D events are the bytes now, the focus the gate
+// the way it is for every window): the line keeps a caret column
+// beside its length (the editor's caret kernel, T-47) — printable
+// ASCII inserts at it and is echoed back (nothing below the shell
+// echoes), backspace erases before it and DEL under it (the serial
+// console's DEL at the line's end erases the last byte), Left, Right,
+// Home and End move it, CR and LF both end it (echoed as one LF, the
+// kernel's own console discipline), every other byte is dropped, and
+// the line's bound is 120 bytes — bytes past it are dropped and not
+// echoed, the missing echo the tell. Eleven commands, lowercase
+// and exact; a command that takes no argument refuses one, one that
+// takes a name refuses a second and refuses none, an unknown word
+// names itself, and refusals the services answer come back as
+// `<command>: <message>`. The `counter` command (T7.5) starts the
+// machine's one program — the console renderer pass, console_ui.emo — and
+// waits for its exit, the line parked at the wait while the program
+// owns the console. The `exec` command (emo-desktop A12.1) starts a
+// disk ELF by name — the launcher's own path, the desktop loop's
+// slots its bookkeeping — and the `desktop` word is the requiring
+// module's too (the desktop loop answers `already up`); the shell's
+// `desktop_p` names the word. The machine ends the way the
+// proof's exit did: the poweroff command is the boot pass's exit verb.
+//
+// The texts are byte-array literals poked into this image's
+// read-write segment at the shell's start — the riscv64 backend carries no
+// String-to-bytes path (every String method refuses by name), and
+// equality on the stubs' refusal messages maps them back onto these
+// bytes. The arrays are read one element at a time into raw memory;
+// no array-element assignment anywhere (the target refuses it).
+
+import "syscall"
+
+// This image's scratch (main.emo's buf), the shell's addresses above
+// the proof chain's: the line, the list's and the read's buffers, and
+// the texts (the four refusal messages the file verbs can answer,
+// `unknown command`, the help line, the prompt, the twelve command
+// names, the boot banner, `: `, a LF, and the echo byte with the
+// erase sequence beside it). All poked once, at `sh_init`.
+const buf = 0x87200000
+const sh_line = buf + 6144
+const sh_names = buf + 6272
+const sh_back = buf + 6528
+const sh_text = buf + 8576
+const sh_m_nosuch = sh_text
+const sh_m_badarg = sh_text + 16
+const sh_m_res = sh_text + 32
+const sh_m_ref = sh_text + 64
+const sh_m_unk = sh_text + 72
+const sh_help = sh_text + 88
+const sh_prompt = sh_text + 560
+const sh_c_help = sh_text + 168
+const sh_c_echo = sh_text + 176
+const sh_c_ls = sh_text + 184
+const sh_c_cat = sh_text + 192
+const sh_c_rm = sh_text + 200
+const sh_c_write = sh_text + 208
+const sh_c_pow = sh_text + 216
+const sh_colon = sh_text + 224
+const sh_nl = sh_text + 226
+const sh_one = sh_text + 228
+const sh_c_counter = sh_text + 232
+const sh_c_exec = sh_text + 240
+const sh_c_desktop = sh_text + 248
+const sh_c_passwd = sh_text + 544
+const sh_c_lock = sh_text + 552
+const sh_logo = sh_text + 256
+const sh_m_up = sh_text + 568
+const sh_m_bootcmd = sh_text + 578
+
+// The line's length, the feed's own state — a word of this image's
+// scratch above the texts, the raw memory the module-level var the
+// target refuses would have been.
+const sh_line_n = sh_logo + 266 + 8
+
+// The output's route, probed once at `sh_init` (emo-desktop M38): 1
+// the console's write, 2 the pipe at fd 1 — the session image's child
+// shape — 3 the grid ring, the terminal window's own paper. The boot
+// pass probes to the console and stays there. The word sits below the
+// ring's own block, clear of the texts — the scratch's crowded page
+// forgives nothing.
+const sh_fd1 = buf + 12280
+
+// The grid's ring (M38, route 3): the bytes the terminal window's own
+// line writes, the window's pump the drain. One process writes it and
+// one process drains it — the same process, the terminal's — so a
+// count word and the bytes are the whole discipline. The cap is the
+// ring's own: a line's echo lands byte by byte, a command's answer in
+// a few writes, 2048 the bound the fs's read keeps; a write past it
+// drops, the same strictness the line's bound keeps.
+const sh_ring_n = buf + 12288
+const sh_ring = buf + 12296
+const sh_ring_cap = 2048
+
+// The line's caret column (T-47): where the next byte lands and the
+// backspace erases — the line's one row of the editor's caret kernel.
+const sh_line_col = buf + 12272
+
+// main.emo's token cell: the counter pass claims it on re-entering
+// the top level (the proof chain's spawn discipline — the channel a
+// spawn with no arguments speaks through).
+const sh_ui_cell = buf + 2088
+
+const line_cap = 120
+
+// The line's movement keys: `emo/ui`'s key vocabulary numbers above
+// 255 (the windowed line's seat hands them down and the desktop
+// loop's key translation answers the same numbers).
+const key_left = 1001
+const key_right = 1002
+const key_up = 1003
+const key_down = 1004
+const key_home = 1005
+const key_end = 1006
+
+// The texts, each its own literal — "the bytes read in order", the
+// filesystem's magic convention.
+def m_nosuch() Array[Byte] {
+  // "no such file"
+  return [110B, 111B, 32B, 115B, 117B, 99B, 104B, 32B, 102B, 105B, 108B, 101B]
+}
+
+def m_badarg() Array[Byte] {
+  // "bad argument"
+  return [98B, 97B, 100B, 32B, 97B, 114B, 103B, 117B, 109B, 101B, 110B, 116B]
+}
+
+def m_res() Array[Byte] {
+  // "the kernel is out of a resource"
+  return [
+    116B, 104B, 101B, 32B, 107B, 101B, 114B, 110B, 101B, 108B, 32B, 105B, 115B,
+    32B, 111B, 117B, 116B, 32B, 111B, 102B, 32B, 97B, 32B, 114B, 101B, 115B,
+    111B, 117B, 114B, 99B, 101B
+  ]
+}
+
+def m_ref() Array[Byte] {
+  // "refused"
+  return [114B, 101B, 102B, 117B, 115B, 101B, 100B]
+}
+
+def m_unk() Array[Byte] {
+  // "unknown command"
+  return [
+    117B, 110B, 107B, 110B, 111B, 119B, 110B, 32B, 99B, 111B, 109B, 109B, 97B,
+    110B, 100B
+  ]
+}
+
+def help_bytes() Array[Byte] {
+  // "commands: help echo ls cat write rm counter exec passwd lock poweroff"
+  // — the era's word off the list (2026-12-08): `desktop` never runs
+  // anything, it answers `already up`, and the help line names commands
+  return [
+    99B, 111B, 109B, 109B, 97B, 110B, 100B, 115B, 58B, 32B, 104B, 101B, 108B,
+    112B, 32B, 101B, 99B, 104B, 111B, 32B, 108B, 115B, 32B, 99B, 97B, 116B,
+    32B, 119B, 114B, 105B, 116B, 101B, 32B, 114B, 109B, 32B, 99B, 111B, 117B,
+    110B, 116B, 101B, 114B, 32B, 101B, 120B, 101B, 99B, 32B, 112B, 97B, 115B,
+    115B, 119B, 100B, 32B, 108B, 111B, 99B, 107B, 32B, 112B, 111B, 119B, 101B,
+    114B, 111B, 102B, 102B
+  ]
+}
+
+// The banner, one literal per row: the riscv64 backend materializes
+// an array literal through a stack frame whose element stores take
+// 12-bit immediates, so a literal stops assembling past ~253
+// elements. Each row is 53 bytes — the plain prefix, the O and S in
+// ANSI cyan (SGR 36, one escape/reset pair per row), and a bare LF.
+// docs/shell.md has it drawn.
+def logo_r1() Array[Byte] {
+  return [
+    32B, 95B, 95B, 95B, 95B, 95B, 32B, 32B, 32B, 32B, 32B, 32B,
+    32B, 32B, 32B, 32B, 32B, 32B, 32B, 32B, 32B, 32B, 32B, 32B,
+    32B, 27B, 91B, 51B, 54B, 109B, 32B, 32B, 32B, 95B, 95B, 95B,
+    95B, 32B, 32B, 32B, 32B, 32B, 95B, 95B, 95B, 95B, 32B, 32B,
+    27B, 91B, 48B, 109B, 10B
+  ]
+}
+
+def logo_r2() Array[Byte] {
+  return [
+    124B, 32B, 95B, 95B, 95B, 95B, 124B, 32B, 32B, 95B, 95B, 32B,
+    32B, 95B, 95B, 32B, 32B, 32B, 32B, 95B, 95B, 95B, 95B, 32B,
+    32B, 27B, 91B, 51B, 54B, 109B, 32B, 32B, 47B, 32B, 95B, 95B,
+    32B, 92B, 32B, 32B, 32B, 47B, 32B, 95B, 95B, 95B, 124B, 32B,
+    27B, 91B, 48B, 109B, 10B
+  ]
+}
+
+def logo_r3() Array[Byte] {
+  return [
+    124B, 32B, 32B, 95B, 124B, 32B, 32B, 32B, 124B, 32B, 32B, 92B,
+    47B, 32B, 32B, 124B, 32B, 32B, 47B, 32B, 95B, 95B, 32B, 92B,
+    32B, 27B, 91B, 51B, 54B, 109B, 32B, 124B, 32B, 124B, 32B, 32B,
+    124B, 32B, 124B, 32B, 32B, 92B, 95B, 95B, 95B, 32B, 92B, 32B,
+    27B, 91B, 48B, 109B, 10B
+  ]
+}
+
+def logo_r4() Array[Byte] {
+  return [
+    124B, 32B, 124B, 95B, 95B, 95B, 32B, 32B, 124B, 32B, 124B, 92B,
+    47B, 124B, 32B, 124B, 32B, 124B, 32B, 124B, 32B, 32B, 124B, 32B,
+    124B, 27B, 91B, 51B, 54B, 109B, 32B, 124B, 32B, 124B, 95B, 95B,
+    124B, 32B, 124B, 32B, 32B, 32B, 95B, 95B, 95B, 41B, 32B, 124B,
+    27B, 91B, 48B, 109B, 10B
+  ]
+}
+
+def logo_r5() Array[Byte] {
+  return [
+    124B, 95B, 95B, 95B, 95B, 95B, 124B, 32B, 124B, 95B, 124B, 32B,
+    32B, 124B, 95B, 124B, 32B, 32B, 92B, 95B, 95B, 95B, 95B, 47B,
+    32B, 27B, 91B, 51B, 54B, 109B, 32B, 32B, 92B, 95B, 95B, 95B,
+    95B, 47B, 32B, 32B, 32B, 124B, 95B, 95B, 95B, 95B, 47B, 32B,
+    27B, 91B, 48B, 109B, 10B
+  ]
+}
+
+def logo_tail() Array[Byte] {
+  // the blank line that parts the banner from the first prompt
+  return [10B]
+}
+
+def prompt_bytes() Array[Byte] {
+  // "emo-os> "
+  return [101B, 109B, 111B, 45B, 111B, 115B, 62B, 32B]
+}
+
+def c_help() Array[Byte] {
+  // "help"
+  return [104B, 101B, 108B, 112B]
+}
+
+def c_echo() Array[Byte] {
+  // "echo"
+  return [101B, 99B, 104B, 111B]
+}
+
+def c_ls() Array[Byte] {
+  // "ls"
+  return [108B, 115B]
+}
+
+def c_cat() Array[Byte] {
+  // "cat"
+  return [99B, 97B, 116B]
+}
+
+def c_rm() Array[Byte] {
+  // "rm"
+  return [114B, 109B]
+}
+
+def c_write() Array[Byte] {
+  // "write"
+  return [119B, 114B, 105B, 116B, 101B]
+}
+
+def c_pow() Array[Byte] {
+  // "poweroff"
+  return [112B, 111B, 119B, 101B, 114B, 111B, 102B, 102B]
+}
+
+def c_counter() Array[Byte] {
+  // "counter"
+  return [99B, 111B, 117B, 110B, 116B, 101B, 114B]
+}
+
+def c_exec() Array[Byte] {
+  // "exec"
+  return [101B, 120B, 101B, 99B]
+}
+
+def c_passwd() Array[Byte] {
+  // "passwd" — the account command's word (emo-desktop M28)
+  return [112B, 97B, 115B, 115B, 119B, 100B]
+}
+
+def c_lock() Array[Byte] {
+  // "lock" — the session command's word (emo-desktop M28)
+  return [108B, 111B, 99B, 107B]
+}
+
+def m_up() Array[Byte] {
+  // "already up" — the era's own answer to its word (emo-desktop M38)
+  return [97B, 108B, 114B, 101B, 97B, 100B, 121B, 32B, 117B, 112B]
+}
+
+def m_bootcmd() Array[Byte] {
+  // "the boot pass's command" — the counter's answer in a window's
+  // session (emo-desktop M38): the machine's one program is the boot
+  // pass's road, the spawn an exec'd image's child the recorded gap
+  return [
+    116B, 104B, 101B, 32B, 98B, 111B, 111B, 116B, 32B, 112B, 97B, 115B,
+    115B, 39B, 115B, 32B, 99B, 111B, 109B, 109B, 97B, 110B, 100B
+  ]
+}
+
+def c_desktop() Array[Byte] {
+  // "desktop" — the shell's door to the era, the desktop lines' own
+  // prefix, the refusals' word
+  return [100B, 101B, 115B, 107B, 116B, 111B, 112B]
+}
+
+def put_bytes(dst Int64, bs Array[Byte]) Void {
+  var n = bs.length()
+  var i = 0
+  while i < n {
+    poke8(dst + i, bs[i])
+    i = i + 1
+  }
+}
+
+def sh_init() Void {
+  put_bytes(sh_m_nosuch, m_nosuch())
+  put_bytes(sh_m_badarg, m_badarg())
+  put_bytes(sh_m_res, m_res())
+  put_bytes(sh_m_ref, m_ref())
+  put_bytes(sh_m_unk, m_unk())
+  put_bytes(sh_help, help_bytes())
+  put_bytes(sh_prompt, prompt_bytes())
+  put_bytes(sh_c_help, c_help())
+  put_bytes(sh_c_echo, c_echo())
+  put_bytes(sh_c_ls, c_ls())
+  put_bytes(sh_c_cat, c_cat())
+  put_bytes(sh_c_rm, c_rm())
+  put_bytes(sh_c_write, c_write())
+  put_bytes(sh_c_pow, c_pow())
+  put_bytes(sh_c_counter, c_counter())
+  put_bytes(sh_c_exec, c_exec())
+  put_bytes(sh_c_desktop, c_desktop())
+  put_bytes(sh_c_passwd, c_passwd())
+  put_bytes(sh_c_lock, c_lock())
+  put_bytes(sh_m_up, m_up())
+  put_bytes(sh_m_bootcmd, m_bootcmd())
+  poke64(sh_line_n, 0)
+  poke64(sh_line_col, 0)
+  put_bytes(sh_logo, logo_r1())
+  put_bytes(sh_logo + 53, logo_r2())
+  put_bytes(sh_logo + 106, logo_r3())
+  put_bytes(sh_logo + 159, logo_r4())
+  put_bytes(sh_logo + 212, logo_r5())
+  put_bytes(sh_logo + 265, logo_tail())
+  poke8(sh_colon, 58B)
+  poke8(sh_colon + 1, 32B)
+  poke8(sh_nl, 10B)
+  // the route (M38): the descriptor's own kind asked once — 2 the pipe
+  // at fd 1 (a session's write end), anything else the console — and
+  // the ring's count starts empty
+  poke64(sh_ring_n, 0)
+  poke64(sh_fd1, 1)
+  case syscall.pipe_probe(1) {
+    (R.error, _) then {}
+    (R.ok, k) then {
+      if k == 2 {
+        poke64(sh_fd1, 2)
+      }
+    }
+  }
+}
+
+// n bytes at a through the write verb. The buffer is this image's own
+// writable segment, so the write cannot refuse; the answer is
+// discarded in both arms. The route is sh_init's probe (M38): the
+// pipe at fd 1 takes the bytes when a session holds the write end,
+// the ring when the window named itself the paper (route_grid), the
+// console otherwise.
+def out(a Int64, n Int64) Void {
+  var route = peek64(sh_fd1)
+  if route == 2 {
+    case syscall.pipe_write(1, a, n) {
+      (R.error, _) then {}
+      (R.ok, _) then {}
+    }
+  } else {
+    if route == 3 {
+      var used = peek64(sh_ring_n)
+      var take = n
+      if used + take > sh_ring_cap {
+        take = sh_ring_cap - used
+      }
+      var i = 0
+      while i < take {
+        poke8(sh_ring + used + i, peek8(a + i))
+        i = i + 1
+      }
+      poke64(sh_ring_n, used + take)
+    } else {
+      case syscall.write(a, n) {
+        (R.error, _) then {}
+        (R.ok, _) then {}
+      }
+    }
+  }
+}
+
+// The window's paper (M38): the calling image names itself the ring's
+// route — the terminal's own line, its bytes the window's grid folds.
+def route_grid() Void {
+  poke64(sh_fd1, 3)
+}
+
+// The ring's drain (M38): the bytes the line wrote since the last
+// ask, copied to dst and the count reset — the window's pump, the
+// answer the byte count. A cap past the ring's own is the ring's.
+def out_take(dst Int64, cap Int64) Int64 {
+  var used = peek64(sh_ring_n)
+  if cap < used {
+    used = cap
+  }
+  var i = 0
+  while i < used {
+    poke8(dst + i, peek8(sh_ring + i))
+    i = i + 1
+  }
+  poke64(sh_ring_n, 0)
+  return used
+}
+
+def out_nl() Void {
+  out(sh_nl, 1)
+}
+
+// Backspaces printed: the grid's cursor steps left within the row.
+def line_bs(count Int64) Void {
+  if count > 0 {
+    poke8(sh_one, 8B)
+    var i = 0
+    while i < count {
+      out(sh_one, 1)
+      i = i + 1
+    }
+  }
+}
+
+def line_spaces(count Int64) Void {
+  if count > 0 {
+    poke8(sh_one, 32B)
+    var i = 0
+    while i < count {
+      out(sh_one, 1)
+      i = i + 1
+    }
+  }
+}
+
+// The line redrawn from its bytes with the grid's cursor back on the
+// caret: the old caret's backsteps, the new line, spaces over the
+// longer old tail, and backsteps from the tail's end to the caret.
+def line_redraw(prev_len Int64, prev_col Int64) Void {
+  const n = peek64(sh_line_n)
+  const col = peek64(sh_line_col)
+  line_bs(prev_col)
+  if n > 0 {
+    out(sh_line, n)
+  }
+  if n < prev_len {
+    line_spaces(prev_len - n)
+  }
+  var mx = n
+  if prev_len > mx {
+    mx = prev_len
+  }
+  line_bs(mx - col)
+}
+
+def line_remove(at Int64) Void {
+  const n = peek64(sh_line_n)
+  var i = at
+  while i < n - 1 {
+    poke8(sh_line + i, peek8(sh_line + i + 1))
+    i = i + 1
+  }
+  poke64(sh_line_n, n - 1)
+}
+
+def line_insert(at Int64, b Int64) Void {
+  const n = peek64(sh_line_n)
+  var i = n
+  while i > at {
+    poke8(sh_line + i, peek8(sh_line + i - 1))
+    i = i - 1
+  }
+  poke8(sh_line + at, b.to_byte())
+  poke64(sh_line_n, n + 1)
+}
+
+// One key fed from the merged stream (emo-desktop A12.1, the line's
+// caret kernel T-47): the line's assembly, the byte-at-a-time shape
+// `read_line` rode — the echo, the erase, the CR and LF that end it —
+// driven by the desktop loop's events now instead of the blocking
+// read. The line's bytes land in sh_line; the caret's column in
+// sh_line_col (the editor's caret road, A33.1); the length comes back
+// when the byte ended the line, −1 while it builds. The length and
+// the caret are scratch words (sh_line_n), the module-level var the
+// target refuses.
+def feed(b Int64) Int64 {
+  const n = peek64(sh_line_n)
+  const col = peek64(sh_line_col)
+  if b == 13 || b == 10 {
+    out_nl()
+    poke64(sh_line_n, 0)
+    poke64(sh_line_col, 0)
+    return n
+  }
+  if b == key_left {
+    if col > 0 {
+      poke64(sh_line_col, col - 1)
+      line_bs(1)
+    }
+    return -1
+  }
+  if b == key_right {
+    if col < n {
+      poke8(sh_one, peek8(sh_line + col))
+      out(sh_one, 1)
+      poke64(sh_line_col, col + 1)
+    }
+    return -1
+  }
+  if b == key_home {
+    if col > 0 {
+      line_bs(col)
+      poke64(sh_line_col, 0)
+    }
+    return -1
+  }
+  if b == key_end {
+    if col < n {
+      out(sh_line + col, n - col)
+      poke64(sh_line_col, n)
+    }
+    return -1
+  }
+  if b == 8 || b == 127 {
+    if b == 8 {
+      if col > 0 {
+        if col == n {
+          poke64(sh_line_n, n - 1)
+          poke64(sh_line_col, col - 1)
+          poke8(sh_one, 8B)
+          poke8(sh_one + 1, 32B)
+          poke8(sh_one + 2, 8B)
+          out(sh_one, 3)
+        } else {
+          line_remove(col - 1)
+          poke64(sh_line_col, col - 1)
+          line_redraw(n, col)
+        }
+      }
+    } else {
+      if col < n {
+        line_remove(col)
+        line_redraw(n, col)
+      } else {
+        if col > 0 {
+          poke64(sh_line_n, n - 1)
+          poke64(sh_line_col, col - 1)
+          poke8(sh_one, 8B)
+          poke8(sh_one + 1, 32B)
+          poke8(sh_one + 2, 8B)
+          out(sh_one, 3)
+        }
+      }
+    }
+    return -1
+  }
+  if b >= 32 && b <= 126 {
+    if n < line_cap {
+      if col == n {
+        poke8(sh_line + n, b.to_byte())
+        poke64(sh_line_n, n + 1)
+        poke64(sh_line_col, n + 1)
+        poke8(sh_one, b.to_byte())
+        out(sh_one, 1)
+      } else {
+        line_insert(col, b)
+        poke64(sh_line_col, col + 1)
+        line_redraw(n, col)
+      }
+    }
+  }
+  return -1
+}
+
+// Whether a line is mid-build (the ledger's courtesy, T18.3): bytes sit
+// in sh_line unanswered by the newline, the echo streaming byte by
+// byte — the desk loop's ledger line defers while this holds, the
+// console's lines kept whole on the wire.
+def line_open() Bool {
+  return peek64(sh_line_n) != 0
+}
+
+// The line's address and the exec word's — the desktop loop's handles
+// on this module's scratch (the value-position rule keeps the
+// constants the requiring module's; the defs carry them).
+def line_ptr() Int64 {
+  return sh_line
+}
+
+def exec_p(s Int64, wlen Int64) Bool {
+  return word_is(s, wlen, sh_c_exec, 4)
+}
+
+// The desktop word: the desktop loop intercepts it the way it
+// intercepts `exec` — the era is up, `already up` the answer — the
+// shell names the word, main.emo owns the era.
+def desktop_p(s Int64, wlen Int64) Bool {
+  return word_is(s, wlen, sh_c_desktop, 7)
+}
+
+def passwd_p(s Int64, wlen Int64) Bool {
+  return word_is(s, wlen, sh_c_passwd, 6)
+}
+
+def lock_p(s Int64, wlen Int64) Bool {
+  return word_is(s, wlen, sh_c_lock, 4)
+}
+
+// The counter's word: the boot pass's road names it — the desk loop's
+// dispatch answers the machine's program, the window's session the
+// refusal (`counter: the boot pass's command`), the requiring module's
+// call.
+def counter_p(s Int64, wlen Int64) Bool {
+  return word_is(s, wlen, sh_c_counter, 7)
+}
+
+// The counter's answer in a window's session (emo-desktop M38): the
+// machine's one program is the boot pass's road — the spawn an exec'd
+// image's child runs the caller's entry on the boot image's memory
+// (CHECK's recorded gap), the window's session carries no console pass
+// to run — and the strict refusal says so instead of spawning.
+def counter_refused() Void {
+  err_line(sh_c_counter, 7, sh_m_bootcmd, 23)
+}
+
+// The prompt and the exec command's refusal, the desktop loop's calls.
+def prompt() Void {
+  out(sh_prompt, 8)
+}
+
+def banner() Void {
+  out(sh_logo, 266)
+}
+
+def exec_badarg() Void {
+  err_line(sh_c_exec, 4, sh_m_badarg, 12)
+}
+
+// The session exec's refusal (M38): the same messages the file verbs
+// answer, `exec:` the prefix — the desktop loop's desk_err speaks the
+// desktop word's, the session image this one's.
+def exec_err(why String) Void {
+  if why == "no such file" {
+    err_line(sh_c_exec, 4, sh_m_nosuch, 12)
+  } else {
+    if why == "bad argument" {
+      err_line(sh_c_exec, 4, sh_m_badarg, 12)
+    } else {
+      if why == "the kernel is out of a resource" {
+        err_line(sh_c_exec, 4, sh_m_res, 31)
+      } else {
+        err_line(sh_c_exec, 4, sh_m_ref, 7)
+      }
+    }
+  }
+}
+
+// The era's answer to its own word (emo-desktop A12.1, M38): the shell's
+// door is already open — `desktop: already up`, the strict answer a
+// second press gets, spoken through the route the line writes (the
+// window's ring, the boot pass's console) — the requiring module's call.
+def desk_up() Void {
+  err_line(sh_c_desktop, 7, sh_m_up, 10)
+}
+
+// The desktop lines' refusal: the same messages the file verbs answer,
+// `desktop:` the prefix — the launcher's exec and the tile presses
+// speak it (the slots' running refusal is a line of the desktop loop's
+// own, the state its bookkeeping knows).
+def desk_err(why String) Void {
+  if why == "no such file" {
+    err_line(sh_c_desktop, 7, sh_m_nosuch, 12)
+  } else {
+    if why == "bad argument" {
+      err_line(sh_c_desktop, 7, sh_m_badarg, 12)
+    } else {
+      if why == "the kernel is out of a resource" {
+        err_line(sh_c_desktop, 7, sh_m_res, 31)
+      } else {
+        err_line(sh_c_desktop, 7, sh_m_ref, 7)
+      }
+    }
+  }
+}
+
+def skip_spaces(i Int64, n Int64) Int64 {
+  var p = i
+  while p < n {
+    if peek8(sh_line + p).to_int64() != 32 {
+      return p
+    }
+    p = p + 1
+  }
+  return p
+}
+
+def word_end(i Int64, n Int64) Int64 {
+  var p = i
+  while p < n {
+    if peek8(sh_line + p).to_int64() == 32 {
+      return p
+    }
+    p = p + 1
+  }
+  return p
+}
+
+// The line's word at s against the n bytes at a.
+def word_is(s Int64, wlen Int64, a Int64, n Int64) Bool {
+  if wlen != n {
+    return false
+  }
+  var i = 0
+  while i < n {
+    if peek8(sh_line + s + i).to_int64() != peek8(a + i).to_int64() {
+      return false
+    }
+    i = i + 1
+  }
+  return true
+}
+
+// A command that takes no argument refuses one; one that takes a name
+// refuses a second, with the same line.
+def extra_args(e Int64, n Int64) Bool {
+  return skip_spaces(e, n) < n
+}
+
+// The refusal line: `<command>: <message>`.
+def err_line(cmd Int64, clen Int64, msg Int64, mlen Int64) Void {
+  out(cmd, clen)
+  out(sh_colon, 2)
+  out(msg, mlen)
+  out_nl()
+}
+
+// The stubs' refusal message back onto the shell's own bytes: the
+// String surface is equality only, so the messages the file verbs can
+// answer are mapped by name and anything outside them prints as
+// `refused`.
+def err_file(cmd Int64, clen Int64, why String) Void {
+  if why == "no such file" {
+    err_line(cmd, clen, sh_m_nosuch, 12)
+  } else {
+    if why == "bad argument" {
+      err_line(cmd, clen, sh_m_badarg, 12)
+    } else {
+      if why == "the kernel is out of a resource" {
+        err_line(cmd, clen, sh_m_res, 31)
+      } else {
+        err_line(cmd, clen, sh_m_ref, 7)
+      }
+    }
+  }
+}
+
+def cmd_help(e Int64, n Int64) Void {
+  if extra_args(e, n) {
+    err_line(sh_c_help, 4, sh_m_badarg, 12)
+  } else {
+    out(sh_help, 69)
+    out_nl()
+  }
+}
+
+def cmd_echo(e Int64, n Int64) Void {
+  if e < n {
+    var tl = n - e - 1
+    if tl > 0 {
+      out(sh_line + e + 1, tl)
+    }
+  }
+  out_nl()
+}
+
+def cmd_ls(e Int64, n Int64) Void {
+  if extra_args(e, n) {
+    err_line(sh_c_ls, 2, sh_m_badarg, 12)
+  } else {
+    case syscall.file_list(sh_names, 256) {
+      (R.error, why) then { err_file(sh_c_ls, 2, why) }
+      (R.ok, ln) then { out(sh_names, ln) }
+    }
+  }
+}
+
+def cmd_cat(e Int64, n Int64) Void {
+  var ns = skip_spaces(e, n)
+  var ne = word_end(ns, n)
+  if ns == n || skip_spaces(ne, n) < n {
+    err_line(sh_c_cat, 3, sh_m_badarg, 12)
+  } else {
+    case syscall.file_read(sh_line + ns, ne - ns, sh_back, 2048) {
+      (R.error, why) then { err_file(sh_c_cat, 3, why) }
+      (R.ok, size) then {
+        var copied = size
+        if copied > 2048 {
+          copied = 2048
+        }
+        out(sh_back, copied)
+        out_nl()
+      }
+    }
+  }
+}
+
+def cmd_write(e Int64, n Int64) Void {
+  var ns = skip_spaces(e, n)
+  var ne = word_end(ns, n)
+  if ns == n {
+    err_line(sh_c_write, 5, sh_m_badarg, 12)
+  } else {
+    // The text is the line's tail after the one space that follows the
+    // name — verbatim; an absent text is an empty file.
+    var ts = 0
+    var tl = 0
+    if ne < n {
+      ts = ne + 1
+      tl = n - ne - 1
+    }
+    case syscall.file_write(sh_line + ns, ne - ns, sh_line + ts, tl) {
+      (R.error, why) then { err_file(sh_c_write, 5, why) }
+      (R.ok, _) then {}
+    }
+  }
+}
+
+def cmd_rm(e Int64, n Int64) Void {
+  var ns = skip_spaces(e, n)
+  var ne = word_end(ns, n)
+  if ns == n || skip_spaces(ne, n) < n {
+    err_line(sh_c_rm, 2, sh_m_badarg, 12)
+  } else {
+    case syscall.file_remove(sh_line + ns, ne - ns) {
+      (R.error, why) then { err_file(sh_c_rm, 2, why) }
+      (R.ok, _) then {}
+    }
+  }
+}
+
+// The machine's one program (T7.5): the command pokes the token cell
+// the pass claims on re-entering the top level, spawns it, and waits
+// for its exit — the line parked at the wait while the program owns
+// the console, the frames its whole output. Silence on success: the
+// frames were the answer, and the next prompt says the program is
+// done.
+def cmd_counter(e Int64, n Int64) Void {
+  if extra_args(e, n) {
+    err_line(sh_c_counter, 7, sh_m_badarg, 12)
+  } else {
+    poke64(sh_ui_cell, 1)
+    case syscall.spawn() {
+      (R.error, why) then { err_file(sh_c_counter, 7, why) }
+      (R.ok, pid) then {
+        case syscall.wait(pid) {
+          (R.error, why) then { err_file(sh_c_counter, 7, why) }
+          (R.ok, _) then {}
+        }
+      }
+    }
+  }
+}
+
+def cmd_poweroff(e Int64, n Int64) Void {
+  if extra_args(e, n) {
+    err_line(sh_c_pow, 8, sh_m_badarg, 12)
+  } else {
+    case syscall.poweroff() {
+      (R.error, why) then { err_file(sh_c_pow, 8, why) }
+      (R.ok, _) then {}
+    }
+  }
+}
+
+def unknown_cmd(s Int64, wlen Int64) Void {
+  out(sh_line + s, wlen)
+  out(sh_colon, 2)
+  out(sh_m_unk, 15)
+  out_nl()
+}
+
+def execute(n Int64) Void {
+  var s = skip_spaces(0, n)
+  var e = word_end(s, n)
+  var wlen = e - s
+  if wlen == 0 {
+  } else {
+    if word_is(s, wlen, sh_c_help, 4) {
+      cmd_help(e, n)
+    } else {
+      if word_is(s, wlen, sh_c_echo, 4) {
+        cmd_echo(e, n)
+      } else {
+        if word_is(s, wlen, sh_c_ls, 2) {
+          cmd_ls(e, n)
+        } else {
+          if word_is(s, wlen, sh_c_cat, 3) {
+            cmd_cat(e, n)
+          } else {
+            if word_is(s, wlen, sh_c_write, 5) {
+              cmd_write(e, n)
+            } else {
+              if word_is(s, wlen, sh_c_rm, 2) {
+                cmd_rm(e, n)
+              } else {
+                if word_is(s, wlen, sh_c_counter, 7) {
+                  cmd_counter(e, n)
+                } else {
+                  if word_is(s, wlen, sh_c_pow, 8) {
+                    cmd_poweroff(e, n)
+                  } else {
+                    unknown_cmd(s, wlen)
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

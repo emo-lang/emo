@@ -1,0 +1,111 @@
+def expect_phrase(text String, expected String) {
+  case phrase.parse(text) {
+    (R.ok, s) then {
+      expect_equal(expected, explain.describe(s))
+    }
+    (R.error, why) then {
+      expect_fail("unexpected error for \"${text}\": ${why}")
+    }
+  }
+}
+
+def test_weekday_phrase() {
+  expect_phrase("every weekday at 02:30", "every weekday at 02:30")
+}
+
+def test_phrase_normalizes_case_and_spaces() {
+  expect_phrase("  Every  Weekday  AT  02:30 ", "every weekday at 02:30")
+}
+
+def test_interval_phrases() {
+  expect_phrase("every 5 minutes", "every 5 minutes")
+  expect_phrase("every minute", "every minute")
+  expect_phrase("every hour", "every hour")
+  expect_phrase("every hour at :15", "every hour at :15")
+  expect_phrase("every 2 hours", "every 2 hours")
+}
+
+def test_day_and_time_phrases() {
+  expect_phrase("every day at midnight", "every day at 00:00")
+  expect_phrase("every weekend at 10:00", "every weekend at 10:00")
+  expect_phrase("every Monday and Friday at 08:00", "every Monday and Friday at 08:00")
+  expect_phrase("every Monday to Friday at 08:00", "every weekday at 08:00")
+  expect_phrase("every weekday at 09:00 and 18:00", "every weekday at 09:00 and 18:00")
+  expect_phrase("every weekday at 09:00 and 18:30", "every weekday at 09:00 and 18:30")
+}
+
+def test_monthly_phrases() {
+  expect_phrase("on the 1st of every month at 04:00", "on day 1 of the month at 04:00")
+  expect_phrase("on days 1,15 of every month at 04:00", "on days 1 and 15 of the month at 04:00")
+  expect_phrase("every year on Jan 1 at 00:00", "every year on Jan 1 at 00:00")
+}
+
+def test_on_boot() {
+  case phrase.parse("on boot") {
+    (R.ok, s) then {
+      expect_true(s.is_boot())
+    }
+    (R.error, why) then {
+      expect_fail("unexpected error: ${why}")
+    }
+  }
+}
+
+def test_phrase_errors_name_the_cause() {
+  case phrase.parse("every 0 minutes") {
+    (R.ok, _) then {
+      expect_fail("expected an error for zero minutes")
+    }
+    (R.error, why) then {
+      expect_true(why.index_of("between 1 and 59") >= 0)
+    }
+  }
+  case phrase.parse("every Monday") {
+    (R.ok, _) then {
+      expect_fail("expected an error for a missing time")
+    }
+    (R.error, why) then {
+      expect_true(why.index_of("missing") >= 0)
+    }
+  }
+  case phrase.parse("on the 32nd of every month at 04:00") {
+    (R.ok, _) then {
+      expect_fail("expected an error for day 32")
+    }
+    (R.error, why) then {
+      expect_true(why.index_of("32nd") >= 0)
+    }
+  }
+  case phrase.parse("every year on Feb 30 at 00:00") {
+    (R.ok, _) then {
+      expect_fail("expected an error for Feb 30")
+    }
+    (R.error, why) then {
+      expect_true(why.index_of("does not exist") >= 0)
+    }
+  }
+  case phrase.parse("every Friday at 25:00") {
+    (R.ok, _) then {
+      expect_fail("expected an error for hour 25")
+    }
+    (R.error, why) then {
+      expect_true(why.index_of("25") >= 0)
+    }
+  }
+  case phrase.parse("every Monday to Sunday at 08:00") {
+    (R.ok, _) then {
+      expect_fail("expected an error for a wrapping range")
+    }
+    (R.error, why) then {
+      expect_true(why.index_of("wrap") >= 0)
+    }
+  }
+  case phrase.parse("whenever") {
+    (R.ok, _) then {
+      expect_fail("expected an error for an unknown phrase")
+    }
+    (R.error, why) then {
+      expect_true(why.index_of("every") >= 0)
+    }
+  }
+}

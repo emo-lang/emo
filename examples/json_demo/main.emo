@@ -1,0 +1,103 @@
+import "json"
+
+// The json package end to end: decode a document, read it through
+// narrowing, encode it back compact and pretty, and round-trip the
+// number formats. Every target must print this file's expected.txt
+// byte for byte — the package is pure Emo over the shared runtimes.
+
+// ---- decode and read ----
+const text = "{\"name\": \"王晓明\", \"age\": 28, \"active\": true, \"score\": 91.5, \"tags\": [\"a\", \"b\"], \"city\": {\"name\": \"上海\"}, \"note\": null}"
+const (R.ok, doc) = json.decode(text)
+if doc.is(json.JsonObject) {
+  // containers read through `is()` into the concrete struct; the scalar
+  // accessors then answer without further ceremony
+  println(doc.get("name").as_string())
+  println(doc.get("age").as_int64() + 1)
+  println(doc.get("active").as_bool())
+  println(doc.get("score").as_float64())
+  println(doc.get("tags").encode())
+  println(doc.get("city").encode())
+  println(doc.get("note").encode())
+  println(doc.get("note").is_null?())
+}
+
+// ---- escapes survive the round trip ----
+const (R.ok, esc) = json.decode("\"line1\\nline2\\t\\\"quoted\\\"\\\\caf\\u00e9\\u4e16\\ud83d\\ude00\"")
+println(esc.as_string().to_bytes().length())
+println(esc.encode())
+
+// ---- the number formats ----
+const (R.ok, v) = json.decode("9223372036854775807")
+println(v.encode())
+const (R.ok, v) = json.decode("-9223372036854775808")
+println(v.encode())
+const (R.ok, v) = json.decode("9007199254740993")
+println(v.encode())
+const (R.ok, v) = json.decode("2.0")
+println(v.encode())
+const (R.ok, v) = json.decode("0.1")
+println(v.encode())
+const (R.ok, v) = json.decode("3.141592653589793")
+println(v.encode())
+const (R.ok, v) = json.decode("5e-324")
+println(v.encode())
+const (R.ok, v) = json.decode("2.2250738585072014e-308")
+println(v.encode())
+const (R.ok, v) = json.decode("1.7976931348623157e308")
+println(v.encode())
+
+// ---- duplicate keys: the last one wins in `get` ----
+const (R.ok, dup) = json.decode("{\"k\": 1, \"k\": 2}")
+println(dup.get("k").encode())
+
+// ---- building values with the factories ----
+const built = json.object([
+    ("id", json.int64(7)),
+    ("ratio", json.float64(0.125)),
+    ("label", json.string("quote \" backslash \\ end")),
+    ("flags", json.array([json.bool(true), json.null()]))
+  ])
+println(json.encode(built))
+println(json.encode_pretty(built))
+
+// ---- a full round trip: decode, re-encode, decode again ----
+const (R.ok, once) = json.decode(json.encode(doc))
+if once.is(json.JsonObject) {
+  println(once.get("name").encode())
+}
+
+// ---- an ordinary open Map encodes without the Json factories ----
+def open_map(m Map) Map {
+  return m
+}
+
+var plain = Map.new()
+plain.set("name", "okx \"ws\"")
+plain.set("count", 3)
+plain.set("ratio", 1.0)
+plain.set("ok", true)
+plain.set("tags", ["a", "b"])
+const inner_map = Map.new()
+inner_map.set("quote", "a \"b\"")
+plain.set("inner", inner_map)
+plain.set("j", json.int64(9))
+const mixed_items Array[Any] = ["x", 3, false]
+plain.set("mixed", List.new(mixed_items))
+println(json.encode(open_map(plain)))
+println(json.encode(plain.get("inner")))
+println(json.encode_pretty(open_map(plain)))
+
+// ---- a Json value reads with [key] or [index] directly ----
+println(doc["name"].as_string())
+println(doc["tags"][0].as_string())
+println(doc["city"]["name"].as_string())
+println(json.array([json.int64(5)])[0].as_int64())
+const tag_array Array[json.Json] = doc["tags"].items()
+println(tag_array.length())
+println(tag_array[1].as_string())
+
+// ---- probing a key with has never raises ----
+println(doc.has("name"))
+println(doc.has("missing"))
+println(doc.get("tags").has("name"))
+println(doc.get("note").has("name"))

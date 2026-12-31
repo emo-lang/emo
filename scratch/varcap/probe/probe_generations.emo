@@ -1,0 +1,18 @@
+// A recursive def re-runs the binding site per call, so every
+// generation pins its own cell and the closure's write lands in its
+// own generation's binding: 200 + (101 + 2) = 303, not the snapshot's
+// 0 + (1 + 2) = 3 — there the closure's write lands in its captured
+// copy and the definer never sees it.
+def pin(n Int64) Int64 {
+  var x = n
+  const f = -> {
+    x = x + 100
+  }
+  if n == 2 {
+    return x
+  }
+  const deeper = pin(n + 1)
+  f()
+  return x + deeper
+}
+println(pin(0))

@@ -1,0 +1,9 @@
+package {
+  name = "plot"
+  version = "0.1.0"
+  targets = ["c", "wasm"]
+
+  deps {
+    "bytes" = "0.1.0"
+  }
+}

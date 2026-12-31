@@ -4,6 +4,7 @@
   cmdliner
   unix
   emo_support
+  emo_tool
   emo_lexer
   emo_parser
   emo_ast
@@ -12,8 +13,20 @@
   emo_ir
   emo_codegen
   emo_runtime
-  emo_project)
- (modules emo_cli version))
+  emo_project
+  emo_pkg)
+ ; emo_man reads the manual's pages — the standard library's reference,
+ ; the language's introduction pages, its core structures — which ride
+ ; the binary as generated data (man_data, docs_data, lang_data) the way
+ ; the stdlib sources do.
+ (modules emo_cli emo_man man_data docs_data lang_data version emo_linenoise)
+ ; The vendored linenoise editor (`linenoise.c`, upstream
+ ; antirez/linenoise at a473823d74b93eab2ba83480df16ed37617493f2, the
+ ; marked emo: patches) and the stubs mapping its verdicts onto
+ ; `emo_linenoise`'s variants — the first C the OCaml CLI links.
+ (foreign_stubs
+  (language c)
+  (names linenoise emo_linenoise_stubs)))
 
 ; The version string is the repository's VERSION file, read at build
 ; time so the binary carries it wherever it runs.
@@ -27,7 +40,52 @@
    version.ml
    (bash "printf 'let version = \"%s\"\\n' \"$(cat %{version_file})\""))))
 
+; The manual's pages ride the binary as generated data — one
+; (name, markdown) pair per page, built from docs/stdlib.md and
+; docs/stdlib/*.md, so `emo man` answers with nothing beside the binary.
+
+(rule
+ (target man_data.ml)
+ (deps
+  (:gen ../../devtools/gen-man-data.sh)
+  ../../docs/stdlib.md
+  (source_tree ../../docs/stdlib))
+ (action
+  (with-stdout-to
+   man_data.ml
+   (run %{gen} ../../docs))))
+
+; The introduction pages ride the binary as generated data — one
+; (name, markdown) pair per page, built from docs/intro/*.md, so
+; `emo man` answers with nothing beside the binary.
+
+(rule
+ (target docs_data.ml)
+ (deps
+  (:gen ../../devtools/gen-docs-data.sh)
+  (source_tree ../../docs/intro))
+ (action
+  (with-stdout-to
+   docs_data.ml
+   (run %{gen} ../../docs))))
+
+; The core structure pages ride the binary as generated data — one
+; (name, markdown) pair per page, the name the page's first heading,
+; built from docs/lang/*.md, so `emo man` answers with nothing beside
+; the binary.
+
+(rule
+ (target lang_data.ml)
+ (deps
+  (:gen ../../devtools/gen-lang-data.sh)
+  (source_tree ../../docs/lang))
+ (action
+  (with-stdout-to
+   lang_data.ml
+   (run %{gen} ../../docs))))
+
 (executable
  (name emo)
+ (public_name emo)
  (libraries emo_cli)
  (modules emo))

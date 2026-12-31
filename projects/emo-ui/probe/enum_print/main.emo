@@ -1,0 +1,19 @@
+// Interpolating an enum uses the interpreter's bare-tag display form on
+// every hosted target. The tuple carrying R.ok follows the same rule:
+//
+//   emo run / c / wasm -> red (ok, 12.5)
+//
+// This probe is the regression case for T48.3: `wasm` handles both the
+// enum value and the tuple wrapper.
+
+enum Color { red, green }
+
+def slot() (R, Float64) {
+  return (R.ok, 12.5)
+}
+
+def main() {
+  println("${Color.red} ${slot()}")
+}
+
+main()

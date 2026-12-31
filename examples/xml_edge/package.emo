@@ -1,0 +1,9 @@
+package {
+  name = "emo/xml_edge"
+  version = "0.1.0"
+  targets = ["c", "wasm"]
+
+  deps {
+    "xml" = "0.1.0"
+  }
+}

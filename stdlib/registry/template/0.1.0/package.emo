@@ -1,0 +1,10 @@
+package {
+  name = "template"
+  version = "0.1.0"
+  targets = ["c", "wasm"]
+
+  deps {
+    "json" = "0.1.0"
+    "float" = "0.1.0"
+  }
+}

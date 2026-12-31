@@ -1,0 +1,7 @@
+package {
+  name = "emo/fib"
+  version = "0.1.0"
+  targets = ["wasm", "riscv64"]
+
+  deps {}
+}

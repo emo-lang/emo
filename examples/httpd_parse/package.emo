@@ -1,0 +1,9 @@
+package {
+  name = "emo/httpd_parse"
+  version = "0.1.0"
+  targets = ["c"]
+
+  deps {
+    "httpd" = "0.1.0"
+  }
+}

@@ -1,0 +1,1541 @@
+// The module model: the sections' byte shapes (T21.7 onward) and the
+// semantic validator (T21.14 onward, T107.3).
+//
+// Representation, settled here with the type-fixture: sequences are
+// Array[T] and values are the type model's codes (types.emo) — the
+// spec's own bytes for the numeric and abstract forms, a 4096-based
+// code for the general references. The plan's earlier cons-list sketch
+// is superseded: Array[T] crosses a def signature where a recursive
+// tuple type has no name. The cost is .append's copy — fine at corpus
+// sizes, recorded as the no-growable-buffer pressure.
+//
+// The shape decoders check byte-level shape (kinds, limits, mut, name
+// bounds) and exact consumption; the type section's shape is
+// types.emo's. The element and data sections parse into flat records,
+// so the shape pass and the validator read one parse.
+//
+// The semantic pass is two walks: `collect` gathers the index spaces
+// into one Mod, then each section is checked against the complete
+// module — function and type indices resolve everywhere at once, the
+// way the spec's context is complete before any rule applies. Function
+// bodies and constant expressions type through reader.emo's validator.
+
+struct FuncType {
+  def init(params Array[Int64], results Array[Int64]) {
+    self.params = params
+    self.results = results
+  }
+}
+
+// A valtype vector of known length: (ok, codes, new_pos).
+def valtype_vec(data Bytes, pos Int64, limit Int64, n Int64) (Bool, Array[Int64], Int64) {
+  return internal.types.val_vec(data, pos, limit, n)
+}
+
+// Limits: a flags byte (0 = min, 1 = min+max), then u32s.
+// (ok, min, max, has_max, new_pos)
+def limits(data Bytes, pos Int64, limit Int64) (Bool, Int64, Int64, Bool, Int64) {
+  if pos >= limit {
+    return (false, 0, 0, false, pos)
+  }
+  const flags = data.get(pos)
+  if flags == 0 {
+    const p = internal.reader.u32(internal.reader.new(data, pos + 1, limit))
+    if p[0].failed {
+      return (false, 0, 0, false, p[0].fail_offset)
+    }
+    return (true, p[1], 0, false, p[0].pos)
+  }
+  if flags == 1 {
+    const p = internal.reader.u32(internal.reader.new(data, pos + 1, limit))
+    if p[0].failed {
+      return (false, 0, 0, false, p[0].fail_offset)
+    }
+    const q = internal.reader.u32(p[0])
+    if q[0].failed {
+      return (false, 0, 0, false, q[0].fail_offset)
+    }
+    return (true, p[1], q[1], true, q[0].pos)
+  }
+  return (false, 0, 0, false, pos)
+}
+
+// A reference type — for tables and element segments: any value type
+// that is a reference. (ok, code, new_pos)
+def reftype(data Bytes, pos Int64, limit Int64) (Bool, Int64, Int64) {
+  const v = internal.types.valtype_at(data, pos, limit)
+  if !v[0] || !internal.types.is_ref(v[1]) {
+    return (false, v[1], pos)
+  }
+  return (true, v[1], v[2])
+}
+
+// A reference type for element segments' own type byte.
+def elem_reftype(data Bytes, pos Int64, limit Int64) (Bool, Int64, Int64) {
+  return reftype(data, pos, limit)
+}
+
+// tabletype = reftype limits: (ok, reftype, min, max, has_max, new_pos)
+def tabletype(data Bytes, pos Int64, limit Int64) (Bool, Int64, Int64, Int64, Bool, Int64) {
+  const rt = reftype(data, pos, limit)
+  if !rt[0] {
+    return (false, 0, 0, 0, false, pos)
+  }
+  const l = limits(data, rt[2], limit)
+  if !l[0] {
+    return (false, 0, 0, 0, false, pos)
+  }
+  return (true, rt[1], l[1], l[2], l[3], l[4])
+}
+
+// One table section entry: an optional 0x40 0x00 initializer marker,
+// then tabletype, then (when marked) its constant initializer
+// expression. (ok, reftype, min, max, has_max, expr_start, expr_end,
+// new_pos); expr_start and expr_end are -1 without an explicit
+// initializer.
+def table_entry(data Bytes, pos Int64, limit Int64) (Bool, Int64, Int64, Int64, Bool, Int64, Int64, Int64) {
+  if pos >= limit {
+    return (false, 0, 0, 0, false, -1, -1, pos)
+  }
+  if data.get(pos) == 64 {
+    if pos + 1 >= limit || data.get(pos + 1) != 0 {
+      return (false, 0, 0, 0, false, -1, -1, pos)
+    }
+    const t = tabletype(data, pos + 2, limit)
+    if !t[0] {
+      return (false, 0, 0, 0, false, -1, -1, pos)
+    }
+    const e = internal.reader.const_expr(internal.reader.new(data, t[5], limit))
+    if e[0].failed {
+      return (false, 0, 0, 0, false, -1, -1, pos)
+    }
+    return (true, t[1], t[2], t[3], t[4], t[5], e[0].pos, e[0].pos)
+  }
+  const t = tabletype(data, pos, limit)
+  if !t[0] {
+    return (false, 0, 0, 0, false, -1, -1, pos)
+  }
+  return (true, t[1], t[2], t[3], t[4], -1, -1, t[5])
+}
+
+// memtype = limits.
+def memtype(data Bytes, pos Int64, limit Int64) (Bool, Int64, Int64, Bool, Int64) {
+  return limits(data, pos, limit)
+}
+
+// globaltype = valtype + mutability byte (0 or 1).
+// (ok, code, mutable, new_pos)
+def globaltype(data Bytes, pos Int64, limit Int64) (Bool, Int64, Bool, Int64) {
+  const v = internal.types.valtype_at(data, pos, limit)
+  if !v[0] {
+    return (false, 0, false, pos)
+  }
+  if v[2] >= limit {
+    return (false, 0, false, v[2])
+  }
+  const m = data.get(v[2])
+  if m > 1 {
+    return (false, 0, false, v[2])
+  }
+  return (true, v[1], m == 1, v[2] + 1)
+}
+
+// A name: u32 length, then that many bytes, which must be valid UTF-8
+// (the spec adopts the Unicode definition — surrogates, overlong
+// forms, and anything above U+10FFFF reject).
+def name(data Bytes, pos Int64, limit Int64) (Bool, Int64, Int64) {
+  const p = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if p[0].failed {
+    return (false, 0, p[0].fail_offset)
+  }
+  if p[1] > internal.reader.remaining(p[0]) {
+    return (false, 0, p[0].pos)
+  }
+  const r = internal.reader.skip(p[0], p[1])
+  if !internal.reader.utf8_ok(data, r.pos - p[1], r.pos) {
+    return (false, 0, p[0].pos)
+  }
+  return (true, p[1], r.pos)
+}
+
+// Section content decoders return (ok, msg, fail_offset, end_pos):
+// on success msg is empty, fail_offset -1, and end_pos the position
+// the content ended at (the caller compares it with the section end —
+// a difference is a "section size mismatch").
+
+// The import section: vec of (module name, name, importdesc).
+def import_section(data Bytes, pos Int64, limit Int64) (Bool, String, Int64, Int64) {
+  const cn = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if cn[0].failed {
+    return (false, "malformed import section", cn[0].fail_offset, -1)
+  }
+  return import_rest(data, cn[0].pos, limit, cn[1])
+}
+
+def import_rest(data Bytes, pos Int64, limit Int64, n Int64) (Bool, String, Int64, Int64) {
+  if n == 0 {
+    return (true, "", -1, pos)
+  }
+  const m = name(data, pos, limit)
+  if !m[0] {
+    return (false, "malformed import section", m[2], -1)
+  }
+  const nm = name(data, m[2], limit)
+  if !nm[0] {
+    return (false, "malformed import section", nm[2], -1)
+  }
+  const d = import_desc(data, nm[2], limit)
+  if !d[0] {
+    return (false, "malformed import section", d[4], -1)
+  }
+  return import_rest(data, d[4], limit, n - 1)
+}
+
+// importdesc: one kind byte (0 func / 1 table / 2 memory / 3 global)
+// followed by the type. The kind's data rides along — a func's type
+// index, a table's type, a memory's minimum, a global's type and its
+// mutability — so the validator reads the imports without a second
+// decoder. (ok, kind, a, b, new_pos)
+def import_desc(data Bytes, pos Int64, limit Int64) (Bool, Int64, Int64, Int64, Int64) {
+  if pos >= limit {
+    return (false, 0, 0, 0, pos)
+  }
+  const kind = data.get(pos)
+  if kind == 0 {
+    const t = internal.reader.u32(internal.reader.new(data, pos + 1, limit))
+    if t[0].failed {
+      return (false, 0, 0, 0, t[0].fail_offset)
+    }
+    return (true, kind, t[1], 0, t[0].pos)
+  }
+  if kind == 1 {
+    const t = tabletype(data, pos + 1, limit)
+    return (t[0], kind, t[1], 0, t[5])
+  }
+  if kind == 2 {
+    const t = memtype(data, pos + 1, limit)
+    return (t[0], kind, t[1], 0, t[4])
+  }
+  if kind == 3 {
+    const t = globaltype(data, pos + 1, limit)
+    return (t[0], kind, t[1], bit(t[2]), t[3])
+  }
+  return (false, 0, 0, 0, pos)
+}
+
+def bit(b Bool) Int64 {
+  if b {
+    return 1
+  }
+  return 0
+}
+
+// The function section: vec of type indices.
+def func_section(data Bytes, pos Int64, limit Int64) (Bool, String, Int64, Int64) {
+  const cn = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if cn[0].failed {
+    return (false, "malformed function section", cn[0].fail_offset, -1)
+  }
+  return u32_vec_rest(data, cn[0].pos, limit, cn[1])
+}
+
+// The table section: vec of table entries.
+def table_section(data Bytes, pos Int64, limit Int64) (Bool, String, Int64, Int64) {
+  const cn = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if cn[0].failed {
+    return (false, "malformed table section", cn[0].fail_offset, -1)
+  }
+  return table_rest(data, cn[0].pos, limit, cn[1])
+}
+
+def table_rest(data Bytes, pos Int64, limit Int64, n Int64) (Bool, String, Int64, Int64) {
+  if n == 0 {
+    return (true, "", -1, pos)
+  }
+  const t = table_entry(data, pos, limit)
+  if !t[0] {
+    return (false, "malformed table section", pos, -1)
+  }
+  return table_rest(data, t[7], limit, n - 1)
+}
+
+// The memory section: vec of memtypes.
+def memory_section(data Bytes, pos Int64, limit Int64) (Bool, String, Int64, Int64) {
+  const cn = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if cn[0].failed {
+    return (false, "malformed memory section", cn[0].fail_offset, -1)
+  }
+  return memory_rest(data, cn[0].pos, limit, cn[1])
+}
+
+def memory_rest(data Bytes, pos Int64, limit Int64, n Int64) (Bool, String, Int64, Int64) {
+  if n == 0 {
+    return (true, "", -1, pos)
+  }
+  const t = memtype(data, pos, limit)
+  if !t[0] {
+    return (false, "malformed memory section", pos, -1)
+  }
+  return memory_rest(data, t[4], limit, n - 1)
+}
+
+// The export section: vec of (name, kind byte, index).
+def export_section(data Bytes, pos Int64, limit Int64) (Bool, String, Int64, Int64) {
+  const cn = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if cn[0].failed {
+    return (false, "malformed export section", cn[0].fail_offset, -1)
+  }
+  return export_rest(data, cn[0].pos, limit, cn[1])
+}
+
+def export_rest(data Bytes, pos Int64, limit Int64, n Int64) (Bool, String, Int64, Int64) {
+  if n == 0 {
+    return (true, "", -1, pos)
+  }
+  const nm = name(data, pos, limit)
+  if !nm[0] {
+    return (false, "malformed export section", nm[2], -1)
+  }
+  if nm[2] >= limit {
+    return (false, "malformed export section", nm[2], -1)
+  }
+  const kind = data.get(nm[2])
+  if kind > 3 {
+    return (false, "malformed export section", nm[2], -1)
+  }
+  const t = internal.reader.u32(internal.reader.new(data, nm[2] + 1, limit))
+  if t[0].failed {
+    return (false, "malformed export section", t[0].fail_offset, -1)
+  }
+  return export_rest(data, t[0].pos, limit, n - 1)
+}
+
+// A shared vec-of-u32 walker (the function section's shape).
+def u32_vec_rest(data Bytes, pos Int64, limit Int64, n Int64) (Bool, String, Int64, Int64) {
+  if n == 0 {
+    return (true, "", -1, pos)
+  }
+  const p = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if p[0].failed {
+    return (false, "malformed function section", p[0].fail_offset, -1)
+  }
+  return u32_vec_rest(data, p[0].pos, limit, n - 1)
+}
+
+// The code section: vec of sized code entries; each body's locals and
+// expression must consume the entry exactly. `dc` is the module's
+// data-count value (-1 absent), which the instruction decoder needs
+// for memory.init / data.drop.
+def code_section(data Bytes, pos Int64, limit Int64, dc Int64, n_funcs Int64) (Bool, String, Int64, Int64) {
+  const cn = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if cn[0].failed {
+    return (false, "malformed code section", cn[0].fail_offset, -1)
+  }
+  if n_funcs >= 0 && cn[1] != n_funcs {
+    return (false, "function and code section have inconsistent lengths", pos, -1)
+  }
+  if n_funcs == -1 && cn[1] > 0 {
+    return (false, "function and code section have inconsistent lengths", pos, -1)
+  }
+  return code_rest(data, cn[0].pos, limit, cn[1], dc)
+}
+
+def code_rest(data Bytes, pos Int64, limit Int64, n Int64, dc Int64) (Bool, String, Int64, Int64) {
+  if n == 0 {
+    return (true, "", -1, pos)
+  }
+  const sz = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if sz[0].failed {
+    return (false, "malformed code section", sz[0].fail_offset, -1)
+  }
+  const size = sz[1]
+  if size > internal.reader.remaining(sz[0]) {
+    return (false, "malformed code section", sz[0].pos, -1)
+  }
+  const lv = internal.reader.locals_walk(data, sz[0].pos, sz[0].pos + size)
+  if !lv[0] {
+    return (false, "malformed code section", sz[0].pos, -1)
+  }
+  const e = internal.reader.expr(
+    internal.reader.new(data, lv[1], sz[0].pos + size), dc)
+  if e.failed {
+    return (false, "malformed code section", e.fail_offset, -1)
+  }
+  if e.pos != sz[0].pos + size {
+    return (false, "malformed code section", e.pos, -1)
+  }
+  const r3 = internal.reader.skip(sz[0], size)
+  return code_rest(data, r3.pos, limit, n - 1, dc)
+}
+
+// The data-count section: one u32, exactly consumed.
+def datacount_section(data Bytes, pos Int64, limit Int64) (Bool, Int64, Int64, Int64) {
+  const p = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if p[0].failed {
+    return (false, 0, p[0].fail_offset, -1)
+  }
+  if p[0].pos != limit {
+    return (false, 0, p[0].pos, -1)
+  }
+  return (true, p[1], -1, p[0].pos)
+}
+
+// The global section: vec of (globaltype, init expression).
+def global_section(data Bytes, pos Int64, limit Int64) (Bool, String, Int64, Int64) {
+  const cn = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if cn[0].failed {
+    return (false, "malformed global section", cn[0].fail_offset, -1)
+  }
+  return global_rest(data, cn[0].pos, limit, cn[1])
+}
+
+def global_rest(data Bytes, pos Int64, limit Int64, n Int64) (Bool, String, Int64, Int64) {
+  if n == 0 {
+    return (true, "", -1, pos)
+  }
+  const gt = globaltype(data, pos, limit)
+  if !gt[0] {
+    return (false, "malformed global section", pos, -1)
+  }
+  const e = internal.reader.const_expr(
+    internal.reader.new(data, gt[3], limit))
+  if e[0].failed {
+    return (false, "malformed global section", e[0].fail_offset, -1)
+  }
+  return global_rest(data, e[0].pos, limit, n - 1)
+}
+
+// An element kind byte must be exactly 0x00 (a funcref element kind).
+def elemkind(data Bytes, pos Int64, limit Int64) (Bool, Int64) {
+  if pos >= limit {
+    return (false, pos)
+  }
+  if data.get(pos) != 0 {
+    return (false, pos)
+  }
+  return (true, pos + 1)
+}
+
+// A vector of function indices: (ok, end).
+def funcidx_vec(data Bytes, pos Int64, limit Int64) (Bool, Int64) {
+  const cn = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if cn[0].failed {
+    return (false, cn[0].fail_offset)
+  }
+  return u32_vec_end(data, cn[0].pos, limit, cn[1])
+}
+
+def u32_vec_end(data Bytes, pos Int64, limit Int64, n Int64) (Bool, Int64) {
+  if n == 0 {
+    return (true, pos)
+  }
+  const p = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if p[0].failed {
+    return (false, p[0].fail_offset)
+  }
+  return u32_vec_end(data, p[0].pos, limit, n - 1)
+}
+
+// One constant expression (an active segment's offset).
+def one_expr(data Bytes, pos Int64, limit Int64) (Bool, Int64) {
+  const e = internal.reader.const_expr(internal.reader.new(data, pos, limit))
+  if e[0].failed {
+    return (false, e[0].fail_offset)
+  }
+  return (true, e[0].pos)
+}
+
+// A vector of constant expressions: (ok, end).
+def expr_vec(data Bytes, pos Int64, limit Int64) (Bool, Int64) {
+  const cn = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if cn[0].failed {
+    return (false, cn[0].fail_offset)
+  }
+  return expr_vec_rest(data, cn[0].pos, limit, cn[1])
+}
+
+def expr_vec_rest(data Bytes, pos Int64, limit Int64, n Int64) (Bool, Int64) {
+  if n == 0 {
+    return (true, pos)
+  }
+  const e = internal.reader.const_expr(internal.reader.new(data, pos, limit))
+  if e[0].failed {
+    return (false, e[0].fail_offset)
+  }
+  return expr_vec_rest(data, e[0].pos, limit, n - 1)
+}
+
+// A vector of raw bytes (a data payload): (ok, end).
+def byte_vec(data Bytes, pos Int64, limit Int64) (Bool, Int64) {
+  const cn = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if cn[0].failed {
+    return (false, cn[0].fail_offset)
+  }
+  if cn[1] > internal.reader.remaining(cn[0]) {
+    return (false, cn[0].pos)
+  }
+  const r = internal.reader.skip(cn[0], cn[1])
+  return (true, r.pos)
+}
+
+// ---- the element section ----
+//
+// One flag byte per segment selects its shape — passive, declarative,
+// or active on a named table; a funcidx vector or an expression
+// vector; funcref by an elemkind byte, or a reftype byte of its own.
+
+// The section parsed, six words per segment:
+//
+//   [flag, table index (-1 when passive or declarative), reftype,
+//    offset expression start (-1 when none), items start, segment end]
+//
+// (ok, records, end, fail_offset) — end is where the last segment
+// ended, for the caller's exact-consumption check.
+def elem_records(data Bytes, pos Int64, limit Int64) (Bool, Array[Int64], Int64, Int64) {
+  const cn = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if cn[0].failed {
+    return (false, [], pos, cn[0].fail_offset)
+  }
+  return elem_rest(data, cn[0].pos, limit, cn[1], [])
+}
+
+def elem_rest(data Bytes, pos Int64, limit Int64, n Int64, acc Array[Int64]) (Bool, Array[Int64], Int64, Int64) {
+  if n == 0 {
+    return (true, acc, pos, -1)
+  }
+  if pos >= limit {
+    return (false, acc, pos, pos)
+  }
+  const pf = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if pf[0].failed {
+    return (false, acc, pos, pf[0].fail_offset)
+  }
+  const flag = pf[1]
+  if flag > 7 {
+    return (false, acc, pos, pos)
+  }
+  const h = elem_head(data, pf[0].pos, limit, flag)
+  if !h[0] {
+    return (false, acc, pos, h[5])
+  }
+  const it = elem_items_end(data, h[4], limit, flag)
+  if !it[0] {
+    return (false, acc, pos, it[2])
+  }
+  return elem_rest(data, it[1], limit, n - 1,
+    acc.append(flag).append(h[1]).append(h[2]).append(h[3]).append(h[4]).append(it[1]))
+}
+
+// A segment before its items: (ok, table index, reftype, offset start,
+// items start, fail_offset)
+def elem_head(data Bytes, pos Int64, limit Int64, flag Int64) (Bool, Int64, Int64, Int64, Int64, Int64) {
+  var r = pos
+  // flags 0 and 4 are active on table 0 without naming it
+  var tidx = -1
+  var off = -1
+  var rt = 112
+  if flag == 0 || flag == 4 {
+    tidx = 0
+  }
+  if flag == 2 || flag == 6 {
+    const t = internal.reader.u32(internal.reader.new(data, r, limit))
+    if t[0].failed {
+      return (false, 0, 0, 0, 0, t[0].fail_offset)
+    }
+    tidx = t[1]
+    r = t[0].pos
+  }
+  // The offset comes before any elemkind or reftype byte.
+  if flag == 0 || flag == 2 || flag == 4 || flag == 6 {
+    const e = internal.reader.const_expr(internal.reader.new(data, r, limit))
+    if e[0].failed {
+      return (false, 0, 0, 0, 0, e[0].fail_offset)
+    }
+    off = r
+    r = e[0].pos
+  }
+  if flag == 1 || flag == 2 || flag == 3 {
+    const k = elemkind(data, r, limit)
+    if !k[0] {
+      return (false, 0, 0, 0, 0, k[1])
+    }
+    r = k[1]
+  }
+  if flag == 5 || flag == 6 || flag == 7 {
+    const p = reftype(data, r, limit)
+    if !p[0] {
+      return (false, 0, 0, 0, 0, r)
+    }
+    rt = p[1]
+    r = p[2]
+  }
+  return (true, tidx, rt, off, r, -1)
+}
+
+// Where the items end: a funcidx vector (flags 0-3) or an expression
+// vector (flags 4-7). (ok, end, fail_offset)
+def elem_items_end(data Bytes, pos Int64, limit Int64, flag Int64) (Bool, Int64, Int64) {
+  if flag >= 4 {
+    const ev = expr_vec(data, pos, limit)
+    if !ev[0] {
+      return (false, pos, ev[1])
+    }
+    return (true, ev[1], -1)
+  }
+  const fv = funcidx_vec(data, pos, limit)
+  if !fv[0] {
+    return (false, pos, fv[1])
+  }
+  return (true, fv[1], -1)
+}
+
+// The element section's shape, for the decode pass.
+def elem_section(data Bytes, pos Int64, limit Int64) (Bool, String, Int64, Int64) {
+  const r = elem_records(data, pos, limit)
+  if !r[0] {
+    return (false, "malformed element section", r[3], -1)
+  }
+  // leftover bytes are the caller's "section size mismatch"
+  return (true, "", -1, r[2])
+}
+
+// ---- the data section ----
+//
+// One flag byte per segment (0 active on memory 0, 1 passive, 2 active
+// with an explicit memory index). `dc` is the data-count section's
+// value (-1 absent): when present, the segment count must agree.
+
+// The section parsed, four words per segment:
+// [flag, memory index, offset expression start (-1 when passive), segment end]
+// (ok, records, msg, fail_offset, end)
+def data_records(data Bytes, pos Int64, limit Int64, dc Int64) (Bool, Array[Int64], String, Int64, Int64) {
+  const cn = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if cn[0].failed {
+    return (false, [], "malformed data section", cn[0].fail_offset, pos)
+  }
+  return data_rest(data, cn[0].pos, limit, cn[1], dc, 0, [])
+}
+
+def data_rest(data Bytes, pos Int64, limit Int64, n Int64, dc Int64, seen Int64, acc Array[Int64]) (Bool, Array[Int64], String, Int64, Int64) {
+  if n == 0 {
+    if dc >= 0 && seen != dc {
+      return (false, acc, "data count and data section have inconsistent lengths", pos, pos)
+    }
+    return (true, acc, "", -1, pos)
+  }
+  if pos >= limit {
+    return (false, acc, "malformed data section", pos, pos)
+  }
+  const pf = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if pf[0].failed {
+    return (false, acc, "malformed data section", pf[0].fail_offset, pos)
+  }
+  const flag = pf[1]
+  var r = pf[0].pos
+  var memidx = 0
+  var off = -1
+  if flag == 2 {
+    const t = internal.reader.u32(internal.reader.new(data, r, limit))
+    if t[0].failed {
+      return (false, acc, "malformed data section", t[0].fail_offset, pos)
+    }
+    memidx = t[1]
+    r = t[0].pos
+  }
+  if flag == 0 || flag == 2 {
+    const o = one_expr(data, r, limit)
+    if !o[0] {
+      return (false, acc, "malformed data section", o[1], pos)
+    }
+    off = r
+    r = o[1]
+  }
+  if flag > 2 {
+    return (false, acc, "malformed data section", pos, pos)
+  }
+  const b = byte_vec(data, r, limit)
+  if !b[0] {
+    return (false, acc, "malformed data section", b[1], pos)
+  }
+  return data_rest(data, b[1], limit, n - 1, dc, seen + 1,
+    acc.append(flag).append(memidx).append(off).append(b[1]))
+}
+
+// The data section's shape, for the decode pass.
+def data_section(data Bytes, pos Int64, limit Int64, dc Int64) (Bool, String, Int64, Int64) {
+  const r = data_records(data, pos, limit, dc)
+  if !r[0] {
+    return (false, r[2], r[3], -1)
+  }
+  // leftover bytes are the caller's "section size mismatch"
+  return (true, "", -1, r[4])
+}
+
+// ---- the validator ----
+//
+// A second pass over the module: the decode pass proved the byte
+// shape; this pass checks the semantics that make a module valid.
+
+// The module's index spaces, complete before any rule applies:
+//
+//   tc              the type section, interned (types.emo)
+//   funcs           every function's type index, imports first
+//   n_imp_funcs     how many of those are imports
+//   globals         a type code per global, imports first (open codes)
+//   global_mut      1 per mutable global
+//   n_imp_globals   how many globals are imports — only those are in
+//                   scope for constant expressions
+//   tables          a type code per table, imports first (open codes)
+//   imp_mems        the imported memories' minimum sizes
+//   n_mems          the memory count
+//   exports         the export names, in order
+//   dc              the data-count section's value (-1 absent)
+//   elems           the element segments' types, in order (open codes)
+//   declared        the function indices outside the code and start
+//                   sections: ref.func may name only these
+
+struct Mod {
+  def init(tc internal.types.TypeCtx, funcs Array[Int64], n_imp_funcs Int64, globals Array[Int64], global_mut Array[Int64], n_imp_globals Int64, tables Array[Int64], imp_mems Array[Int64], n_mems Int64, exports Array[String], dc Int64, elems Array[Int64], declared Array[Int64]) {
+    self.tc = tc
+    self.funcs = funcs
+    self.n_imp_funcs = n_imp_funcs
+    self.globals = globals
+    self.global_mut = global_mut
+    self.n_imp_globals = n_imp_globals
+    self.tables = tables
+    self.imp_mems = imp_mems
+    self.n_mems = n_mems
+    self.exports = exports
+    self.dc = dc
+    self.elems = elems
+    self.declared = declared
+  }
+}
+
+def validate(data Bytes) (Bool, String, Int64, String) {
+  const tb = internal.types.build(data)
+  if !tb[0] {
+    return (false, tb[1], tb[2], "invalid")
+  }
+  return checks(data, collect(data, tb[3]), [2, 3, 4, 5, 6, 7, 8, 9, 11, 10], 0)
+}
+
+// The sections' semantics, in the module's order; the code section's
+// bodies come last, typed against the complete module.
+def checks(data Bytes, m Mod, ids Array[Int64], i Int64) (Bool, String, Int64, String) {
+  if i == ids.length() {
+    return (true, "", -1, "")
+  }
+  const c = check(data, m, ids[i])
+  if !c[0] {
+    return (false, c[1], c[2], "invalid")
+  }
+  return checks(data, m, ids, i + 1)
+}
+
+// One section's semantics: (ok, msg, offset).
+def check(data Bytes, m Mod, id Int64) (Bool, String, Int64) {
+  const s = internal.types.section(data, id)
+  if s[0] < 0 {
+    return (true, "", -1)
+  }
+  if id == 2 {
+    return vimports(data, s[0], s[1], m)
+  }
+  if id == 3 {
+    return vfuncs(data, s[0], s[1], m)
+  }
+  if id == 4 {
+    return vtables(data, s[0], s[1], m)
+  }
+  if id == 5 {
+    const v = vmems(data, s[0], s[1], m.imp_mems)
+    return (v[0], v[1], v[2])
+  }
+  if id == 6 {
+    return vglobals(data, s[0], s[1], m)
+  }
+  if id == 7 {
+    return vexports(data, s[0], s[1], m)
+  }
+  if id == 8 {
+    return vstart(data, s[0], s[1], m)
+  }
+  if id == 9 {
+    return velem(data, s[0], s[1], m)
+  }
+  if id == 11 {
+    return vdata(data, s[0], s[1], m)
+  }
+  return vcode(data, s[0], s[1], m)
+}
+
+// ---- collecting the index spaces ----
+
+def collect(data Bytes, tc internal.types.TypeCtx) Mod {
+  const im = internal.types.section(data, 2)
+  const fs = internal.types.section(data, 3)
+  const ts = internal.types.section(data, 4)
+  const ms = internal.types.section(data, 5)
+  const gs = internal.types.section(data, 6)
+  const es = internal.types.section(data, 7)
+  const ds = internal.types.section(data, 12)
+  const ls = internal.types.section(data, 9)
+  const sp = imp_spaces(imp_flat(data, im[0], im[1]), 0, [], 0, [], [], [], [], 0)
+  const gg = global_types(data, gs[0], gs[1])
+  return Mod.new(
+    tc,
+    append_run(sp[0], u32_vec(data, fs[0], fs[1]), 0),
+    sp[1],
+    append_run(sp[4], gg[0], 0),
+    append_run(sp[5], gg[1], 0),
+    sp[6],
+    append_run(sp[2], table_types(data, ts[0], ts[1]), 0),
+    sp[3],
+    sp[3].length() + vec_count(data, ms[0], ms[1]),
+    export_names(data, es[0], es[1])[0],
+    dc_of(data, ds[0], ds[1]),
+    elem_types(data, ls[0], ls[1]),
+    declared_for(data, gs[0], gs[1], ts[0], ts[1], ls[0], ls[1], es[0], es[1]))
+}
+
+// The import section as a flat list — per import its kind, then the
+// kind's data (see import_desc).
+def imp_flat(data Bytes, pos Int64, limit Int64) Array[Int64] {
+  if pos < 0 {
+    return []
+  }
+  const cn = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if cn[0].failed {
+    return []
+  }
+  return imp_flat_rest(data, cn[0].pos, limit, cn[1], [])
+}
+
+def imp_flat_rest(data Bytes, pos Int64, limit Int64, n Int64, acc Array[Int64]) Array[Int64] {
+  if n == 0 {
+    return acc
+  }
+  const mn = name(data, pos, limit)
+  if !mn[0] {
+    return acc
+  }
+  const nm = name(data, mn[2], limit)
+  if !nm[0] || nm[2] >= limit {
+    return acc
+  }
+  const d = import_desc(data, nm[2], limit)
+  if !d[0] {
+    return acc
+  }
+  return imp_flat_rest(data, d[4], limit, n - 1, acc.append(d[1]).append(d[2]).append(d[3]))
+}
+
+// The imported prefix of every index space: (funcs, n_imp_funcs,
+// tables, imp_mems, globals, global_mut, n_imp_globals).
+def imp_spaces(flat Array[Int64], i Int64, funcs Array[Int64], nf Int64, tables Array[Int64], mems Array[Int64], globals Array[Int64], gmut Array[Int64], ng Int64) (Array[Int64], Int64, Array[Int64], Array[Int64], Array[Int64], Array[Int64], Int64) {
+  if i == flat.length() {
+    return (funcs, nf, tables, mems, globals, gmut, ng)
+  }
+  const kind = flat[i]
+  const a = flat[i + 1]
+  const b = flat[i + 2]
+  var funcs2 = funcs
+  var nf2 = nf
+  var tables2 = tables
+  var mems2 = mems
+  var globals2 = globals
+  var gmut2 = gmut
+  var ng2 = ng
+  if kind == 0 {
+    funcs2 = funcs.append(a)
+    nf2 = nf + 1
+  }
+  if kind == 1 {
+    tables2 = tables.append(a)
+  }
+  if kind == 2 {
+    mems2 = mems.append(a)
+  }
+  if kind == 3 {
+    globals2 = globals.append(a)
+    gmut2 = gmut.append(b)
+    ng2 = ng + 1
+  }
+  return imp_spaces(flat, i + 3, funcs2, nf2, tables2, mems2, globals2, gmut2, ng2)
+}
+
+// A vector of u32s, read whole; empty when the range is absent or
+// malformed (the shape pass has already refused the latter).
+def u32_vec(data Bytes, pos Int64, limit Int64) Array[Int64] {
+  if pos < 0 {
+    return []
+  }
+  const cn = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if cn[0].failed {
+    return []
+  }
+  return u32_vec_of(data, cn[0].pos, limit, cn[1], [])
+}
+
+def u32_vec_of(data Bytes, pos Int64, limit Int64, n Int64, acc Array[Int64]) Array[Int64] {
+  if n == 0 {
+    return acc
+  }
+  const p = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if p[0].failed {
+    return acc
+  }
+  return u32_vec_of(data, p[0].pos, limit, n - 1, acc.append(p[1]))
+}
+
+// How many entries a section's vector holds; 0 when absent.
+def vec_count(data Bytes, pos Int64, limit Int64) Int64 {
+  if pos < 0 {
+    return 0
+  }
+  const cn = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if cn[0].failed {
+    return 0
+  }
+  return cn[1]
+}
+
+// The table section's reference types.
+def table_types(data Bytes, pos Int64, limit Int64) Array[Int64] {
+  if pos < 0 {
+    return []
+  }
+  const cn = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if cn[0].failed {
+    return []
+  }
+  return table_types_rest(data, cn[0].pos, limit, cn[1], [])
+}
+
+def table_types_rest(data Bytes, pos Int64, limit Int64, n Int64, acc Array[Int64]) Array[Int64] {
+  if n == 0 {
+    return acc
+  }
+  const t = table_entry(data, pos, limit)
+  if !t[0] {
+    return acc
+  }
+  return table_types_rest(data, t[7], limit, n - 1, acc.append(t[1]))
+}
+
+// The global section's types and mutability flags.
+def global_types(data Bytes, pos Int64, limit Int64) (Array[Int64], Array[Int64]) {
+  if pos < 0 {
+    return ([], [])
+  }
+  const cn = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if cn[0].failed {
+    return ([], [])
+  }
+  return global_types_rest(data, cn[0].pos, limit, cn[1], [], [])
+}
+
+def global_types_rest(data Bytes, pos Int64, limit Int64, n Int64, codes Array[Int64], muts Array[Int64]) (Array[Int64], Array[Int64]) {
+  if n == 0 {
+    return (codes, muts)
+  }
+  const gt = globaltype(data, pos, limit)
+  if !gt[0] {
+    return (codes, muts)
+  }
+  const e = one_expr(data, gt[3], limit)
+  if !e[0] {
+    return (codes, muts)
+  }
+  return global_types_rest(data, e[1], limit, n - 1, codes.append(gt[1]), muts.append(bit(gt[2])))
+}
+
+// The export section's names, and the functions it exports.
+def export_names(data Bytes, pos Int64, limit Int64) (Array[String], Array[Int64]) {
+  if pos < 0 {
+    return ([], [])
+  }
+  const cn = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if cn[0].failed {
+    return ([], [])
+  }
+  return export_names_rest(data, cn[0].pos, limit, cn[1], [], [])
+}
+
+def export_names_rest(data Bytes, pos Int64, limit Int64, n Int64, names Array[String], funcs Array[Int64]) (Array[String], Array[Int64]) {
+  if n == 0 {
+    return (names, funcs)
+  }
+  const nm = name(data, pos, limit)
+  if !nm[0] || nm[2] >= limit {
+    return (names, funcs)
+  }
+  const kind = data.get(nm[2])
+  const t = internal.reader.u32(internal.reader.new(data, nm[2] + 1, limit))
+  if t[0].failed {
+    return (names, funcs)
+  }
+  const bytes = internal.reader.take(internal.reader.new(data, nm[2] - nm[1], nm[2]), nm[1])
+  var funcs2 = funcs
+  if kind == 0 {
+    funcs2 = funcs.append(t[1])
+  }
+  return export_names_rest(data, t[0].pos, limit, n - 1, names.append(bytes[1].to_string()), funcs2)
+}
+
+// The data-count section's value, or -1.
+def dc_of(data Bytes, pos Int64, limit Int64) Int64 {
+  if pos < 0 {
+    return -1
+  }
+  const p = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if p[0].failed {
+    return -1
+  }
+  return p[1]
+}
+
+// The element segments' types, in order.
+def elem_types(data Bytes, pos Int64, limit Int64) Array[Int64] {
+  const r = elem_records(data, pos, limit)
+  if !r[0] {
+    return []
+  }
+  return every_sixth(r[1], 2, [])
+}
+
+def every_sixth(recs Array[Int64], i Int64, acc Array[Int64]) Array[Int64] {
+  if i >= recs.length() {
+    return acc
+  }
+  return every_sixth(recs, i + 6, acc.append(recs[i]))
+}
+
+// The functions the element segments name: a funcidx vector's, and
+// the ref.func immediates inside an expression vector's.
+def elem_funcs(data Bytes, pos Int64, limit Int64) Array[Int64] {
+  const r = elem_records(data, pos, limit)
+  if !r[0] {
+    return []
+  }
+  return elem_funcs_rest(data, r[1], 0, [])
+}
+
+def elem_funcs_rest(data Bytes, recs Array[Int64], i Int64, acc Array[Int64]) Array[Int64] {
+  if i >= recs.length() {
+    return acc
+  }
+  const at = recs[i + 4]
+  const end = recs[i + 5]
+  var found = u32_vec(data, at, end)
+  if recs[i] >= 4 {
+    found = expr_vec_funcs(data, at, end)
+  }
+  return elem_funcs_rest(data, recs, i + 6, append_run(acc, found, 0))
+}
+
+// The ref.func immediates of an expression vector.
+def expr_vec_funcs(data Bytes, pos Int64, limit Int64) Array[Int64] {
+  const cn = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if cn[0].failed {
+    return []
+  }
+  return expr_vec_funcs_rest(data, cn[0].pos, limit, cn[1], [])
+}
+
+def expr_vec_funcs_rest(data Bytes, pos Int64, limit Int64, n Int64, acc Array[Int64]) Array[Int64] {
+  if n == 0 {
+    return acc
+  }
+  const c = internal.reader.const_refs(internal.reader.new(data, pos, limit))
+  return expr_vec_funcs_rest(data, c[0].pos, limit, n - 1, append_run(acc, c[1], 0))
+}
+
+// The ref.func immediates of the global initializers.
+def global_ref_funcs(data Bytes, pos Int64, limit Int64) Array[Int64] {
+  if pos < 0 {
+    return []
+  }
+  const cn = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if cn[0].failed {
+    return []
+  }
+  return global_ref_funcs_rest(data, cn[0].pos, limit, cn[1], [])
+}
+
+def global_ref_funcs_rest(data Bytes, pos Int64, limit Int64, n Int64, acc Array[Int64]) Array[Int64] {
+  if n == 0 {
+    return acc
+  }
+  const gt = globaltype(data, pos, limit)
+  if !gt[0] {
+    return acc
+  }
+  const c = internal.reader.const_refs(internal.reader.new(data, gt[3], limit))
+  return global_ref_funcs_rest(data, c[0].pos, limit, n - 1, append_run(acc, c[1], 0))
+}
+
+// The ref.func immediates of the table initializers.
+def table_ref_funcs(data Bytes, pos Int64, limit Int64) Array[Int64] {
+  if pos < 0 {
+    return []
+  }
+  const cn = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if cn[0].failed {
+    return []
+  }
+  return table_ref_funcs_rest(data, cn[0].pos, limit, cn[1], [])
+}
+
+def table_ref_funcs_rest(data Bytes, pos Int64, limit Int64, n Int64, acc Array[Int64]) Array[Int64] {
+  if n == 0 {
+    return acc
+  }
+  const t = table_entry(data, pos, limit)
+  if !t[0] {
+    return acc
+  }
+  var found = acc
+  if t[5] >= 0 {
+    const c = internal.reader.const_refs(internal.reader.new(data, t[5], t[6]))
+    found = append_run(acc, c[1], 0)
+  }
+  return table_ref_funcs_rest(data, t[7], limit, n - 1, found)
+}
+
+// The function indices a ref.func may name outside the code section:
+// the exports', the element segments', the table initializers', and
+// the global initializers'.
+def declared_for(data Bytes, gpos Int64, glimit Int64, tpos Int64, tlimit Int64, lpos Int64, llimit Int64, epos Int64, elimit Int64) Array[Int64] {
+  const base = append_run(export_names(data, epos, elimit)[1], elem_funcs(data, lpos, llimit), 0)
+  const with_tables = append_run(base, table_ref_funcs(data, tpos, tlimit), 0)
+  return append_run(with_tables, global_ref_funcs(data, gpos, glimit), 0)
+}
+
+// ---- the validator's contexts ----
+
+// How many data segments memory.init and data.drop can name.
+def n_datas(m Mod) Int64 {
+  if m.dc < 0 {
+    return 0
+  }
+  return m.dc
+}
+
+// What constant expressions check against: only the imported globals
+// are reachable, every function and type is.
+def const_ctx(m Mod) internal.reader.Ctx {
+  return internal.reader.Ctx.new(
+    m.tc,
+    internal.types.close_all(m.tc, m.globals)[1],
+    m.global_mut,
+    internal.types.close_all(m.tc, m.tables)[1],
+    m.n_mems,
+    n_datas(m),
+    internal.types.close_all(m.tc, m.elems)[1],
+    m.funcs,
+    m.declared,
+    m.n_imp_globals)
+}
+
+def append_run(acc Array[Int64], codes Array[Int64], i Int64) Array[Int64] {
+  if i == codes.length() {
+    return acc
+  }
+  return append_run(acc.append(codes[i]), codes, i + 1)
+}
+
+// ---- the sections' semantics ----
+
+// The import section: each descriptor's indices must resolve, limits
+// must be well ordered and inside the caps.
+def vimports(data Bytes, pos Int64, limit Int64, m Mod) (Bool, String, Int64) {
+  const cn = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if cn[0].failed {
+    return (true, "", -1)
+  }
+  return vimports_rest(data, cn[0].pos, limit, cn[1], m)
+}
+
+def vimports_rest(data Bytes, pos Int64, limit Int64, n Int64, m Mod) (Bool, String, Int64) {
+  if n == 0 {
+    return (true, "", -1)
+  }
+  const mn = name(data, pos, limit)
+  if !mn[0] {
+    return (true, "", -1)
+  }
+  const nm = name(data, mn[2], limit)
+  if !nm[0] || nm[2] >= limit {
+    return (true, "", -1)
+  }
+  const d = import_desc(data, nm[2], limit)
+  if !d[0] {
+    return (true, "", -1)
+  }
+  if d[1] == 0 && !internal.types.func_at(m.tc, d[2]) {
+    return (false, "unknown type", nm[2])
+  }
+  if d[1] == 1 {
+    const t = tabletype(data, nm[2] + 1, limit)
+    if !internal.types.close(m.tc, d[2])[0] {
+      return (false, "unknown type", nm[2])
+    }
+    if t[4] && t[2] > t[3] {
+      return (false, "size minimum must not be greater than maximum", nm[2])
+    }
+  }
+  if d[1] == 2 {
+    const t = memtype(data, nm[2] + 1, limit)
+    if t[3] && t[1] > t[2] {
+      return (false, "size minimum must not be greater than maximum", nm[2])
+    }
+    if t[1] > 65536 || t[2] > 65536 {
+      return (false, "memory size must be at most 65536 pages", nm[2])
+    }
+    if m.n_mems > 1 {
+      return (false, "multiple memories", nm[2])
+    }
+  }
+  if d[1] == 3 && !internal.types.close(m.tc, d[2])[0] {
+    return (false, "unknown type", nm[2])
+  }
+  return vimports_rest(data, d[4], limit, n - 1, m)
+}
+
+// The function section: every type index must name a function type.
+def vfuncs(data Bytes, pos Int64, limit Int64, m Mod) (Bool, String, Int64) {
+  const cn = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if cn[0].failed {
+    return (true, "", -1)
+  }
+  return vfuncs_rest(data, cn[0].pos, limit, cn[1], m)
+}
+
+def vfuncs_rest(data Bytes, pos Int64, limit Int64, n Int64, m Mod) (Bool, String, Int64) {
+  if n == 0 {
+    return (true, "", -1)
+  }
+  const t = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if t[0].failed {
+    return (true, "", -1)
+  }
+  if !internal.types.func_at(m.tc, t[1]) {
+    return (false, "unknown type", pos)
+  }
+  return vfuncs_rest(data, t[0].pos, limit, n - 1, m)
+}
+
+// The table section: limits well ordered, every type index resolves,
+// and an explicit initializer is a constant expression of the table's
+// element type.
+def vtables(data Bytes, pos Int64, limit Int64, m Mod) (Bool, String, Int64) {
+  const cn = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if cn[0].failed {
+    return (true, "", -1)
+  }
+  return vtables_rest(data, cn[0].pos, limit, cn[1], m, const_ctx(m))
+}
+
+def vtables_rest(data Bytes, pos Int64, limit Int64, n Int64, m Mod, cc internal.reader.Ctx) (Bool, String, Int64) {
+  if n == 0 {
+    return (true, "", -1)
+  }
+  const t = table_entry(data, pos, limit)
+  if !t[0] {
+    return (true, "", -1)
+  }
+  const want = internal.types.close(m.tc, t[1])
+  if !want[0] {
+    return (false, "unknown type", pos)
+  }
+  if t[4] && t[2] > t[3] {
+    return (false, "size minimum must not be greater than maximum", pos)
+  }
+  if t[5] >= 0 {
+    const e = internal.reader.vconst(data, t[5], t[6], want[1], cc)
+    if !e[0] {
+      return (false, e[1], e[2])
+    }
+  }
+  return vtables_rest(data, t[7], limit, n - 1, m, cc)
+}
+
+// The memory section: limits well ordered and in range; a second
+// memory is one too many. `mems` holds the memories declared so far.
+def vmems(data Bytes, pos Int64, limit Int64, mems Array[Int64]) (Bool, String, Int64, Array[Int64]) {
+  const cn = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if cn[0].failed {
+    return (true, "", -1, mems)
+  }
+  return vmems_rest(data, cn[0].pos, limit, cn[1], mems)
+}
+
+def vmems_rest(data Bytes, pos Int64, limit Int64, n Int64, mems Array[Int64]) (Bool, String, Int64, Array[Int64]) {
+  if n == 0 {
+    return (true, "", -1, mems)
+  }
+  const t = memtype(data, pos, limit)
+  if !t[0] {
+    return (true, "", -1, mems)
+  }
+  if t[3] && t[1] > t[2] {
+    return (false, "size minimum must not be greater than maximum", pos, mems)
+  }
+  if t[1] > 65536 || t[2] > 65536 {
+    return (false, "memory size must be at most 65536 pages", pos, mems)
+  }
+  if mems.length() >= 1 {
+    return (false, "multiple memories", pos, mems)
+  }
+  return vmems_rest(data, t[4], limit, n - 1, mems.append(t[1]))
+}
+
+// The global section: the initializer must be a constant expression
+// of the declared type. Only imported globals are in scope for
+// constant expressions, and ref.func needs the function declared.
+def vglobals(data Bytes, pos Int64, limit Int64, m Mod) (Bool, String, Int64) {
+  const cn = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if cn[0].failed {
+    return (true, "", -1)
+  }
+  return vglobals_rest(data, cn[0].pos, limit, cn[1], m, const_ctx(m))
+}
+
+def vglobals_rest(data Bytes, pos Int64, limit Int64, n Int64, m Mod, cc internal.reader.Ctx) (Bool, String, Int64) {
+  if n == 0 {
+    return (true, "", -1)
+  }
+  const gt = globaltype(data, pos, limit)
+  if !gt[0] {
+    return (true, "", -1)
+  }
+  const want = internal.types.close(m.tc, gt[1])
+  if !want[0] {
+    return (false, "unknown type", pos)
+  }
+  const e = internal.reader.vconst(data, gt[3], limit, want[1], cc)
+  if !e[0] {
+    return (false, e[1], e[2])
+  }
+  return vglobals_rest(data, e[2], limit, n - 1, m, cc)
+}
+
+// The export section: indices must resolve in their spaces; names must
+// be pairwise unique.
+def vexports(data Bytes, pos Int64, limit Int64, m Mod) (Bool, String, Int64) {
+  const cn = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if cn[0].failed {
+    return (true, "", -1)
+  }
+  return vexports_rest(data, cn[0].pos, limit, cn[1], m, 0)
+}
+
+def vexports_rest(data Bytes, pos Int64, limit Int64, n Int64, m Mod, seen Int64) (Bool, String, Int64) {
+  if n == 0 {
+    return (true, "", -1)
+  }
+  const nm = name(data, pos, limit)
+  if !nm[0] || nm[2] >= limit {
+    return (true, "", -1)
+  }
+  const kind = data.get(nm[2])
+  if kind > 3 {
+    return (true, "", -1)
+  }
+  const t = internal.reader.u32(internal.reader.new(data, nm[2] + 1, limit))
+  if t[0].failed {
+    return (true, "", -1)
+  }
+  if kind == 0 && t[1] >= m.funcs.length() {
+    return (false, "unknown function " + t[1].to_string(), nm[2])
+  }
+  if kind == 1 && t[1] >= m.tables.length() {
+    return (false, "unknown table " + t[1].to_string(), nm[2])
+  }
+  if kind == 2 && t[1] >= m.n_mems {
+    return (false, "unknown memory " + t[1].to_string(), nm[2])
+  }
+  if kind == 3 && t[1] >= m.globals.length() {
+    return (false, "unknown global " + t[1].to_string(), nm[2])
+  }
+  // The names were collected in order; this export's is the `seen`-th.
+  if dup_before(m.exports, seen, 0) {
+    return (false, "duplicate export name", nm[2])
+  }
+  return vexports_rest(data, t[0].pos, limit, n - 1, m, seen + 1)
+}
+
+// Whether names[i] already occurs before position i.
+def dup_before(names Array[String], i Int64, j Int64) Bool {
+  if j == i {
+    return false
+  }
+  if names[j] == names[i] {
+    return true
+  }
+  return dup_before(names, i, j + 1)
+}
+
+// The start section: one function index, which must resolve to a
+// function of type [] -> [].
+def vstart(data Bytes, pos Int64, limit Int64, m Mod) (Bool, String, Int64) {
+  const p = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if p[0].failed {
+    return (true, "", -1)
+  }
+  if p[1] >= m.funcs.length() {
+    return (false, "unknown function " + p[1].to_string(), pos)
+  }
+  const so = internal.types.sig_at(m.tc, m.funcs[p[1]])
+  if !so[0] {
+    return (false, "unknown type", pos)
+  }
+  if internal.types.sig_params(so[1]).length() > 0 || internal.types.sig_results(so[1]).length() > 0 {
+    return (false, "start function must have type [] -> []", pos)
+  }
+  return (true, "", -1)
+}
+
+// The element section: active segments need their table — one that
+// takes the segment's type — and an i32 offset; every function index
+// must resolve; every initializer expression must be constant and of
+// the segment's type.
+def velem(data Bytes, pos Int64, limit Int64, m Mod) (Bool, String, Int64) {
+  const recs = elem_records(data, pos, limit)
+  if !recs[0] {
+    return (true, "", -1)
+  }
+  const tb = internal.types.close_all(m.tc, m.tables)
+  if !tb[0] {
+    return (false, "unknown type", pos)
+  }
+  return velem_rest(data, recs[1], 0, m, tb[1], const_ctx(m))
+}
+
+def velem_rest(data Bytes, recs Array[Int64], i Int64, m Mod, tables Array[Int64], cc internal.reader.Ctx) (Bool, String, Int64) {
+  if i >= recs.length() {
+    return (true, "", -1)
+  }
+  const flag = recs[i]
+  const off = recs[i + 3]
+  const end = recs[i + 5]
+  const rt = internal.types.close(m.tc, recs[i + 2])
+  if !rt[0] {
+    return (false, "unknown type", off)
+  }
+  if off >= 0 {
+    const o = internal.reader.vconst(data, off, end, 127, cc)
+    if !o[0] {
+      return (false, o[1], o[2])
+    }
+    const t = recs[i + 1]
+    if t >= m.tables.length() {
+      return (false, "unknown table " + t.to_string(), off)
+    }
+    if !internal.types.vsub(rt[1], tables[t]) {
+      return (false, "type mismatch", off)
+    }
+  }
+  const it = velem_items(data, recs[i + 4], end, flag, rt[1], m, cc)
+  if !it[0] {
+    return (false, it[1], it[2])
+  }
+  return velem_rest(data, recs, i + 6, m, tables, cc)
+}
+
+// A segment's items: a funcidx vector (flags 0-3), or a vector of
+// constant expressions of the segment's type (flags 4-7).
+def velem_items(data Bytes, pos Int64, limit Int64, flag Int64, rt Int64, m Mod, cc internal.reader.Ctx) (Bool, String, Int64) {
+  if flag < 4 {
+    return funcidxs_ok(u32_vec(data, pos, limit), 0, m.funcs.length())
+  }
+  const cn = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if cn[0].failed {
+    return (true, "", -1)
+  }
+  return elem_exprs(data, cn[0].pos, limit, cn[1], rt, cc)
+}
+
+// n constant expressions, each producing `rt`.
+def elem_exprs(data Bytes, pos Int64, limit Int64, n Int64, rt Int64, cc internal.reader.Ctx) (Bool, String, Int64) {
+  if n == 0 {
+    return (true, "", -1)
+  }
+  const e = internal.reader.vconst(data, pos, limit, rt, cc)
+  if !e[0] {
+    return (false, e[1], e[2])
+  }
+  return elem_exprs(data, e[2], limit, n - 1, rt, cc)
+}
+
+// The funcidx vector's indices, resolved against the function space.
+def funcidxs_ok(ids Array[Int64], i Int64, total_funcs Int64) (Bool, String, Int64) {
+  if i == ids.length() {
+    return (true, "", -1)
+  }
+  if ids[i] >= total_funcs {
+    return (false, "unknown function " + ids[i].to_string(), -1)
+  }
+  return funcidxs_ok(ids, i + 1, total_funcs)
+}
+
+// The data section: active segments need their memory to exist and an
+// i32 offset.
+def vdata(data Bytes, pos Int64, limit Int64, m Mod) (Bool, String, Int64) {
+  const r = data_records(data, pos, limit, -1)
+  if !r[0] {
+    return (true, "", -1)
+  }
+  return vdata_rest(data, r[1], 0, m, const_ctx(m))
+}
+
+def vdata_rest(data Bytes, recs Array[Int64], i Int64, m Mod, cc internal.reader.Ctx) (Bool, String, Int64) {
+  if i >= recs.length() {
+    return (true, "", -1)
+  }
+  const off = recs[i + 2]
+  if off >= 0 {
+    const o = internal.reader.vconst(data, off, recs[i + 3], 127, cc)
+    if !o[0] {
+      return (false, o[1], o[2])
+    }
+    if recs[i + 1] >= m.n_mems {
+      return (false, "unknown memory " + recs[i + 1].to_string(), off)
+    }
+  }
+  return vdata_rest(data, recs, i + 4, m, cc)
+}
+
+// The code section: body i belongs to function n_imp_funcs + i; its
+// locals and instructions type through reader.emo's validator.
+def vcode(data Bytes, pos Int64, limit Int64, m Mod) (Bool, String, Int64) {
+  const cn = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if cn[0].failed {
+    return (true, "", -1)
+  }
+  if cn[1] != m.funcs.length() - m.n_imp_funcs {
+    return (false, "function and code section have inconsistent lengths", pos)
+  }
+  return vcode_rest(data, cn[0].pos, limit, cn[1], m, m.n_imp_funcs, const_ctx(m))
+}
+
+def vcode_rest(data Bytes, pos Int64, limit Int64, n Int64, m Mod, x Int64, cc internal.reader.Ctx) (Bool, String, Int64) {
+  if n == 0 {
+    return (true, "", -1)
+  }
+  const sz = internal.reader.u32(internal.reader.new(data, pos, limit))
+  if sz[0].failed {
+    return (true, "", -1)
+  }
+  const bpos = sz[0].pos
+  const so = internal.types.sig_at(m.tc, m.funcs[x])
+  const b = internal.reader.vbody(
+    data, bpos, bpos + sz[1],
+    internal.types.sig_params(so[1]), internal.types.sig_results(so[1]), cc)
+  if !b[0] {
+    return (false, b[1], b[2])
+  }
+  return vcode_rest(data, bpos + sz[1], limit, n - 1, m, x + 1, cc)
+}

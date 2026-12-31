@@ -1,0 +1,13 @@
+// The cell outlives its block: the closure escapes its arm through the
+// outer binding, and the write before the escape is what it answers —
+// 2, not the 1 at creation.
+var escaped = -> { println(0) }
+if true {
+  var y = 1
+  const f = -> {
+    println(y)
+  }
+  y = 2
+  escaped = f
+}
+escaped()

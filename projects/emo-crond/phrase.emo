@@ -1,0 +1,364 @@
+// The natural-phrase schedule parser. The grammar is finite and strict:
+//   every minute
+//   every N minutes | every N hours
+//   every hour | every hour at :MM
+//   every day | every weekday | every weekend | every <weekday> [...] at HH:MM
+//   every <weekday> to <weekday> at HH:MM
+//   every year on <Month> <day> at HH:MM
+//   on the <ordinal> of every month at HH:MM
+//   on days <list> of every month at HH:MM
+//   on boot
+// An unknown word is an error naming the token.
+
+const short_days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+const full_days = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+const day_values = [1, 2, 3, 4, 5, 6, 0]
+const short_months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+const full_months = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"]
+const days_in_month = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+
+def parse(text String) (R, schedule.Schedule) {
+  const norm = util.normalize(text)
+  if norm.length() == 0 {
+    return (R.error, "phrase: empty schedule")
+  }
+  if norm == "on boot" {
+    return (R.ok, schedule.boot())
+  }
+  const at_pos = norm.index_of(" at ")
+  var head = norm
+  var time_part = ""
+  if at_pos >= 0 {
+    head = norm.substring(0, at_pos)
+    time_part = norm.substring(at_pos + 4, norm.length() - at_pos - 4)
+  }
+  const toks = util.words(head)
+  if toks.length() == 0 {
+    return (R.error, "phrase: empty schedule")
+  }
+  if toks[0] == "every" {
+    return parse_every(toks, time_part, norm)
+  }
+  if toks[0] == "on" {
+    return parse_on(toks, time_part, norm)
+  }
+  return (R.error, "phrase: expected 'every ...' or 'on ...', got \"${norm}\"")
+}
+
+def parse_every(toks Array[String], time_part String, whole String) (R, schedule.Schedule) {
+  if toks.length() < 2 {
+    return (R.error, "phrase: incomplete phrase \"${whole}\"")
+  }
+  const second = toks[1]
+
+  if toks.length() == 2 && second == "minute" {
+    if time_part.length() > 0 {
+      return (R.error, "phrase: 'every minute' takes no 'at' clause: \"${whole}\"")
+    }
+    return (R.ok, schedule.every_minute())
+  }
+
+  if toks.length() == 3 && (toks[2] == "minute" || toks[2] == "minutes") {
+    if !util.is_digits(second) {
+      return (R.error, "phrase: expected a number of minutes, got \"${second}\"")
+    }
+    const n = second.to_int64()
+    if n < 1 || n > 59 {
+      return (R.error, "phrase: 'every N minutes' needs N between 1 and 59, got ${n}")
+    }
+    if time_part.length() > 0 {
+      return (R.error, "phrase: 'every N minutes' takes no 'at' clause: \"${whole}\"")
+    }
+    return (R.ok, schedule.every_n_minutes(n))
+  }
+
+  if toks.length() == 3 && (toks[2] == "hour" || toks[2] == "hours") {
+    if !util.is_digits(second) {
+      return (R.error, "phrase: expected a number of hours, got \"${second}\"")
+    }
+    const n = second.to_int64()
+    if n < 1 || n > 23 {
+      return (R.error, "phrase: 'every N hours' needs N between 1 and 23, got ${n}")
+    }
+    if time_part.length() > 0 {
+      return (R.error, "phrase: 'every N hours' takes no time of day: \"${whole}\"")
+    }
+    return (R.ok, schedule.every_n_hours(n))
+  }
+
+  if toks.length() == 2 && second == "hour" {
+    if time_part.length() == 0 {
+      return (R.ok, schedule.every_hour(0))
+    }
+    if time_part.starts_with(":") && time_part.length() == 3 && util.is_digits(time_part.substring(1, 2)) {
+      const m = time_part.substring(1, 2).to_int64()
+      if m >= 0 && m <= 59 {
+        return (R.ok, schedule.every_hour(m))
+      }
+    }
+    return (R.error, "phrase: expected 'every hour at :MM', got \"${whole}\"")
+  }
+
+  if second == "day" || second == "weekday" || second == "weekend" {
+    if toks.length() != 2 {
+      return (R.error, "phrase: cannot read \"${whole}\"")
+    }
+    case parse_time_clause(time_part, whole) {
+      (R.error, why) then {
+        return (R.error, why)
+      }
+      (R.ok, times) then {
+        if second == "weekday" {
+          const wds Array[Int64] = [1, 2, 3, 4, 5]
+          return (R.ok, schedule.times_on_weekdays(times, wds))
+        }
+        if second == "weekend" {
+          const wds Array[Int64] = [0, 6]
+          return (R.ok, schedule.times_on_weekdays(times, wds))
+        }
+        return (R.ok, schedule.times_only(times))
+      }
+    }
+  }
+
+  if second == "year" {
+    if toks.length() != 5 || toks[2] != "on" {
+      return (R.error, "phrase: expected 'every year on <Month> <day> at HH:MM', got \"${whole}\"")
+    }
+    const mon = month_index(toks[3])
+    if mon < 1 {
+      return (R.error, "phrase: unknown month \"${toks[3]}\" in \"${whole}\"")
+    }
+    if !util.is_digits(toks[4]) {
+      return (R.error, "phrase: expected a day number, got \"${toks[4]}\"")
+    }
+    const d = toks[4].to_int64()
+    if d < 1 || d > max_day_of_month(mon) {
+      return (R.error, "phrase: day ${d} does not exist in ${toks[3]}")
+    }
+    case parse_time_clause(time_part, whole) {
+      (R.error, why) then {
+        return (R.error, why)
+      }
+      (R.ok, times) then {
+        return (R.ok, schedule.times_on_date(times, mon, d))
+      }
+    }
+  }
+
+  const first_wd = weekday_index(second)
+  if first_wd >= 0 {
+    var wds Array[Int64] = [first_wd]
+    if toks.length() == 4 && toks[2] == "to" {
+      const last_wd = weekday_index(toks[3])
+      if last_wd < 0 {
+        return (R.error, "phrase: unknown weekday \"${toks[3]}\" in \"${whole}\"")
+      }
+      if first_wd > last_wd {
+        return (R.error, "phrase: weekday range \"${toks[1]} to ${toks[3]}\" must not wrap around the week")
+      }
+      wds = util.range(first_wd, last_wd)
+    } else {
+      if toks.length() > 2 {
+        const acc = ArrayBuilder.new()
+        acc.push(first_wd)
+        var i = 2
+        while i < toks.length() {
+          if toks[i] != "and" || i + 1 >= toks.length() {
+            return (R.error, "phrase: expected a weekday or 'and' after \"${toks[i - 1]}\" in \"${whole}\"")
+          }
+          const w = weekday_index(toks[i + 1])
+          if w < 0 {
+            return (R.error, "phrase: unknown weekday \"${toks[i + 1]}\" in \"${whole}\"")
+          }
+          acc.push(w)
+          i = i + 2
+        }
+        wds = util.sort_unique(acc.to_array())
+      }
+    }
+    case parse_time_clause(time_part, whole) {
+      (R.error, why) then {
+        return (R.error, why)
+      }
+      (R.ok, times) then {
+        return (R.ok, schedule.times_on_weekdays(times, wds))
+      }
+    }
+  }
+
+  return (R.error, "phrase: unknown phrase \"${whole}\"")
+}
+
+def parse_on(toks Array[String], time_part String, whole String) (R, schedule.Schedule) {
+  if toks.length() >= 2 && toks[1] == "the" {
+    if toks.length() != 6 || toks[3] != "of" || toks[4] != "every" || toks[5] != "month" {
+      return (R.error, "phrase: expected 'on the <ordinal> of every month at HH:MM', got \"${whole}\"")
+    }
+    const d = parse_ordinal(toks[2])
+    if d < 1 {
+      return (R.error, "phrase: cannot read ordinal \"${toks[2]}\" in \"${whole}\"")
+    }
+    const days_arr Array[Int64] = [d]
+    case parse_time_clause(time_part, whole) {
+      (R.error, why) then {
+        return (R.error, why)
+      }
+      (R.ok, times) then {
+        return (R.ok, schedule.times_on_days(times, days_arr))
+      }
+    }
+  }
+
+  if toks.length() >= 2 && toks[1] == "days" {
+    if toks.length() != 6 || toks[3] != "of" || toks[4] != "every" || toks[5] != "month" {
+      return (R.error, "phrase: expected 'on days <list> of every month at HH:MM', got \"${whole}\"")
+    }
+    const parts = toks[2].split(",")
+    const acc = ArrayBuilder.new()
+    for var i = 0; i < parts.length(); i = i + 1 {
+      if !util.is_digits(parts[i]) {
+        return (R.error, "phrase: expected a day number, got \"${parts[i]}\"")
+      }
+      const d = parts[i].to_int64()
+      if d < 1 || d > 31 {
+        return (R.error, "phrase: day ${d} must be between 1 and 31")
+      }
+      acc.push(d)
+    }
+    const days_arr = util.sort_unique(acc.to_array())
+    case parse_time_clause(time_part, whole) {
+      (R.error, why) then {
+        return (R.error, why)
+      }
+      (R.ok, times) then {
+        return (R.ok, schedule.times_on_days(times, days_arr))
+      }
+    }
+  }
+
+  return (R.error, "phrase: unknown phrase \"${whole}\"")
+}
+
+def parse_time_clause(time_part String, whole String) (R, Array[(Int64, Int64)]) {
+  if time_part.length() == 0 {
+    return (R.error, "phrase: missing ' at HH:MM' in \"${whole}\"")
+  }
+  return parse_time_list(time_part)
+}
+
+def parse_time_list(text String) (R, Array[(Int64, Int64)]) {
+  const toks = util.words(text)
+  if toks.length() == 0 {
+    return (R.error, "phrase: missing a time after 'at'")
+  }
+  var times Array[(Int64, Int64)] = []
+  var expect_time = true
+  var i = 0
+  while i < toks.length() {
+    const tok = toks[i]
+    if expect_time {
+      case parse_clock(tok) {
+        (R.error, why) then {
+          return (R.error, why)
+        }
+        (R.ok, pair) then {
+          times = schedule.add_time(times, pair)
+          expect_time = false
+        }
+      }
+    } else {
+      if tok != "and" {
+        return (R.error, "phrase: expected 'and' between times, got \"${tok}\"")
+      }
+      expect_time = true
+    }
+    i = i + 1
+  }
+  if expect_time {
+    return (R.error, "phrase: the time list cannot end with 'and'")
+  }
+  return (R.ok, times)
+}
+
+def parse_clock(tok String) (R, (Int64, Int64)) {
+  if tok == "midnight" {
+    return (R.ok, (0, 0))
+  }
+  if tok == "noon" {
+    return (R.ok, (12, 0))
+  }
+  if tok.index_of(":") < 0 {
+    return (R.error, "phrase: expected a time like 02:30, midnight, or noon, got \"${tok}\"")
+  }
+  const parts = tok.split(":")
+  if parts.length() != 2 {
+    return (R.error, "phrase: expected HH:MM, got \"${tok}\"")
+  }
+  if !util.is_digits(parts[0]) || parts[0].length() < 1 || parts[0].length() > 2 {
+    return (R.error, "phrase: hour must be 1 or 2 digits in \"${tok}\"")
+  }
+  if !util.is_digits(parts[1]) || parts[1].length() != 2 {
+    return (R.error, "phrase: minute must be 2 digits in \"${tok}\"")
+  }
+  const h = parts[0].to_int64()
+  const m = parts[1].to_int64()
+  if h < 0 || h > 23 {
+    return (R.error, "phrase: hour ${h} must be between 0 and 23")
+  }
+  if m < 0 || m > 59 {
+    return (R.error, "phrase: minute ${m} must be between 0 and 59")
+  }
+  return (R.ok, (h, m))
+}
+
+def weekday_index(token String) Int64 {
+  for var i = 0; i < short_days.length(); i = i + 1 {
+    if token == short_days[i] || token == full_days[i] {
+      return day_values[i]
+    }
+  }
+  return -1
+}
+
+def month_index(token String) Int64 {
+  for var i = 0; i < short_months.length(); i = i + 1 {
+    if token == short_months[i] || token == full_months[i] {
+      return i + 1
+    }
+  }
+  return -1
+}
+
+def max_day_of_month(month Int64) Int64 {
+  return days_in_month[month - 1]
+}
+
+def parse_ordinal(token String) Int64 {
+  if token.length() < 3 {
+    return -1
+  }
+  const digits = token.substring(0, token.length() - 2)
+  const suffix = token.substring(token.length() - 2, 2)
+  if !util.is_digits(digits) {
+    return -1
+  }
+  const n = digits.to_int64()
+  if n < 1 || n > 31 {
+    return -1
+  }
+  var expected = "th"
+  if n % 10 == 1 && n != 11 {
+    expected = "st"
+  }
+  if n % 10 == 2 && n != 12 {
+    expected = "nd"
+  }
+  if n % 10 == 3 && n != 13 {
+    expected = "rd"
+  }
+  if suffix != expected {
+    return -1
+  }
+  return n
+}

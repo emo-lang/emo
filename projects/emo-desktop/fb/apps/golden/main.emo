@@ -1,0 +1,231 @@
+import "emo/ui"
+import "emo/ui_fb"
+import "emo/ui_fb_canvas"
+import "emo/ui_fb_frame"
+import "emo/ui_apps"
+import "emo/ui_fb_win"
+
+// The desktop's first apps, the hosted twin (emo-desktop A10.3, the
+// launcher's replay A12.1): the counter, the file browser and the
+// editor — the corpus packages required whole from `emo/ui_apps`,
+// never copied — each run through `ui.run`'s parts on a canvas the app
+// window's own size (384x128, the window shell's) with a script in the
+// input's seat: the tags the apps' registration order fixes — and, for
+// the editor, the raw loop's key numbers (A33.1) — the sessions the
+// metal's passes run byte for byte. The launcher's order
+// is the execs': the counter's tile first (its session whole), the
+// browser's tile second, the editor's the REPL's own `exec` command —
+// mount, keys, mount, keys, mount, keys. Every frame's digest prints
+// as the backend presents it, beside the state transitions `update`
+// says, and the exits close the block in the quits' own order — the
+// deaths ride the stream to their parent now (`desktop <name> exit
+// 0`, emo-desktop A12.1); the interpreter's bytes are `expected.txt`,
+// and every hosted target prints the same. The metal's pass prints
+// the same lines in the same order, its frames the digests `run.sh`
+// folds the display's rectangles to.
+//
+//   emo run main.emo
+
+// The eye on the canvas: the frame golden's, verb for verb —
+// `present` is where the digest is read and said.
+struct Eye {
+  def init(canvas ui_fb.Surface) {
+    self.canvas = canvas
+  }
+
+  def width() Int64 {
+    return self.canvas.width()
+  }
+
+  def height() Int64 {
+    return self.canvas.height()
+  }
+
+  def at(x Int64, y Int64) Int64 {
+    return self.canvas.at(x, y)
+  }
+
+  def fill(x Int64, y Int64, w Int64, h Int64, color Int64) {
+    self.canvas.fill(x, y, w, h, color)
+  }
+
+  def blend(x Int64, y Int64, w Int64, h Int64, color Int64) {
+    self.canvas.blend(x, y, w, h, color)
+  }
+
+  def ink(x Int64, y Int64, f ui_fb.raster.Strike, glyph Int64, color Int64) {
+    self.canvas.ink(x, y, f, glyph, color)
+  }
+
+  def ink_text(x Int64, y Int64, f ui_fb.raster.Strike, bs Bytes,
+               color Int64) {
+    var pen = x
+    var i = 0
+    while i < bs.length() {
+      const g = f.glyph_of_cp(ui_fb.raster.utf8_cp(bs, i))
+      self.canvas.ink(pen, y, f, g, color)
+      pen = pen + f.advance(g)
+      i = i + ui_fb.raster.utf8_len(bs, i)
+    }
+  }
+
+  def rounded(x Int64, y Int64, w Int64, h Int64, radius Int64, top Int64,
+              bottom Int64) {
+    self.canvas.rounded(x, y, w, h, radius, top, bottom)
+  }
+
+  def stroke(x Int64, y Int64, w Int64, h Int64, radius Int64, width Int64,
+             color Int64) {
+    self.canvas.stroke(x, y, w, h, radius, width, color)
+  }
+
+  def shadow(x Int64, y Int64, w Int64, h Int64, radius Int64, soft Int64,
+             color Int64) {
+    self.canvas.shadow(x, y, w, h, radius, soft, color)
+  }
+
+  def store(x Int64, y Int64, word Int64) {
+    // Withheld on the wasm backend's account (emo-desktop M30, A30.1;
+    // CHECK.md carries the record): the interface call to `store` in
+    // this program emits an invalid module. Nothing stores into the
+    // scripted screen.
+  }
+
+  def present() {
+    println("frame ${ui_fb_frame.round_digest(self.canvas, 10)}")
+  }
+}
+
+
+  const holder = ArrayBuilder.new()
+  case ui_fb.raster.strike(ui_fb.raster.inter(), 16) {
+    (R.error, why) then { println("the interface strike refused: ${why}") }
+    (R.ok, s) then { holder.push(s) }
+  }
+  const f = holder.get(0)
+
+// The hosted clipper (emo-desktop M34): the quiet one's own store —
+// the session's copy and paste must agree, so the text lives in a class
+// field behind the corpus's seam, the quiet saver's twin.
+class GoldClip {
+  def init() {
+    self.text = ""
+  }
+
+  def copy(s String) Void {
+    self.text = s
+  }
+
+  def paste() String {
+    return self.text
+  }
+}
+
+def gold_clip() GoldClip {
+  return GoldClip.new()
+}
+
+// The terminal's quiet session (emo-desktop M38): the corpus's Quiet,
+// scripted before the run — the golden's hand the same struct's own.
+def gold_session() ui_apps.terminal.Quiet {
+  return ui_apps.terminal.quiet()
+}
+
+// The wheel's raw event word (T-47): type 2 (the relative axis
+// struct), code 8 (REL_WHEEL), the delta in the low 32-bit half.
+def wheel_tag(delta Int64) Int64 {
+  return (2 << 48) | (8 << 32) | (delta & 4294967295)
+}
+
+// The mono strike, the terminal window's ink: the golden's `f` is the
+// interface face's, the terminal's grid the mono's — both built once,
+// the windows each their own.
+  const mono_holder = ArrayBuilder.new()
+  case ui_fb.raster.strike(ui_fb.raster.mono(), 16) {
+    (R.error, why) then { println("the mono strike refused: ${why}") }
+    (R.ok, s) then { mono_holder.push(s) }
+  }
+  const fm = mono_holder.get(0)
+
+def main() {
+  // The launcher's replay (emo-desktop A12.1): the counter's tile
+  // first — its mount frame, its two keys — then the browser's tile,
+  // then the editor's exec, each session whole before the next mount.
+  // The exit lines are the desktop's own, the quits' order after the
+  // sessions end.
+  const ceye = Eye.new(canvas: ui_fb_canvas.canvas(384, 128))
+  const chc = ui_fb_win.chrome(ceye, f, "counter")
+  const cbackend = ui_fb.backend(chc, ui_fb.script([0, 1]), f)
+  const capp = ui.App.new(view: ui_apps.counter.view,
+    update: ui_apps.counter.update, model: ui_apps.counter.initial(),
+    backend: cbackend)
+  cbackend.mount(capp.root(), capp, capp)
+  cbackend.run()
+  const feye = Eye.new(canvas: ui_fb_canvas.canvas(384, 128))
+  const chf = ui_fb_win.chrome(feye, f, "files")
+  const fbackend = ui_fb.backend(chf, ui_fb.script([0, 2]), f)
+  const fapp = ui.App.new(view: ui_apps.files.view,
+    update: ui_apps.files.update, model: ui_apps.files.initial(),
+    backend: fbackend)
+  fbackend.mount(fapp.root(), fapp, fapp)
+  fbackend.run()
+  const e = Eye.new(canvas: ui_fb_canvas.canvas(384, 128))
+  const che = ui_fb_win.chrome(e, f, "editor")
+  // The editor's session (A33.1; the clipboard's beats with M34, the
+  // selection's with M35): the raw loop's keys are the byte script's
+  // numbers — type a, Enter, type b, Left, Backspace (the join), End,
+  // type c, Home, Delete, then Copy, End, Paste, Home, Cut, type d,
+  // Paste, then Home, Shift+End, Copy, Left (the collapse), Shift+Home,
+  // type x (the replacement), Paste. The same numbers the metal's seat
+  // delivers; the save's chord belongs to the notification beats (M25),
+  // where the raise is the point.
+  ui.run_raw(ui_apps.editor.view, ui_apps.editor.update,
+    ui_apps.editor.initial_with(ui_apps.editor.quiet(), gold_clip()),
+    ui_fb.backend(che,
+      ui_fb.script([97, 10, 98, 1001, 8, 1006, 99, 1005, 127, 3, 1006,
+        22, 1005, 24, 100, 22, 1005, 1016, 3, 1001, 1015, 120, 22]),
+      f))
+  println("desktop editor exit 0")
+  // The terminal's session (emo-desktop M38, the corpus's T-47
+  // round): the corpus's grid, the script the raw seat's own numbers —
+  // the keys' bytes and the pump's shorthand (the bare type word, the
+  // seat's translated tags' own convention). The quiet session holds
+  // the child's answer before the run: the first key's beat drains it
+  // whole — SGR cyan "hi", its reset, then twenty-four scrolling lines
+  // — the keys after drain an empty ring. The four line keys exercise
+  // the caret's route, and the wheel words walk the scrollback back
+  // two rows and home again.
+  const te = Eye.new(canvas: ui_fb_canvas.canvas(880, 560))
+  const cht = ui_fb_win.chrome(te, fm, "terminal")
+  const gs = gold_session()
+  gs.script(27)
+  gs.script(91)
+  gs.script(51)
+  gs.script(54)
+  gs.script(109)
+  gs.script(104)
+  gs.script(105)
+  gs.script(27)
+  gs.script(91)
+  gs.script(48)
+  gs.script(109)
+  gs.script(10)
+  var ln = 0
+  while ln < 24 {
+    gs.script(97 + (ln % 26))
+    gs.script(10)
+    ln = ln + 1
+  }
+  ui.run_raw(ui_apps.terminal.view, ui_apps.terminal.update,
+    ui_apps.terminal.initial_with(gs, 80, 22),
+    ui_fb.backend(cht,
+      ui_fb.script([104, 105, 20562, 10, 20562, 1001, 1002, 1005, 1006,
+        wheel_tag(1), wheel_tag(1), wheel_tag(0 - 1), wheel_tag(0 - 1)]),
+      fm))
+  println("desktop counter exit 0")
+  println("desktop files exit 0")
+  println("desktop editor exit 0")
+  println("desktop terminal exit 0")
+}
+
+main()

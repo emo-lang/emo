@@ -1,0 +1,9 @@
+package {
+  name = "emo/math_elefunt"
+  version = "0.1.0"
+  targets = ["c", "wasm"]
+
+  deps {
+    "math" = "0.1.0"
+  }
+}

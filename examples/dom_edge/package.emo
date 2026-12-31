@@ -1,0 +1,9 @@
+package {
+  name = "emo/dom_edge"
+  version = "0.1.0"
+  targets = ["c", "wasm"]
+
+  deps {
+    "dom" = "0.1.0"
+  }
+}

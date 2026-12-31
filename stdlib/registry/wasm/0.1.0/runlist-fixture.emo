@@ -1,0 +1,37 @@
+// The run-list codec fixture (BUG-28): the GC reference words are
+// accepted in argument and expected positions, parsed to the runtime's
+// reference encodings, matched by the expected-value codec, and run.
+
+def shape(parts Array[String]) String {
+  return internal.runlist.shape_error(parts)
+}
+
+def flag(label String, ok Bool) Int64 {
+  println(label + " = " + ok.to_string())
+  return 0
+}
+
+def main() Int64 {
+  println("shape.arg [" + shape(["probe", "return", "invoke", ".", "61", "ref.null", "ref.extern", "ref.extern:2", "ref.host:2", "ref.any", "ref.eq", "ref.i31", "ref.struct", "ref.array", "ref.exn"]) + "]")
+  println("shape.expected [" + shape(["probe", "return", "invoke", ".", "61", "=", "ref.null", "ref.extern", "ref.extern:2", "ref.host:2", "ref.any", "ref.eq", "ref.i31", "ref.struct", "ref.array", "ref.exn"]) + "]")
+  println("shape.unknown [" + shape(["probe", "return", "invoke", ".", "61", "ref.bogus"]) + "]")
+  const host = internal.runlist.parse_value("ref.host:2")
+  const ext = internal.runlist.parse_value("ref.extern:3")
+  const bare = internal.runlist.parse_value("ref.extern")
+  println("parse.host " + host[0].to_string() + ":" + host[1].to_string())
+  println("parse.extern " + ext[0].to_string() + ":" + ext[1].to_string())
+  println("parse.bare-extern " + bare[0].to_string() + ":" + bare[1].to_string())
+  flag("match.array", internal.value.matches((106, 16), "ref.array") && internal.value.matches((106, 16), "ref.eq") && internal.value.matches((106, 16), "ref.any") && !internal.value.matches((106, 16), "ref.struct"))
+  flag("match.struct", internal.value.matches((107, 16), "ref.struct") && internal.value.matches((107, 16), "ref.eq") && internal.value.matches((107, 16), "ref.any") && !internal.value.matches((107, 16), "ref.array"))
+  flag("match.i31", internal.value.matches((108, 7), "ref.i31") && internal.value.matches((108, 7), "ref.eq") && internal.value.matches((108, 7), "ref.any") && !internal.value.matches((108, 7), "ref.struct"))
+  flag("match.host", internal.value.matches((47, 2), "ref.host:2") && internal.value.matches((47, 2), "ref.any") && !internal.value.matches((47, 2), "ref.extern") && !internal.value.matches((47, 2), "ref.eq"))
+  flag("match.extern-host", internal.value.matches((111, 2), "ref.extern") && internal.value.matches((111, 2), "ref.extern:2") && !internal.value.matches((111, 2), "ref.host:2") && !internal.value.matches((111, 2), "ref.any"))
+  flag("match.extern-wrapped", internal.value.matches((172, 7), "ref.extern") && !internal.value.matches((172, 7), "ref.extern:7") && !internal.value.matches((172, 7), "ref.any") && !internal.value.matches((172, 7), "ref.i31"))
+  flag("match.null", internal.value.matches((113, -1), "ref.null") && !internal.value.matches((113, -1), "ref.any") && !internal.value.matches((113, -1), "ref.extern"))
+  flag("match.exn", internal.value.matches((105, 0), "ref.exn") && !internal.value.matches((105, 0), "ref.any"))
+  const failed = internal.runlist.run("testdata/runs.gc-refs.txt")
+  println("run " + failed.to_string())
+  return 0
+}
+
+main()

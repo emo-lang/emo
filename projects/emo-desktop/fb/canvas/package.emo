@@ -1,0 +1,10 @@
+package {
+  name = "emo/ui_fb_canvas"
+  version = "0.1.0"
+  targets = ["c", "wasm"]
+
+  deps {
+    "emo/ui" = "0.1.0"
+    "emo/ui_fb" = "0.1.0"
+  }
+}

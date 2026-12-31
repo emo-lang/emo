@@ -1,0 +1,501 @@
+#!/usr/bin/env python3
+"""Vendor the WebAssembly spec suite's binary-form module cases.
+
+Reads a local checkout of github.com/WebAssembly/spec (fetched by hand,
+once — the pinned revision lives in stdlib/registry/wasm/0.1.0/testdata/README.md),
+runs `wast2json --no-check` over its core test files, and writes the
+text case list: one case per line,
+
+    <file>.wast:<line> pending <hex module bytes>
+
+Every case lands as `pending`; the decoder and validator tasks flip
+cases to their claimed verdict as the runtime grows the matching
+capability, and the runner skips pending cases while printing their
+count. Command-to-verdict mapping at flip time: module → ok,
+assert_malformed → malformed, assert_invalid → invalid,
+assert_uninstantiable / assert_unlinkable → ok (the module decodes and
+validates; instantiation is step 22).
+
+Where `wast2json` is absent or cannot parse a file's text (the WasmGC
+family, and the typed function references on the current wabt), the
+tool builds devtools/wasm-spec-dump.ml against the checkout's own
+reference interpreter — `dune` and `menhir` come from the opam switch,
+so nothing is installed — and talks to that dumper in the same
+`wast2json` shape.
+
+Usage:
+    vendor-wasm-spec <spec-checkout-dir> <output-list> [<name>.wast ...]
+    vendor-wasm-spec runs <spec-checkout-dir> <output-list> [<name>.wast ...]
+    vendor-wasm-spec flip <spec-checkout-dir> <output-list> <case>...
+    vendor-wasm-spec runs-flip <spec-checkout-dir> <output-list> <case>...
+    vendor-wasm-spec unflip <output-list> <case>...
+
+With no wast names, every test/core/*.wast in the checkout is vendored.
+A name that is a directory under test/core expands to the `.wast` files
+under it (for the GC family: `gc`). The `runs` mode writes the
+interpreter's command list instead (see the comment above RUN_VERDICTS);
+the `flip` pair claims vendored entries.
+"""
+
+import json
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+
+WAST2JSON = "wast2json"
+DUMPER_SOURCE = pathlib.Path(__file__).resolve().with_name("wasm-spec-dump.ml")
+DUMPER_DUNE = """(include_subdirs no)
+(executable
+ (name wastdump)
+ (libraries wasm)
+ (flags (:standard -w -8-32-56 -warn-error -a)))
+"""
+
+_dumper_cache = {}
+_dumper_dirs = []
+
+
+def build_dumper(checkout: pathlib.Path) -> pathlib.Path:
+    """Build the reference-parser dumper from the checkout, once per run."""
+    key = str(checkout.resolve())
+    if key in _dumper_cache:
+        return _dumper_cache[key]
+    stage = tempfile.TemporaryDirectory(prefix="emo-wasm-dump-")
+    _dumper_dirs.append(stage)
+    interp = pathlib.Path(stage.name) / "interpreter"
+    shutil.copytree(
+        checkout / "interpreter",
+        interp,
+        ignore=shutil.ignore_patterns("_build", "*.zip", "*.js"),
+    )
+    dumpdir = interp / "wastdump"
+    dumpdir.mkdir()
+    shutil.copyfile(DUMPER_SOURCE, dumpdir / "wastdump.ml")
+    (dumpdir / "dune").write_text(DUMPER_DUNE)
+    dune = shutil.which("dune")
+    attempts = [["opam", "exec", "--", "dune"]]
+    if dune:
+        attempts.insert(0, [dune])
+    errors = []
+    for command in attempts:
+        try:
+            result = subprocess.run(
+                command + ["build", "wastdump/wastdump.exe"],
+                cwd=interp,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+        except OSError as e:
+            errors.append(str(e))
+            continue
+        if result.returncode == 0:
+            break
+        errors.append(result.stderr.decode(errors="replace").strip())
+    else:
+        raise RuntimeError("building wasm-spec-dump failed:\n" + "\n".join(errors))
+    exe = interp / "_build" / "default" / "wastdump" / "wastdump.exe"
+    _dumper_cache[key] = exe
+    return exe
+
+
+def dump_wast(checkout: pathlib.Path, wast: str, tmp: pathlib.Path) -> pathlib.Path:
+    """Run wast2json over one test/core file; fall back to our dumper.
+
+    Returns the JSON command list's path; the module files sit beside it.
+    """
+    src = checkout / "test" / "core" / wast
+    out_json = tmp / (wast + ".json")
+    out_json.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        subprocess.run(
+            [WAST2JSON, "--no-check", str(src), "-o", str(out_json)],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        return out_json
+    except (OSError, subprocess.CalledProcessError):
+        pass
+    dumper = build_dumper(checkout)
+    result = subprocess.run(
+        [str(dumper), str(src), "-o", str(out_json)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+    )
+    if result.returncode != 0:
+        if result.stderr:
+            sys.stderr.write(result.stderr.decode(errors="replace"))
+        raise subprocess.CalledProcessError(result.returncode, [str(dumper), str(src)])
+    return out_json
+
+
+def resolve_wasts(checkout: pathlib.Path, args):
+    """Names relative to test/core; directories expand recursively."""
+    core = checkout / "test" / "core"
+    if not args:
+        return sorted(p.name for p in core.glob("*.wast"))
+    wasts = []
+    for arg in args:
+        path = core / arg
+        if path.is_dir():
+            wasts.extend(str(p.relative_to(core)) for p in sorted(path.rglob("*.wast")))
+        else:
+            wasts.append(arg)
+    return wasts
+
+
+def provenance_files(out_list: pathlib.Path):
+    """The wast names a list's `<wast>:<line>` entries come from."""
+    files = []
+    for line in out_list.read_text().splitlines():
+        parts = line.split(" ")
+        if len(parts) >= 2:
+            wast = parts[0].split(":", 1)[0]
+            if wast not in files:
+                files.append(wast)
+    return files
+
+# Commands whose binary module must decode+validate, mapped to the
+# verdict the runner claims for it once the capability lands.
+VERDICTS = {
+    "module": "ok",
+    "assert_malformed": "malformed",
+    "assert_invalid": "invalid",
+    "assert_uninstantiable": "ok",
+    "assert_unlinkable": "ok",
+}
+
+
+def binary_cases(checkout: pathlib.Path, wast: str, tmp: pathlib.Path):
+    """Yield (case-name, expected-verdict, hex-bytes) for one wast file."""
+    out_json = dump_wast(checkout, wast, tmp)
+    commands = json.loads(out_json.read_text())["commands"]
+    for cmd in commands:
+        if cmd["type"] not in VERDICTS:
+            continue
+        if cmd.get("module_type", "binary") != "binary":
+            continue  # text-form modules are out of scope for step 21
+        wasm = out_json.parent / cmd["filename"]
+        hex_bytes = wasm.read_bytes().hex()
+        yield f"{wast}:{cmd['line']}", VERDICTS[cmd["type"]], hex_bytes
+
+
+def expected_verdicts(checkout: pathlib.Path, wasts, tmp: pathlib.Path):
+    """Map case name -> expected verdict, straight from the checkout."""
+    expected = {}
+    for wast in wasts:
+        for name, verdict, _hex_bytes in binary_cases(checkout, wast, tmp):
+            expected[name] = verdict
+    return expected
+
+
+# ---- the run list (step 22) ----
+#
+# The command list the interpreter runs. One command per line:
+#
+#   <file>.wast:<line> <verdict> <command> <payload...>
+#
+# <verdict> is `pending` until a sweep claims it, then the command's
+# expected outcome: `ok`, `return`, `trap`, `uninstantiable`, or
+# `unlinkable`. <command> is one of:
+#
+#   module <hex> <name-hex>            instantiate a binary module (wasm name, or `.`)
+#   register <name-hex> <as-hex>       register the named module
+#   invoke <ref> <export-hex> [args]   call an exported function
+#   get <ref> <export-hex>             read an exported global
+#
+# Names are UTF-8 hex so a field with spaces or control bytes survives
+# the round trip. <ref> is `.` for the last instantiated module or
+# `@<name-hex>` for a named one. `invoke`/`get` carry their expected
+# values after `=`; a bare action or a trap has none. Value words:
+# `i:<u32>` `I:<i64>` `f:<u32bits>` `F:<i64bits>` `ref.null`
+# `ref.extern:<n>` `ref.func:<n>` `nan:canonical` `nan:arithmetic`,
+# plus the GC reference patterns the dumper's newer text introduces:
+# `ref.host:<n>` `ref.extern` (any non-null externref) `ref.any`
+# `ref.eq` `ref.i31` `ref.struct` `ref.array` `ref.exn` (a non-null
+# reference of that heap type).
+
+RUN_VERDICTS = {
+    "module": "ok",
+    "register": "ok",
+    "action": "ok",
+    "assert_return": "return",
+    "assert_trap": "trap",
+    "assert_uninstantiable": "uninstantiable",
+    "assert_unlinkable": "unlinkable",
+}
+
+
+def hx(s: str) -> str:
+    """UTF-8 bytes of `s` as lowercase hex."""
+    return s.encode("utf-8").hex()
+
+
+def signed64(u: str) -> str:
+    """The unsigned decimal `u` as its signed two's-complement decimal."""
+    n = int(u)
+    return str(n - (1 << 64) if n >= (1 << 63) else n)
+
+
+GC_REF_WORDS = {
+    "anyref": "ref.any",
+    "eqref": "ref.eq",
+    "i31ref": "ref.i31",
+    "structref": "ref.struct",
+    "arrayref": "ref.array",
+    "exnref": "ref.exn",
+}
+
+
+def value_word(v: dict) -> str:
+    """One value as a type-tagged bit-pattern word."""
+    t = v["type"]
+    s = str(v.get("value", ""))
+    if t == "i32":
+        return f"i:{s}"
+    if t == "i64":
+        return f"I:{signed64(s)}"
+    if t == "f32":
+        return s if s.startswith("nan:") else f"f:{s}"
+    if t == "f64":
+        return s if s.startswith("nan:") else f"F:{signed64(s)}"
+    if t == "funcref":
+        return "ref.null" if s == "null" else f"ref.func:{s}"
+    if t == "externref":
+        if s == "null":
+            return "ref.null"
+        if s == "":
+            return "ref.extern"
+        return f"ref.extern:{s}"
+    if t == "hostref":
+        return f"ref.host:{s}"
+    if t == "ref.null":
+        return "ref.null"
+    if t in GC_REF_WORDS:
+        return GC_REF_WORDS[t]
+    raise ValueError(f"unknown value type {t!r}")
+
+
+def action_words(action: dict):
+    """(command, ref, payload-words) for an invoke/get action."""
+    verb = action["type"]
+    ref = f"@{hx(action['module'])}" if "module" in action else "."
+    words = [verb, ref, hx(action["field"])]
+    words += [value_word(a) for a in action.get("args", [])]
+    return words
+
+
+def run_commands(checkout: pathlib.Path, wast: str, tmp: pathlib.Path):
+    """Yield (name, expected-verdict, body) for one wast file's run commands."""
+    out_json = dump_wast(checkout, wast, tmp)
+    commands = json.loads(out_json.read_text())["commands"]
+    for cmd in commands:
+        kind = cmd["type"]
+        if kind not in RUN_VERDICTS:
+            continue
+        if cmd.get("module_type", "binary") != "binary":
+            continue
+        name = f"{wast}:{cmd['line']}"
+        verdict = RUN_VERDICTS[kind]
+        if kind in ("module", "assert_uninstantiable", "assert_unlinkable"):
+            who = hx(cmd["name"]) if "name" in cmd else "."
+            body = f"module {binary_hex(out_json.parent, cmd['filename'])} {who}"
+        elif kind == "register":
+            who = hx(cmd["name"]) if "name" in cmd else "."
+            body = f"register {who} {hx(cmd['as'])}"
+        elif kind in ("action", "assert_return", "assert_trap"):
+            words = action_words(cmd["action"])
+            if kind == "assert_return":
+                expected = [value_word(v) for v in cmd.get("expected", [])]
+                words += ["="] + expected
+            body = " ".join(words)
+        else:  # pragma: no cover - every RUN_VERDICTS member is handled
+            raise ValueError(kind)
+        yield name, verdict, body
+
+
+def binary_hex(directory: pathlib.Path, filename: str) -> str:
+    """Hex of a binary module beside a dumped command list."""
+    return (directory / filename).read_bytes().hex()
+
+
+def runs_expected(checkout: pathlib.Path, wasts, tmp: pathlib.Path):
+    """Map run-command name -> expected verdict, from the checkout."""
+    expected = {}
+    for wast in wasts:
+        for name, verdict, _body in run_commands(checkout, wast, tmp):
+            expected[name] = verdict
+    return expected
+
+
+def runs_corpus(checkout: pathlib.Path, wasts, tmp: pathlib.Path):
+    """Yield (name, expected-verdict, body) for every vendorable run command."""
+    for wast in wasts:
+        yield from run_commands(checkout, wast, tmp)
+
+
+def runs_flip(checkout: pathlib.Path, out_list: pathlib.Path, names):
+    """Flip listed pending run commands to their expected verdicts."""
+    wasts = provenance_files(out_list)
+    with tempfile.TemporaryDirectory() as tmp:
+        expected = runs_expected(checkout, wasts, pathlib.Path(tmp))
+    lines = out_list.read_text().splitlines()
+    flipped, out = [], []
+    for line in lines:
+        parts = line.split(" ")
+        if len(parts) >= 2 and parts[0] in names:
+            if parts[1] != "pending":
+                print(f"{parts[0]}: already claimed as {parts[1]}", file=sys.stderr)
+                return 1
+            verdict = expected.get(parts[0])
+            if verdict is None:
+                print(f"{parts[0]}: not in the pinned checkout", file=sys.stderr)
+                return 1
+            parts[1] = verdict
+            flipped.append(f"{parts[0]} -> {verdict}")
+            out.append(" ".join(parts))
+        else:
+            out.append(line)
+    out_list.write_text("\n".join(out) + ("\n" if out else ""))
+    for f in flipped:
+        print(f)
+    print(f"{len(flipped)} flipped, {len(names) - len(flipped)} not matched")
+    return 0 if len(flipped) == len(names) else 1
+
+
+def flip(checkout: pathlib.Path, out_list: pathlib.Path, names):
+    """Flip listed pending cases to their expected verdicts.
+
+    A name that is not in the list, or already claimed, is an error —
+    corpus bookkeeping must never be silent.
+    """
+    wasts = provenance_files(out_list)
+    with tempfile.TemporaryDirectory() as tmp:
+        expected = expected_verdicts(checkout, wasts, pathlib.Path(tmp))
+
+    lines = out_list.read_text().splitlines()
+    flipped = []
+    out = []
+    for line in lines:
+        parts = line.split(" ")
+        if len(parts) >= 2 and parts[0] in names:
+            if parts[1] != "pending":
+                print(f"{parts[0]}: already claimed as {parts[1]}", file=sys.stderr)
+                return 1
+            verdict = expected.get(parts[0])
+            if verdict is None:
+                print(f"{parts[0]}: not in the pinned checkout", file=sys.stderr)
+                return 1
+            parts[1] = verdict
+            flipped.append(f"{parts[0]} -> {verdict}")
+            out.append(" ".join(parts))
+        else:
+            out.append(line)
+    out_list.write_text("\n".join(out) + ("\n" if out else ""))
+    for f in flipped:
+        print(f)
+    print(f"{len(flipped)} flipped, {len(names) - len(flipped)} not matched")
+    if len(flipped) != len(names):
+        return 1
+    return 0
+
+
+def unflip(out_list: pathlib.Path, names):
+    """Return listed cases to pending (a task over-claimed)."""
+    lines = out_list.read_text().splitlines()
+    out = []
+    done = 0
+    for line in lines:
+        parts = line.split(" ")
+        if len(parts) >= 2 and parts[0] in names and parts[1] != "pending":
+            parts[1] = "pending"
+            done += 1
+        out.append(" ".join(parts))
+    out_list.write_text("\n".join(out) + ("\n" if out else ""))
+    print(f"{done} unflipped")
+    return 0
+
+
+def runs(checkout: pathlib.Path, out_list: pathlib.Path, wasts):
+    """Write the run-command list, every command pending until flipped."""
+    wasts = resolve_wasts(checkout, wasts)
+    lines, skipped = [], []
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = pathlib.Path(tmp)
+        for wast in wasts:
+            try:
+                commands = list(run_commands(checkout, wast, tmp))
+            except subprocess.CalledProcessError:
+                skipped.append(wast)
+                continue
+            for name, _verdict, body in commands:
+                lines.append(f"{name} pending {body}")
+    out_list.write_text("\n".join(lines) + ("\n" if lines else ""))
+    print(f"{out_list}: {len(lines)} run commands, all pending")
+    if skipped:
+        print(f"skipped {len(skipped)} files (the text did not dump):")
+        for wast in skipped:
+            print(f"  {wast}")
+    return 0
+
+
+def main(argv):
+    if len(argv) >= 2 and argv[1] == "runs":
+        if len(argv) < 4:
+            print(__doc__, file=sys.stderr)
+            return 2
+        return runs(pathlib.Path(argv[2]), pathlib.Path(argv[3]), argv[4:])
+    if len(argv) >= 2 and argv[1] == "runs-flip":
+        if len(argv) < 5:
+            print(__doc__, file=sys.stderr)
+            return 2
+        return runs_flip(pathlib.Path(argv[2]), pathlib.Path(argv[3]), set(argv[4:]))
+    if len(argv) >= 2 and argv[1] == "flip":
+        if len(argv) < 5:
+            print(__doc__, file=sys.stderr)
+            return 2
+        return flip(pathlib.Path(argv[2]), pathlib.Path(argv[3]), set(argv[4:]))
+    if len(argv) >= 2 and argv[1] == "unflip":
+        if len(argv) < 4:
+            print(__doc__, file=sys.stderr)
+            return 2
+        return unflip(pathlib.Path(argv[2]), set(argv[3:]))
+    if len(argv) < 3:
+        print(__doc__, file=sys.stderr)
+        return 2
+    checkout = pathlib.Path(argv[1])
+    out_list = pathlib.Path(argv[2])
+    wasts = resolve_wasts(checkout, argv[3:])
+
+    lines = []
+    skipped = []
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = pathlib.Path(tmp)
+        for wast in wasts:
+            try:
+                cases = list(binary_cases(checkout, wast, tmp))
+            except subprocess.CalledProcessError:
+                # Neither the installed wabt nor the reference-parser
+                # dumper could read the file; skip it visibly, never
+                # silently.
+                skipped.append(wast)
+                continue
+            for name, verdict, hex_bytes in cases:
+                # Vendoring lands everything as pending; flip tasks claim
+                # verdicts later. The expected verdict is recoverable from
+                # the pinned checkout at flip time.
+                lines.append(f"{name} pending {hex_bytes}")
+
+    out_list.write_text("\n".join(lines) + ("\n" if lines else ""))
+    print(f"{out_list}: {len(lines)} cases, all pending")
+    if skipped:
+        print(f"skipped {len(skipped)} files (the text did not dump):")
+        for wast in skipped:
+            print(f"  {wast}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

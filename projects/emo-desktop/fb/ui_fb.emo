@@ -1,0 +1,1614 @@
+import "emo/ui"
+
+// The framebuffer backend's hosted core (emo-desktop A7.1): the core's
+// own vocabulary on a pixel surface. The box model is the core's to the
+// letter — a column stacks, a row lines up, and `padding`, `gap`,
+// `align`, `grow`, `width` and `height` place every child — the unit is
+// a pixel, and a leaf's own size is its label measured in its glyphs'
+// advances and the type's line box. Painting is
+// rectangles and glyphs: every box fills the rectangle it was placed in,
+// in its role's color, parents under children, and a leaf's label lands
+// over its box in the type (`font.emo`, A14.2; A8.1's bitmap cell
+// before it), each glyph inked at its own coverage, in the role's ink.
+// That is M7's picture with M8's glyphs on it; the pointer and the
+// windows build on the same verbs (M8, M9).
+//
+// The core splits where the assessment drew the line: measure, place,
+// clip and blend are pure Emo against the `Surface` interface and run
+// hosted in the corpus; what sits behind a `Surface` is the host's own
+// business — `ui_fb_canvas` keeps one in a `Bytes` for the hosted
+// targets, and the metal's is the screen carve reached through the raw
+// shim, riscv64's alone (A7.2). The core never sees a byte: it hands a
+// surface clipped rectangles, glyphs and colors, and reads words back
+// through `at`.
+//
+// A pixel is one `Int64` word, `0x00RRGGBB` — XRGB8888, the carve's
+// format (D5), red in bits 23..16 and blue in the low byte. A color
+// handed to `blend` carries its coverage in the top byte, `0xAARRGGBB`;
+// a stored word never does, so `fill`, `glyph` and `over` all mask it
+// away.
+
+// ---- the box model: positions in pixels ----
+
+// A layout result: the width and height a node measures to, in pixels.
+struct Extent {
+  def init(w Int64, h Int64) {
+    self.w = w
+    self.h = h
+  }
+
+  def w() Int64 {
+    return self.w
+  }
+
+  def h() Int64 {
+    return self.h
+  }
+}
+
+// A rectangle on a surface: what is left of one after `clip`.
+struct Rect {
+  def init(x Int64, y Int64, w Int64, h Int64) {
+    self.x = x
+    self.y = y
+    self.w = w
+    self.h = h
+  }
+
+  def x() Int64 {
+    return self.x
+  }
+
+  def y() Int64 {
+    return self.y
+  }
+
+  def w() Int64 {
+    return self.w
+  }
+
+  def h() Int64 {
+    return self.h
+  }
+}
+
+// The pointer's hit table (emo-desktop M22): one rect per Button the
+// walk places, `(x, y, w, h, tag)` with the tag the button already
+// carries. The walk fills it mid-paint — a frame's pixels and its
+// click targets come from one pass, so a repaint leaves no stale
+// rect behind — and the host hands the table to whatever turns
+// presses into tags.
+// The hit tables a frame's walk fills: a button's rectangle with its
+// click tag, and a canvas's rectangle with its pointer tag (step 97).
+// Two tables in one collector because a canvas is not a click and a
+// click is not a point — and because the walk already threads this
+// value through every container, and one more parameter would put the
+// metal's eight-argument call limit in the way.
+class Rects {
+  def init() {
+    const table Array[(Int64, Int64, Int64, Int64, Int64)] = []
+    self.table = table
+    const canvases Array[(Int64, Int64, Int64, Int64, Int64)] = []
+    self.canvases = canvases
+    const viewports Array[(Int64, Int64, Int64, Int64, Int64)] = []
+    self.viewports = viewports
+  }
+
+  def add_viewport(x Int64, y Int64, w Int64, h Int64, tag Int64) {
+    self.viewports = self.viewports.append((x, y, w, h, tag))
+  }
+
+  def viewport_table() Array[(Int64, Int64, Int64, Int64, Int64)] {
+    return self.viewports
+  }
+
+  // The viewport under the point, and the point local to it; tag -1 when
+  // none is there (step 104).
+  def viewport_hit(x Int64, y Int64, i Int64) (Int64, Int64, Int64) {
+    const ts = self.viewports
+    if i >= ts.length() {
+      return (0 - 1, 0, 0)
+    }
+    const e = ts[i]
+    if x >= e[0] && x < e[0] + e[2] && y >= e[1] && y < e[1] + e[3] {
+      return (e[4], x - e[0], y - e[1])
+    }
+    return self.viewport_hit(x, y, i + 1)
+  }
+
+  def add(x Int64, y Int64, w Int64, h Int64, tag Int64) {
+    self.table = self.table.append((x, y, w, h, tag))
+  }
+
+  def add_canvas(x Int64, y Int64, w Int64, h Int64, tag Int64) {
+    self.canvases = self.canvases.append((x, y, w, h, tag))
+  }
+
+  def table() Array[(Int64, Int64, Int64, Int64, Int64)] {
+    return self.table
+  }
+
+  // The canvas under the point, and the point local to it; tag -1 when
+  // none is there.
+  def canvas_hit(x Int64, y Int64, i Int64) (Int64, Int64, Int64) {
+    const ts = self.canvases
+    if i >= ts.length() {
+      return (0 - 1, 0, 0)
+    }
+    const e = ts[i]
+    if x >= e[0] && x < e[0] + e[2] && y >= e[1] && y < e[1] + e[3] {
+      return (e[4], x - e[0], y - e[1])
+    }
+    return self.canvas_hit(x, y, i + 1)
+  }
+
+  def clear() {
+    self.table = []
+    self.canvases = []
+    self.viewports = []
+  }
+}
+
+// The labels' type (emo-desktop A14.2): the box model measures and
+// paints every label in the interface face at 16 pixels (`font.emo`),
+// each glyph its own advance and every line the strike's line box — so
+// the layout a frame gets is the layout its text lands in, as the fixed
+// 8x16 cell's was.
+
+def line_height(f raster.Strike) Int64 {
+  return f.line_height()
+}
+
+// A label's width: its code points' glyph advances — the bytes decoded
+// UTF-8 once into the counted block the statement's drain gives back —
+// a character the font has no drawing of measuring as the missing glyph
+// it paints as.
+def text_width(f raster.Strike, label String) Int64 {
+  const bs = label.to_bytes()
+  var w = 0
+  var i = 0
+  while i < bs.length() {
+    w = w + f.advance(f.glyph_of_cp(raster.utf8_cp(bs, i)))
+    i = i + raster.utf8_len(bs, i)
+  }
+  return w
+}
+
+// The palette: one color per box role, the muted platinum of the
+// early-90s workstation the assessment names as the honest feel. Each
+// role leans on a different channel so a swapped byte order shows up in
+// a golden as the wrong tint, not as a matching gray. `Text` fills no
+// box — its glyphs are ink on whatever it sits on — and `Spacer` paints
+// nothing at all.
+def color_of(n ui.Node) Int64 {
+  if n.is(ui.Column) {
+    return 0xD8D0C0
+  }
+  if n.is(ui.Row) {
+    return 0xC0C8D8
+  }
+  if n.is(ui.Scroll) {
+    return 0xC8D8C0
+  }
+  if n.is(ui.Button) {
+    return 0x7088A8
+  }
+  if n.is(ui.TextInput) {
+    return 0xF8F8F0
+  }
+  if n.is(ui.Image) {
+    return 0xA89888
+  }
+  return 0
+}
+
+// The ink a label's glyphs take: the dark of the panel's text, the
+// input's paper and the image's caption, light on a button's steel.
+def ink_of(n ui.Node) Int64 {
+  if n.is(ui.Button) {
+    return 0xF8F8F0
+  }
+  return 0x282830
+}
+
+// The ground a role fills with: its own colour, or the style's fill
+// where one is set (step 100), whose alpha rides the top byte.
+def box_color(n ui.Node, st ui.Style) Int64 {
+  case st.fill() {
+    (R.ok, c) then { return c }
+    (R.error, _) then { return 0xFF000000 | (color_of(n) & 0xFFFFFF) }
+  }
+}
+
+// The ink a run paints in: the style's colour where set (step 100), the
+// role's own otherwise.
+def text_ink(n ui.Node, st ui.Style) Int64 {
+  case st.color() {
+    (R.ok, c) then { return c & 0xFFFFFF }
+    (R.error, _) then { return ink_of(n) }
+  }
+}
+
+// The selection's ground (emo-desktop M35): the accent at half
+// opacity, blended over whatever the text sits on — the panel's paper
+// in the apps' bodies, the window's own ground under the bars. A
+// marked span's bytes composite through the surface's blend, the
+// canvas and the carve over the same words.
+def selection_ink() Int64 {
+  return 0x803A6AD8
+}
+
+def paints_box(n ui.Node) Bool {
+  return !n.is(ui.Spacer) && !n.is(ui.Text) && !n.is(ui.Canvas)
+}
+
+// ---- the scene (step 96) ---------------------------------------------
+//
+// A canvas node's display list painted onto the surface. The scene's
+// colours already carry the word layout this backend uses — alpha in the
+// top byte, RGB below — so a colour is its own packed word. The unit is
+// the pixel, which is what `Style` measures in here too.
+//
+// A canvas paints no box of its own (`paints_box` says so): the scene's
+// first op is its ground, so an app that wants a background draws one.
+
+def fp_abs(v Int64) Int64 {
+  if v < 0 {
+    return 0 - v
+  }
+  return v
+}
+
+def fp_max(a Int64, b Int64) Int64 {
+  if a > b {
+    return a
+  }
+  return b
+}
+
+def fp_inside(x Int64, y Int64, w Int64, h Int64) Bool {
+  return x >= 0 && x < w && y >= 0 && y < h
+}
+
+struct FbPainter {
+  def init(s Surface, f raster.Strike, ox Int64, oy Int64, fw Int64,
+           fh Int64) {
+    self.s = s
+    self.f = f
+    self.ox = ox
+    self.oy = oy
+    self.fw = fw
+    self.fh = fh
+  }
+
+  def rect(x Float64, y Float64, w Float64, h Float64,
+           fill ui.scene.Color) Void {
+    const r = clip(x.to_int64(), y.to_int64(), w.to_int64(), h.to_int64(),
+      self.fw, self.fh)
+    if r.w() > 0 && r.h() > 0 {
+      self.box(self.ox + r.x(), self.oy + r.y(), r.w(), r.h(), fill.to_int())
+    }
+  }
+
+  def line(x1 Float64, y1 Float64, x2 Float64, y2 Float64, width Float64,
+           stroke ui.scene.Color) Void {
+    const n = fp_max(1, width.to_int64())
+    var px = x1.to_int64()
+    var py = y1.to_int64()
+    const ax = x2.to_int64()
+    const ay = y2.to_int64()
+    const dx = fp_abs(ax - px)
+    const dy = fp_abs(ay - py)
+    const sx = if px < ax { 1 } else { 0 - 1 }
+    const sy = if py < ay { 1 } else { 0 - 1 }
+    var err = dx - dy
+    var more = true
+    while more {
+      self.spot(px, py, n, stroke.to_int())
+      if px == ax && py == ay {
+        more = false
+      } else {
+        const e2 = err * 2
+        if e2 > 0 - dy {
+          err = err - dy
+          px = px + sx
+        }
+        if e2 < dx {
+          err = err + dx
+          py = py + sy
+        }
+      }
+    }
+  }
+
+  // The pen is the baseline, as SVG and Core Graphics mean it; the
+  // strike inks from a line box's top, so the pen moves up by the
+  // ascent. `anchor` moves it sideways by the prefix's advance.
+  def text(x Float64, y Float64, body String, size Float64,
+           anchor ui.scene.Anchor, weight ui.scene.Weight,
+           fill ui.scene.Color) Void {
+    var pen = x.to_int64()
+    case anchor {
+      ui.scene.Anchor.start then { }
+      ui.scene.Anchor.middle then {
+        pen = pen - text_width(self.f, body) / 2
+      }
+      ui.scene.Anchor.end then {
+        pen = pen - text_width(self.f, body)
+      }
+    }
+    const top = y.to_int64() - self.f.ascent()
+    const ink = fill.to_int() & 0xFFFFFF
+    const bs = body.to_bytes()
+    var i = 0
+    while i < bs.length() {
+      const cp = raster.utf8_cp(bs, i)
+      if fp_inside(pen, top, self.fw, self.fh) {
+        const g = self.f.glyph_of_cp(cp)
+        self.s.ink(self.ox + pen, self.oy + top, self.f, g, ink)
+      }
+      pen = pen + self.f.advance(self.f.glyph_of_cp(cp))
+      i = i + raster.utf8_len(bs, i)
+    }
+  }
+
+  def spot(lx Int64, ly Int64, n Int64, word Int64) Void {
+    const half = n / 2
+    const r = clip(lx - half, ly - half, n, n, self.fw, self.fh)
+    if r.w() > 0 && r.h() > 0 {
+      self.box(self.ox + r.x(), self.oy + r.y(), r.w(), r.h(), word)
+    }
+  }
+
+  def box(x Int64, y Int64, w Int64, h Int64, word Int64) {
+    if ((word >> 24) & 0xFF) >= 255 {
+      self.s.fill(x, y, w, h, word)
+    } else {
+      self.s.blend(x, y, w, h, word)
+    }
+  }
+}
+
+def paint_scene(ops Array[ui.scene.Op], s Surface, f raster.Strike,
+                x Int64, y Int64, w Int64, h Int64) {
+  const painter = FbPainter.new(s: s, f: f, ox: x, oy: y, fw: w, fh: h)
+  ui.scene.paint(ops, painter)
+}
+
+// A fixed extent from the style's `(R, Float64)` slot: `(R.ok, n)` is n
+// pixels, `(R.error, _)` is the node's own size — the pair exactly as
+// the core's `Style` carries it.
+def fixed(slot (R, Float64)) Int64 {
+  case slot {
+    (R.ok, v) then { return v.to_int64() }
+    (R.error, _) then { return -1 }
+  }
+}
+
+// The effective insets (step 108): the per-edge value where set, the
+// uniform padding on all four edges where not. The two never mix.
+def pads_of(s ui.Style) ui.Insets {
+  case s.insets() {
+    (R.ok, i) then { return i }
+    (R.error, _) then {
+      return ui.insets(s.padding(), s.padding(), s.padding(), s.padding())
+    }
+  }
+}
+
+// A maximum caps and a minimum floors measured pixels (step 108), the
+// maximum first so the minimum wins a crossing pair — which the style
+// refuses to carry.
+def bound_cap(slot (R, Float64), v Int64) Int64 {
+  case slot {
+    (R.ok, m) then {
+      const c = m.to_int64()
+      if v > c {
+        return c
+      }
+    }
+    (R.error, _) then { }
+  }
+  return v
+}
+
+def bound_floor(slot (R, Float64), v Int64) Int64 {
+  case slot {
+    (R.ok, m) then {
+      const c = m.to_int64()
+      if v < c {
+        return c
+      }
+    }
+    (R.error, _) then { }
+  }
+  return v
+}
+
+// A box's extent meeting its bounds and its aspect (step 108): each axis
+// meets its own bounds, then a set aspect derives the axis the style
+// leaves unfixed.
+def fitted(s ui.Style, e Extent) Extent {
+  const cw = bound_floor(s.min_width(), bound_cap(s.max_width(), e.w()))
+  const ch = bound_floor(s.min_height(), bound_cap(s.max_height(), e.h()))
+  case s.aspect() {
+    (R.ok, r) then {
+      case s.width() {
+        (R.ok, _) then {
+          return Extent.new(w: cw, h: bound_floor(s.min_height(),
+            bound_cap(s.max_height(), (cw.to_float64() / r).to_int64())))
+        }
+        (R.error, _) then {
+          case s.height() {
+            (R.ok, _) then {
+              return Extent.new(w: bound_floor(s.min_width(),
+                bound_cap(s.max_width(), (ch.to_float64() * r).to_int64())),
+                h: ch)
+            }
+            (R.error, _) then {
+              return Extent.new(w: cw, h: bound_floor(s.min_height(),
+                bound_cap(s.max_height(), (cw.to_float64() / r).to_int64())))
+            }
+          }
+        }
+      }
+    }
+    (R.error, _) then { }
+  }
+  return Extent.new(w: cw, h: ch)
+}
+
+// The label a leaf measures by — the terminal backend's own, so a tree
+// lays out to the same cell grid on both: a button is bracketed with a
+// space either side, a text input carries one trailing cell for the
+// cursor, an image shows its source. `Spacer` has no label and no
+// paint, so it measures to nothing unless the style gives it an extent.
+def label_of(n ui.Node) String {
+  if n.is(ui.Text) {
+    return n.body()
+  }
+  if n.is(ui.Button) {
+    return "[ " + n.label() + " ]"
+  }
+  if n.is(ui.TextInput) {
+    return n.value() + " "
+  }
+  if n.is(ui.Image) {
+    return "[" + n.src() + "]"
+  }
+  return ""
+}
+
+def intrinsic(n ui.Node, f raster.Strike) Extent {
+  if n.is(ui.Spacer) {
+    return Extent.new(w: 0, h: 0)
+  }
+  return Extent.new(w: text_width(f, label_of(n)), h: f.line_height())
+}
+
+def min64(a Int64, b Int64) Int64 {
+  if a < b {
+    return a
+  }
+  return b
+}
+
+def max64(a Int64, b Int64) Int64 {
+  if a > b {
+    return a
+  }
+  return b
+}
+
+// A label clipped to `width` pixels with a tail ellipsis (step 105),
+// its cut on a code point's boundary.
+def clip_fb(f raster.Strike, label String, width Int64) String {
+  if text_width(f, label) <= width {
+    return label
+  }
+  const dots = text_width(f, "...")
+  const bs = label.to_bytes()
+  var pen = 0
+  var i = 0
+  while i < bs.length() {
+    const cp = raster.utf8_cp(bs, i)
+    const adv = f.advance(f.glyph_of_cp(cp))
+    if pen + adv + dots > width {
+      break
+    }
+    pen = pen + adv
+    i = i + raster.utf8_len(bs, i)
+  }
+  return label.substring(0, i) + "..."
+}
+
+// A body's lines in pixels (step 105), measured by the Strike's own
+// advances: `words` breaks between spaces and breaks an over-long word,
+// `ellipsis` clips one line. A newline always ends a line.
+def wrap_fb(f raster.Strike, body String, width Int64,
+            mode ui.Wrap) Array[String] {
+  if width <= 0 || mode == ui.Wrap.no_wrap {
+    return [body]
+  }
+  if mode == ui.Wrap.ellipsis {
+    return [clip_fb(f, body, width)]
+  }
+  const out = ArrayBuilder.new()
+  var line = ""
+  var i = 0
+  while i < body.length() {
+    const ch = body.substring(i, 1)
+    if ch == "\n" {
+      out.push(line)
+      line = ""
+      i = i + 1
+    } else {
+      if ch == " " {
+        i = i + 1
+      } else {
+        var j = i
+        while j < body.length() {
+          const c = body.substring(j, 1)
+          if c == " " || c == "\n" {
+            break
+          }
+          j = j + 1
+        }
+        const word = body.substring(i, j - i)
+        const sep = if line.length() > 0 { " " } else { "" }
+        if text_width(f, line + sep + word) <= width {
+          line = line + sep + word
+        } else {
+          if line.length() > 0 {
+            out.push(line)
+          }
+          var rest = word
+          while text_width(f, rest) > width {
+            const rb = rest.to_bytes()
+            var pen = 0
+            var k = 0
+            while k < rb.length() {
+              const cp = raster.utf8_cp(rb, k)
+              const adv = f.advance(f.glyph_of_cp(cp))
+              if pen + adv > width {
+                break
+              }
+              pen = pen + adv
+              k = k + raster.utf8_len(rb, k)
+            }
+            if k == 0 {
+              k = raster.utf8_len(rb, 0)
+            }
+            out.push(rest.substring(0, k))
+            rest = rest.substring(k, rest.length() - k)
+          }
+          line = rest
+        }
+        i = j
+      }
+    }
+  }
+  out.push(line)
+  return out.to_array()
+}
+
+// A node's own size: the style's fixed width/height when set, the
+// intrinsic size otherwise. `avail_w` is the width the parent has to
+// offer (-1 when unbounded), which a column needs to measure its
+// children against.
+def measure(n ui.Node, avail_w Int64, f raster.Strike) Extent {
+  const s = n.style()
+  const fw = fixed(s.width())
+  const fh = fixed(s.height())
+  if n.is(ui.Column) {
+    return fitted(s, measure_column(n, s, fw, fh, avail_w, f))
+  }
+  // A `Scroll` is a vertical box at a fixed viewport height: without a
+  // scroll offset it measures and places exactly like a column, and the
+  // surface's own bounds are what clip it.
+  if n.is(ui.Scroll) {
+    return fitted(s, measure_column(n, s, fw, fh, avail_w, f))
+  }
+  if n.is(ui.Row) {
+    return fitted(s, measure_row(n, s, fw, fh, f))
+  }
+  const e = intrinsic(n, f)
+  var w = if fw >= 0 { fw } else { e.w() }
+  var h = if fh >= 0 { fh } else { e.h() }
+  // A wrapped run's height is its lines (step 105); an ellipsis stays one.
+  if n.is(ui.Text) && s.wrap() != ui.Wrap.no_wrap {
+    var bound = fw
+    if bound < 0 && avail_w >= 0 {
+      bound = avail_w
+    }
+    if bound > 0 {
+      const lines = wrap_fb(f, label_of(n), bound, s.wrap())
+      if fw < 0 {
+        w = min64(e.w(), bound)
+      }
+      if fh < 0 {
+        h = lines.length() * f.line_height()
+      }
+    }
+  }
+  return fitted(s, Extent.new(w: w, h: h))
+}
+
+def measure_column(n ui.Node, s ui.Style, fw Int64, fh Int64,
+                   avail_w Int64, f raster.Strike) Extent {
+  const pads = pads_of(s)
+  const left = pads.left().to_int64()
+  const right = pads.right().to_int64()
+  const top = pads.top().to_int64()
+  const bottom = pads.bottom().to_int64()
+  const gap = s.gap().to_int64()
+  const kids = n.children()
+  const inner = if avail_w >= 0 { avail_w - left - right } else { -1 }
+  var maxw = 0
+  var total = 0
+  for var i = 0; i < kids.length(); i = i + 1 {
+    const e = measure(kids[i], inner, f)
+    if e.w() > maxw {
+      maxw = e.w()
+    }
+    total = total + e.h()
+  }
+  if kids.length() > 0 {
+    total = total + gap * (kids.length() - 1)
+  }
+  const w = if fw >= 0 { fw } else { maxw + left + right }
+  const h = if fh >= 0 { fh } else { total + top + bottom }
+  return Extent.new(w: w, h: h)
+}
+
+def measure_row(n ui.Node, s ui.Style, fw Int64, fh Int64, f raster.Strike) Extent {
+  const pads = pads_of(s)
+  const left = pads.left().to_int64()
+  const right = pads.right().to_int64()
+  const top = pads.top().to_int64()
+  const bottom = pads.bottom().to_int64()
+  const gap = s.gap().to_int64()
+  const kids = n.children()
+  var total = 0
+  var maxh = 0
+  for var i = 0; i < kids.length(); i = i + 1 {
+    const e = measure(kids[i], -1, f)
+    total = total + e.w()
+    if e.h() > maxh {
+      maxh = e.h()
+    }
+  }
+  if kids.length() > 0 {
+    total = total + gap * (kids.length() - 1)
+  }
+  const w = if fw >= 0 { fw } else { total + left + right }
+  const h = if fh >= 0 { fh } else { maxh + top + bottom }
+  return Extent.new(w: w, h: h)
+}
+
+// ---- the buffer seam ----
+
+// What the core paints into. `fill` stores a color over a rectangle,
+// `blend` composites one over it with `over`, and `ink` composites one
+// glyph of a strike (`font.emo`) at the pen `(x, y)` — the line box's
+// top-left, the glyph's ink offset from there by its own left and top —
+// in the color's channels, each pixel at the glyph's own coverage; the
+// color's top byte is never read, text being opaque ink. All three
+// take their rectangle unclipped and keep to their own bounds, and `at`
+// outside the surface answers 0, so a caller that skips `clip` is wrong
+// by nothing worse than wasted work. A `Surface` is the one thing a
+// host provides: `ui_fb_canvas`'s keeps words in a `Bytes`, the metal's
+// are the carve's own words behind the raw shim, and the core cannot
+// tell them apart.
+//
+// The glyph is a verb of its own, not a `blend` per pixel, for the
+// metal's sake: an interface call there boxes every Int64 it carries
+// into a cell the pool never reclaims, so a frame of text that painted
+// its glyphs pixel by pixel — thousands of calls — would spend the
+// arena before its first line ended; one call per glyph is the shape a
+// frame survives (A8.1's reason, the strike and the glyph index the
+// words it carries since A14.2). `ink_text` (emo-desktop M38) is the
+// same reason one level up: the terminal's session repaints its grid
+// every key, and a call per glyph — hundreds a frame — spent a
+// session's 2 MiB arena in a screenful of keys; one call a label, the
+// label's bytes the `Bytes` the statement's drain gives back, is the
+// shape a session survives.
+//
+// The shapes are verbs of their own for the same reason (emo-desktop
+// A14.1): `rounded` composites a rounded rectangle graded from `top`
+// down to `bottom`, `stroke` the ring `width` pixels deep inside one's
+// edge, `shadow` one whose edge fades over `soft` pixels — all three
+// with antialiased edges, their colors carrying their opacity in the
+// top byte the way `blend`'s do, and their arithmetic the shapes
+// section's below, so every surface covers every pixel alike.
+//
+// `present` commits a painted frame (A8.3): the backend calls it once
+// after every paint, and what it means is the surface's own business —
+// the metal's carve flushes itself to the display through the gate's
+// verb (the assessment's "present is only the flush", D2), the hosted
+// canvas has nothing to commit and does nothing. A frame lands whole or
+// not at all, the stability contract's sixth seam.
+interface Surface {
+  def width() Int64
+  def height() Int64
+  def at(x Int64, y Int64) Int64
+  def fill(x Int64, y Int64, w Int64, h Int64, color Int64) Void
+  def blend(x Int64, y Int64, w Int64, h Int64, color Int64) Void
+  def ink(x Int64, y Int64, f raster.Strike, glyph Int64, color Int64) Void
+  def ink_text(x Int64, y Int64, f raster.Strike, bs Bytes, color Int64) Void
+  def rounded(x Int64, y Int64, w Int64, h Int64, radius Int64, top Int64,
+              bottom Int64) Void
+  def stroke(x Int64, y Int64, w Int64, h Int64, radius Int64, width Int64,
+             color Int64) Void
+  def shadow(x Int64, y Int64, w Int64, h Int64, radius Int64, soft Int64,
+             color Int64) Void
+  def store(x Int64, y Int64, word Int64) Void
+  def present() Void
+}
+
+// The same source-over on the packed word (emo-desktop M30, A30.1):
+// the channels `over`'s, the alpha byte source-over's own — out =
+// src + dst·(1−src) — so an ink laid over a translucent ground keeps
+// the ground's translucency instead of erasing it. The compose the
+// golden's pins ride, the twin of the walk's own packed blend.
+def over_word(src Int64, dst Int64) Int64 {
+  const sa = (src >> 24) & 0xFF
+  const da = (dst >> 24) & 0xFF
+  var t = sa * 255 + da * (255 - sa) + 128
+  const na = (t + (t >> 8)) >> 8
+  return (na << 24) | over(src, dst)
+}
+
+// One pixel of a glyph's ink at `color`'s channels: the glyph's
+// coverage as the opacity `over` composites (emo-desktop A14.2) — the
+// arithmetic every `Surface` inks a glyph by.
+def inked(color Int64, coverage Int64) Int64 {
+  return (coverage << 24) | (color & 0xFFFFFF)
+}
+
+// ---- clip and blend: the pixel arithmetic ----
+
+// The part of `(x, y, w, h)` that lies inside a `bounds_w` x `bounds_h`
+// surface: the origin pulled in to the edge it crossed, the extent
+// shortened by the same amount, and an extent that went negative — a
+// rectangle wholly outside — clamped to zero, which every painter treats
+// as nothing to do. Clipping lives here, not in a surface, because the
+// windows (M9) and a damage rectangle (`present`) clip against bounds
+// that are not a surface's own.
+def clip(x Int64, y Int64, w Int64, h Int64, bounds_w Int64,
+         bounds_h Int64) Rect {
+  var cx = x
+  var cy = y
+  var cw = w
+  var ch = h
+  if cx < 0 {
+    cw = cw + cx
+    cx = 0
+  }
+  if cy < 0 {
+    ch = ch + cy
+    cy = 0
+  }
+  if cx + cw > bounds_w {
+    cw = bounds_w - cx
+  }
+  if cy + ch > bounds_h {
+    ch = bounds_h - cy
+  }
+  if cw < 0 {
+    cw = 0
+  }
+  if ch < 0 {
+    ch = 0
+  }
+  return Rect.new(x: cx, y: cy, w: cw, h: ch)
+}
+
+// One channel of source-over, rounded to nearest: `s` over `d` at
+// coverage `a` out of 255. Integer throughout, so every target lands
+// on the same byte.
+def mix(s Int64, d Int64, a Int64) Int64 {
+  const t = s * a + d * (255 - a) + 128
+  return (t + (t >> 8)) >> 8
+}
+
+// One pixel of source-over: `src` carries its coverage in the top byte,
+// `dst` is the word a surface holds. Full coverage is the source itself
+// and none is the destination, both without touching a channel; between
+// them each channel mixes on its own. The answer is a storable word,
+// top byte clear.
+def over(src Int64, dst Int64) Int64 {
+  const a = (src >> 24) & 0xFF
+  if a >= 255 {
+    return src & 0xFFFFFF
+  }
+  if a <= 0 {
+    return dst & 0xFFFFFF
+  }
+  const r = mix((src >> 16) & 0xFF, (dst >> 16) & 0xFF, a)
+  const g = mix((src >> 8) & 0xFF, (dst >> 8) & 0xFF, a)
+  const b = mix(src & 0xFF, dst & 0xFF, a)
+  return (r << 16) | (g << 8) | b
+}
+
+
+// ---- shapes: one rounded rectangle, three ways (emo-desktop A14.1) ----
+//
+// The modern face is drawn with one shape, the rounded rectangle — a
+// plain rectangle at radius 0, a pill at half its height, a circle when
+// it is square at half its side — and one function decides how much of
+// a pixel it covers: the signed distance from the pixel's center to the
+// shape's edge, negative inside, in 256ths of a pixel. A fill covers a
+// pixel by how far inside its center lies, over one pixel's ramp; a
+// stroke is the fill less the fill drawn `width` pixels further in; a
+// shadow is the fill's ramp stretched over `soft` pixels on a
+// smoothstep. Integers throughout, so every surface — the hosted
+// canvas, the carve's typed loops, `run.sh`'s model — lands on the same
+// byte. The loops that walk a shape's rows are each surface's own; the
+// arithmetic they ask of each pixel is here.
+//
+// A row of a fill or a shadow rises to full coverage, stays there and
+// falls again — the shape is convex — so a surface walks in from both
+// ends asking each pixel until one is whole, and stores everything
+// between as one span. A stroke's row rises and falls twice, the
+// interior between untouched, so its walks stop where a pixel is clear
+// with its center inside.
+
+// The largest `s` with `s * s <= n`, for `n >= 0`: digit by digit, two
+// bits a step — no division and no float, the same steps on every
+// target.
+def isqrt(n Int64) Int64 {
+  var rem = n
+  var root = 0
+  var bit = 1 << 62
+  while bit > rem {
+    bit = bit >> 2
+  }
+  while bit != 0 {
+    if rem >= root + bit {
+      rem = rem - (root + bit)
+      root = (root >> 1) + bit
+    } else {
+      root = root >> 1
+    }
+    bit = bit >> 2
+  }
+  return root
+}
+
+// The radius a `w` by `h` shape can carry: never negative, never past
+// half the shorter side — the circle's.
+def radius_in(radius Int64, w Int64, h Int64) Int64 {
+  var r = radius
+  if r < 0 {
+    r = 0
+  }
+  if r * 2 > w {
+    r = w / 2
+  }
+  if r * 2 > h {
+    r = h / 2
+  }
+  return r
+}
+
+// The signed distance from the center of pixel `(px, py)` to the edge
+// of the shape `(x, y, w, h)` with corner radius `radius` (within the
+// shape — `radius_in`'s), in 256ths of a pixel: the corners' arcs exact
+// to the square root's floor, the straight edges exact.
+def shape_sd(px Int64, py Int64, x Int64, y Int64, w Int64, h Int64,
+             radius Int64) Int64 {
+  const cx = px * 256 + 128
+  const cy = py * 256 + 128
+  const rr = radius * 256
+  var sx = x * 256 + rr - cx
+  const sx_right = cx - ((x + w) * 256 - rr)
+  if sx_right > sx {
+    sx = sx_right
+  }
+  var sy = y * 256 + rr - cy
+  const sy_bottom = cy - ((y + h) * 256 - rr)
+  if sy_bottom > sy {
+    sy = sy_bottom
+  }
+  var outside = 0
+  if sx > 0 && sy > 0 {
+    outside = isqrt(sx * sx + sy * sy)
+  } else {
+    if sx > 0 {
+      outside = sx
+    }
+    if sy > 0 {
+      outside = sy
+    }
+  }
+  var inside = sx
+  if sy > inside {
+    inside = sy
+  }
+  if inside > 0 {
+    inside = 0
+  }
+  return outside + inside - rr
+}
+
+// `v` held to one pixel's ramp, 0 to 256.
+def ramp(v Int64) Int64 {
+  if v < 0 {
+    return 0
+  }
+  if v > 256 {
+    return 256
+  }
+  return v
+}
+
+// A fill's coverage of a pixel, out of 255: whole half a pixel inside
+// the edge, none half a pixel outside, a straight ramp between.
+def fill_cover(sd Int64) Int64 {
+  return (ramp(128 - sd) * 255 + 128) / 256
+}
+
+// A stroke's coverage, out of 255: the fill's less the fill's of the
+// edge pulled `width` pixels in.
+def stroke_cover(sd Int64, width Int64) Int64 {
+  const outer = ramp(128 - sd)
+  const inner = ramp(128 - sd - width * 256)
+  return ((outer - inner) * 255 + 128) / 256
+}
+
+// A shadow's coverage, out of 255: the ramp spread over `soft` pixels
+// (one at least) centered on the edge, eased on a smoothstep — the
+// position along it in 4096ths, so the cube stays inside 64 bits
+// however soft the edge.
+def shadow_cover(sd Int64, soft Int64) Int64 {
+  var s = soft
+  if s < 1 {
+    s = 1
+  }
+  const span = s * 256
+  const c = s * 128 - sd
+  if c <= 0 {
+    return 0
+  }
+  if c >= span {
+    return 255
+  }
+  const t = (c * 4096) / span
+  return (255 * t * t * (12288 - 2 * t) + 34359738368) / 68719476736
+}
+
+// `color` at `coverage` out of 255 of its own opacity: the top byte
+// scaled, the channels untouched — what `over` composites.
+def cover(color Int64, coverage Int64) Int64 {
+  const t = ((color >> 24) & 0xFF) * coverage + 128
+  const a = (t + (t >> 8)) >> 8
+  return (a << 24) | (color & 0xFFFFFF)
+}
+
+// One channel at step `i` of a `d`-step line from `a` to `b`, rounded
+// to nearest.
+def lerp8(a Int64, b Int64, i Int64, d Int64) Int64 {
+  return ((a & 0xFF) * (d - i) + (b & 0xFF) * i + d / 2) / d
+}
+
+// Row `i` of an `n`-row grade from `top` to `bottom`: every channel,
+// the opacity with them, on its own straight line — `top` on the first
+// row, `bottom` on the last.
+def grade(top Int64, bottom Int64, i Int64, n Int64) Int64 {
+  if n <= 1 || top == bottom {
+    return top
+  }
+  const d = n - 1
+  const a = lerp8(top >> 24, bottom >> 24, i, d)
+  const r = lerp8(top >> 16, bottom >> 16, i, d)
+  const g = lerp8(top >> 8, bottom >> 8, i, d)
+  const b = lerp8(top, bottom, i, d)
+  return (a << 24) | (r << 16) | (g << 8) | b
+}
+
+// How far a shadow's ramp reaches past its shape's edge, in whole
+// pixels: half its softness and one more — every pixel past it is
+// clear.
+def shadow_pad(soft Int64) Int64 {
+  if soft < 1 {
+    return 1
+  }
+  return soft / 2 + 1
+}
+
+// ---- place: the tree onto the surface ----
+
+// Lay one node into the rectangle `(x, y, w, h)` of `s`: its own box
+// filled first, clipped to the surface and in its role's color, then —
+// for a container — its children's, so every child lands over its
+// parent, and then — for a leaf — its label's glyphs over its box, from
+// the rectangle's top-left corner. The walk paints as it goes rather
+// than collecting a draw list first: a frame then allocates nothing
+// beyond the tree it was handed, which is what the arena on the metal
+// can afford per event — the tree's nodes go back through the pool at
+// the event's end, and the walk's own boxed numbers are the frame's
+// residue (A8.3's count).
+def float_shift_i(s ui.Style, x Int64, y Int64) (Int64, Int64) {
+  case s.float() {
+    (R.ok, p) then {
+      const (fx, fy) = p
+      return (x + fx.to_int64(), y + fy.to_int64())
+    }
+    (R.error, _) then { return (x, y) }
+  }
+}
+
+// The intersection of two rectangles: the clipped text and boxes of an
+// overflow container (step 108).
+def clip_rect(x Int64, y Int64, w Int64, h Int64, cx Int64, cy Int64,
+              cw Int64, ch Int64) Rect {
+  const x0 = max64(x, cx)
+  const y0 = max64(y, cy)
+  const x1 = min64(x + w, cx + cw)
+  const y1 = min64(y + h, cy + ch)
+  return Rect.new(x: x0, y: y0, w: max64(0, x1 - x0), h: max64(0, y1 - y0))
+}
+
+// The surface an overflow container's children paint through (step 108):
+// every verb keeps to the clip box, and a glyph's pixels past it are
+// never stored.
+struct ClipSurface {
+  def init(base Surface, x Int64, y Int64, w Int64, h Int64) {
+    self.base = base
+    self.cx = x
+    self.cy = y
+    self.cw = w
+    self.ch = h
+  }
+
+  def width() Int64 {
+    return self.base.width()
+  }
+
+  def height() Int64 {
+    return self.base.height()
+  }
+
+  def at(x Int64, y Int64) Int64 {
+    return self.base.at(x, y)
+  }
+
+  def fill(x Int64, y Int64, w Int64, h Int64, color Int64) {
+    const r = clip_rect(x, y, w, h, self.cx, self.cy, self.cw, self.ch)
+    if r.w() > 0 && r.h() > 0 {
+      self.base.fill(r.x(), r.y(), r.w(), r.h(), color)
+    }
+  }
+
+  def blend(x Int64, y Int64, w Int64, h Int64, color Int64) {
+    const r = clip_rect(x, y, w, h, self.cx, self.cy, self.cw, self.ch)
+    if r.w() > 0 && r.h() > 0 {
+      self.base.blend(r.x(), r.y(), r.w(), r.h(), color)
+    }
+  }
+
+  def ink(x Int64, y Int64, f raster.Strike, glyph Int64, color Int64) {
+    const meta_b = f.meta_b(glyph)
+    const gw = (meta_b >> 8) & 255
+    const gh = meta_b & 255
+    const x0 = x + ((meta_b >> 24) & 255) - 128
+    const y0 = y + ((meta_b >> 16) & 255) - 128
+    const words = f.slots_array()
+    const base = f.meta_a(glyph) & 0xFFFFFF
+    for var row = 0; row < gh; row = row + 1 {
+      for var col = 0; col < gw; col = col + 1 {
+        const idx = row * gw + col
+        const c = (words[base + idx / 8] >> (8 * (idx % 8))) & 255
+        const px = x0 + col
+        const py = y0 + row
+        if c > 0 && px >= self.cx && px < self.cx + self.cw && py >= self.cy
+          && py < self.cy + self.ch {
+          self.base.blend(px, py, 1, 1, inked(color, c))
+        }
+      }
+    }
+  }
+
+  def ink_text(x Int64, y Int64, f raster.Strike, bs Bytes, color Int64) {
+    var pen = x
+    var i = 0
+    while i < bs.length() {
+      const g = f.glyph_of_cp(raster.utf8_cp(bs, i))
+      self.ink(pen, y, f, g, color)
+      pen = pen + f.advance(g)
+      i = i + raster.utf8_len(bs, i)
+    }
+  }
+
+  def rounded(x Int64, y Int64, w Int64, h Int64, radius Int64, top Int64,
+              bottom Int64) {
+    const r = clip_rect(x, y, w, h, self.cx, self.cy, self.cw, self.ch)
+    if r.w() > 0 && r.h() > 0 {
+      self.base.rounded(r.x(), r.y(), r.w(), r.h(), radius, top, bottom)
+    }
+  }
+
+  def stroke(x Int64, y Int64, w Int64, h Int64, radius Int64, width Int64,
+             color Int64) {
+    const r = clip_rect(x, y, w, h, self.cx, self.cy, self.cw, self.ch)
+    if r.w() > 0 && r.h() > 0 {
+      self.base.stroke(r.x(), r.y(), r.w(), r.h(), radius, width, color)
+    }
+  }
+
+  def shadow(x Int64, y Int64, w Int64, h Int64, radius Int64, soft Int64,
+             color Int64) {
+    const r = clip_rect(x, y, w, h, self.cx, self.cy, self.cw, self.ch)
+    if r.w() > 0 && r.h() > 0 {
+      self.base.shadow(r.x(), r.y(), r.w(), r.h(), radius, soft, color)
+    }
+  }
+
+  def store(x Int64, y Int64, word Int64) {
+    if x >= self.cx && x < self.cx + self.cw && y >= self.cy
+      && y < self.cy + self.ch {
+      self.base.store(x, y, word)
+    }
+  }
+
+  def present() {
+    self.base.present()
+  }
+}
+
+// Where a run sits in its own box (step 108): the seat moves the pen by
+// the line's own width.
+def align_x(a ui.TextAlign, x Int64, w Int64, tw Int64) Int64 {
+  case a {
+    ui.TextAlign.start then { return x }
+    ui.TextAlign.center then { return x + (w - tw) / 2 }
+    ui.TextAlign.end then { return x + (w - tw) }
+  }
+}
+
+// A gradient ground (step 108) over the clipped rectangle, the ramp's
+// steps taken from the box's own geometry so a clip never changes the
+// colours: rows top to bottom, or columns left to right.
+def paint_gradient(s Surface, x Int64, y Int64, w Int64, h Int64, r Rect,
+                   g ui.Gradient) {
+  case g.axis() {
+    ui.GradientAxis.vertical then {
+      for var row = r.y(); row < r.y() + r.h(); row = row + 1 {
+        s.blend(r.x(), row, r.w(), 1, grade(g.from(), g.to(), row - y, h))
+      }
+    }
+    ui.GradientAxis.horizontal then {
+      for var col = r.x(); col < r.x() + r.w(); col = col + 1 {
+        s.blend(col, r.y(), 1, r.h(), grade(g.from(), g.to(), col - x, w))
+      }
+    }
+  }
+}
+
+// The surface a container's children paint through: the overflow clip
+// when the style asks for one (step 108), the parent's surface otherwise.
+def clip_child(s Surface, st ui.Style, x Int64, y Int64, w Int64,
+               h Int64) Surface {
+  if st.clip() {
+    return ClipSurface.new(base: s, x: x, y: y, w: w, h: h)
+  }
+  return s
+}
+
+// A floated node shifts its whole subtree to its point (step 106).
+def place(n ui.Node, x Int64, y Int64, w Int64, h Int64, s Surface,
+          f raster.Strike, rects Rects) {
+  const (px, py) = float_shift_i(n.style(), x, y)
+  place_plain(n, px, py, w, h, s, f, rects)
+}
+
+def place_plain(n ui.Node, x Int64, y Int64, w Int64, h Int64, s Surface,
+                f raster.Strike, rects Rects) {
+  const st = n.style()
+  // A hidden node paints nothing and its subtree with it; its measure
+  // keeps the frame's shape (step 106).
+  if st.visible() {
+  if paints_box(n) {
+    const r = clip(x, y, w, h, s.width(), s.height())
+    if r.w() > 0 && r.h() > 0 {
+      // A shadow behind the frame (step 108), before the ground it sits
+      // under; the surface clips what lands past its edges.
+      case st.shadow() {
+        (R.ok, sh) then {
+          s.shadow(x + sh.dx().to_int64(), y + sh.dy().to_int64(), w, h,
+            0, sh.radius().to_int64(), sh.color())
+        }
+        (R.error, _) then { }
+      }
+      // A gradient ground replaces the role's flat fill where it is set
+      // (step 108): one ground, one source of truth.
+      case st.gradient() {
+        (R.ok, g) then { paint_gradient(s, x, y, w, h, r, g) }
+        (R.error, _) then {
+          const word = box_color(n, st)
+          if ((word >> 24) & 0xFF) >= 255 {
+            s.fill(r.x(), r.y(), r.w(), r.h(), word & 0xFFFFFF)
+          } else {
+            s.blend(r.x(), r.y(), r.w(), r.h(), word)
+          }
+        }
+      }
+    }
+  }
+  if n.is(ui.Column) {
+    const cs = clip_child(s, st, x, y, w, h)
+    place_column(n, x, y, w, h, cs, f, rects)
+  }
+  // `Scroll`, as above: a vertical box, not yet a viewport with an offset.
+  if n.is(ui.Scroll) {
+    // The viewport's frame is the wheel's hit target (step 104).
+    if n.event() >= 0 {
+      rects.add_viewport(x, y, w, h, n.event())
+    }
+    const cs = clip_child(s, st, x, y, w, h)
+    place_column(n, x, y, w, h, cs, f, rects)
+  }
+  if n.is(ui.Row) {
+    const cs = clip_child(s, st, x, y, w, h)
+    place_row(n, x, y, w, h, cs, f, rects)
+  }
+  if n.is(ui.Canvas) {
+    paint_scene(n.ops(), s, f, x, y, w, h)
+    if n.event() >= 0 {
+      rects.add_canvas(x, y, w, h, n.event())
+    }
+  }
+  // A Button's rect lands where the walk paints it, the tag the
+  // registry handed the view (M22): the host's hit test reads the
+  // same table the frame came from.
+  if n.is(ui.Button) {
+    rects.add(x, y, w, h, n.event())
+  }
+  const label = label_of(n)
+  if label.length() > 0 {
+    // A wrapped run is one line a row (step 105); the ellipsis is the one
+    // clipped line `wrap_fb` answers. Each line sits in the box by its
+    // seat (step 108).
+    if n.is(ui.Text) && st.wrap() != ui.Wrap.no_wrap && w > 0 {
+      const lines = wrap_fb(f, label, w, st.wrap())
+      for var i = 0; i < lines.length(); i = i + 1 {
+        const lx = align_x(st.text_align(), x, w, text_width(f, lines[i]))
+        text(f, lines[i], lx, y + i * f.line_height(), text_ink(n, st), s)
+      }
+    } else {
+      const lx = align_x(st.text_align(), x, w, text_width(f, label))
+      // The marked span's ground (emo-desktop M35): the bytes the
+      // selection covers blended behind the glyphs, the pen advanced
+      // through the prefix's own advances — the selection's highlight.
+      if n.is(ui.Text) {
+        if n.mark() >= 0 {
+          const start = n.mark() >> 32
+          const len = n.mark() & 4294967295
+          if start >= 0 && len > 0 && start + len <= label.length() {
+            const x0 = lx + text_width(f, label.substring(0, start))
+            const mw = text_width(f, label.substring(start, len))
+            s.blend(x0, y, mw, h, selection_ink())
+          }
+        }
+      }
+      text(f, label, lx, y, text_ink(n, st), s)
+    }
+  }
+  }
+}
+
+// A label's glyphs along one line from `(x, y)`, the line box's
+// top-left, the surface's `ink_text` carrying the whole run — one call
+// a label, the walk's own rule where only the frame's edge cuts a
+// label: the surface's bounds are what clip a glyph, never the node's
+// rectangle, so a label wider than its box runs on as the terminal's
+// does. A byte the font has no drawing of shows the missing glyph
+// (`font.glyph_of`). The bytes read once into the counted block the
+// statement's drain gives back (M38): a glyph costs no String a byte,
+// and no interface call a glyph — the session's arena died of both.
+def text(f raster.Strike, label String, x Int64, y Int64, ink Int64, s Surface) {
+  const bs = label.to_bytes()
+  s.ink_text(x, y, f, bs, ink)
+}
+
+// A column's children stack downward inside its padding, one gap apart.
+// A child with `grow` takes an equal share of the height the column has
+// left over; the last one takes the remainder so the box stays flush.
+// The column's `align` places each child across its width.
+def place_column(n ui.Node, x Int64, y Int64, w Int64, h Int64,
+                 s Surface, f raster.Strike, rects Rects) {
+  const st = n.style()
+  const pads = pads_of(st)
+  const left = pads.left().to_int64()
+  const right = pads.right().to_int64()
+  const top = pads.top().to_int64()
+  const bottom = pads.bottom().to_int64()
+  const gap = st.gap().to_int64()
+  const kids = n.children()
+  const inner_w = w - left - right
+  const inner_h = h - top - bottom
+  var total = 0
+  for var i = 0; i < kids.length(); i = i + 1 {
+    total = total + measure(kids[i], inner_w, f).h()
+  }
+  if kids.length() > 0 {
+    total = total + gap * (kids.length() - 1)
+  }
+  var growers = 0
+  var last_grower = -1
+  for var i = 0; i < kids.length(); i = i + 1 {
+    if kids[i].style().grow() {
+      growers = growers + 1
+      last_grower = i
+    }
+  }
+  const leftover = inner_h - total
+  const align = st.align()
+  var cursor = y + top
+  for var i = 0; i < kids.length(); i = i + 1 {
+    const e = measure(kids[i], inner_w, f)
+    var ch = e.h()
+    if growers > 0 && kids[i].style().grow() {
+      ch = ch + leftover / growers
+      if i == last_grower {
+        ch = ch + leftover - leftover / growers * growers
+      }
+    }
+    var cw = e.w()
+    if align == ui.Align.stretch {
+      cw = inner_w
+    }
+    // The child's own bounds cap the placed frame (step 108): a
+    // grower's share and a stretch stop at its maximum and floor at
+    // its minimum.
+    const cs = kids[i].style()
+    cw = bound_floor(cs.min_width(), bound_cap(cs.max_width(), cw))
+    ch = bound_floor(cs.min_height(), bound_cap(cs.max_height(), ch))
+    var cx = x + left
+    if align == ui.Align.center {
+      cx = x + left + (inner_w - cw) / 2
+    }
+    if align == ui.Align.end {
+      cx = x + left + (inner_w - cw)
+    }
+    place(kids[i], cx, cursor, cw, ch, s, f, rects)
+    cursor = cursor + ch + gap
+  }
+}
+
+// A row's children line up to the right inside its padding, one gap
+// apart, with `grow` and the leftover share working across the width and
+// `align` placing each child down the row's height.
+def place_row(n ui.Node, x Int64, y Int64, w Int64, h Int64, s Surface,
+              f raster.Strike, rects Rects) {
+  const st = n.style()
+  const pads = pads_of(st)
+  const left = pads.left().to_int64()
+  const right = pads.right().to_int64()
+  const top = pads.top().to_int64()
+  const bottom = pads.bottom().to_int64()
+  const gap = st.gap().to_int64()
+  const kids = n.children()
+  const inner_w = w - left - right
+  const inner_h = h - top - bottom
+  var total = 0
+  for var i = 0; i < kids.length(); i = i + 1 {
+    total = total + measure(kids[i], -1, f).w()
+  }
+  if kids.length() > 0 {
+    total = total + gap * (kids.length() - 1)
+  }
+  var growers = 0
+  var last_grower = -1
+  for var i = 0; i < kids.length(); i = i + 1 {
+    if kids[i].style().grow() {
+      growers = growers + 1
+      last_grower = i
+    }
+  }
+  const leftover = inner_w - total
+  const align = st.align()
+  var cursor = x + left
+  for var i = 0; i < kids.length(); i = i + 1 {
+    const e = measure(kids[i], -1, f)
+    var cw = e.w()
+    if growers > 0 && kids[i].style().grow() {
+      cw = cw + leftover / growers
+      if i == last_grower {
+        cw = cw + leftover - leftover / growers * growers
+      }
+    }
+    var ch = e.h()
+    if align == ui.Align.stretch {
+      ch = inner_h
+    }
+    // The child's own bounds cap the placed frame (step 108), the
+    // column's rule on the row's axis.
+    const cs = kids[i].style()
+    cw = bound_floor(cs.min_width(), bound_cap(cs.max_width(), cw))
+    ch = bound_floor(cs.min_height(), bound_cap(cs.max_height(), ch))
+    var cy = y + top
+    if align == ui.Align.center {
+      cy = y + top + (inner_h - ch) / 2
+    }
+    if align == ui.Align.end {
+      cy = y + top + (inner_h - ch)
+    }
+    place(kids[i], cursor, cy, cw, ch, s, f, rects)
+    cursor = cursor + cw + gap
+  }
+}
+
+// A tree onto a surface, the walk's rects collected as it goes — the
+// host's hit test reads the table the frame came from (M22). The
+// collector is the caller's: cleared and refilled per frame, or a
+// fresh one per walk for a caller that only wants the paint.
+def paint_rects(root ui.Node, s Surface, f raster.Strike, rects Rects) {
+  place(root, 0, 0, s.width(), s.height(), s, f, rects)
+}
+
+// A tree onto a surface: laid into the surface's whole rectangle and
+// painted from the root down. Every frame paints from scratch — the
+// pixel twin of the terminal's repaint, and what the full-screen pass
+// (A7.2) calls once before it presents.
+def paint(root ui.Node, s Surface, f raster.Strike) {
+  place(root, 0, 0, s.width(), s.height(), s, f, Rects.new())
+}
+
+// The surface as PPM text (P3): the header, then one pixel per line as
+// `r g b`, read back through `at`. The pixel twin of the terminal's
+// frame-as-rows — what a test compares as values and a golden pins as
+// bytes — and the format QEMU's `screendump` writes of the metal's
+// screen, so the one eye reads both.
+def ppm(s Surface) String {
+  var out = "P3\n${s.width()} ${s.height()}\n255\n"
+  for var y = 0; y < s.height(); y = y + 1 {
+    for var x = 0; x < s.width(); x = x + 1 {
+      const p = s.at(x, y)
+      out = out + "${(p >> 16) & 0xFF} ${(p >> 8) & 0xFF} ${p & 0xFF}\n"
+    }
+  }
+  return out
+}
+
+// ---- the backend and its input ----
+
+// Where a backend's events come from. On the metal the stream is the
+// input service's merge of the virtio keyboard and the serial line
+// (M8's: the screen pass maps its bytes onto the application's tags and
+// ends the loop on the quit key, A8.3); a backend only needs a stream of
+// event tags, so the seam is here and `Script` is the source a golden
+// runs on — no device, no timing, the same bytes every time.
+interface Input {
+  def next() (R, Int64)
+}
+
+// A fixed list of tags, consumed once, then `(R.error, _)` forever.
+class Script {
+  def init(tags Array[Int64]) {
+    self.tags = tags
+    self.pos = 0
+  }
+
+  def next() (R, Int64) {
+    if self.pos >= self.tags.length() {
+      return (R.error, 0)
+    }
+    const tag = self.tags[self.pos]
+    self.pos = self.pos + 1
+    return (R.ok, tag)
+  }
+}
+
+def script(tags Array[Int64]) Input {
+  return Script.new(tags: tags)
+}
+
+// The sink before `mount`. A backend is built before the loop hands it
+// the application, and a field is typed by what it is born holding, so
+// the field starts as an `Events` that delivers to no one — never as a
+// number that could not later become one.
+struct Unmounted {
+  def deliver(tag Int64, text String, key Int64) Void {
+  }
+}
+
+def unmounted() ui.Events {
+  return Unmounted.new()
+}
+
+// The pointer sink before `mount` (step 97).
+struct UnmountedPointer {
+  def point(tag Int64, code Int64, x Float64, y Float64, dx Float64,
+            dy Float64) Void {
+  }
+}
+
+def unmounted_pointer() ui.Pointer {
+  return UnmountedPointer.new()
+}
+
+// The backend itself. `mount` and `patch` paint the tree onto the
+// surface — every frame from scratch, the terminal's discipline — and
+// present it, one commit per frame; `run` pulls the input and hands each
+// tag to the loop's sink, which is the whole of what a backend knows
+// about the application (`ui.Events`, a tag and its text — this
+// backend's seats deliver clicks and keys as tags, whose text and key
+// are empty: the keys' numbers ride as the tags themselves, the seat's
+// table mode or raw mode choosing). The
+// surface is the caller's: the hosted canvas, or the carve a full-screen
+// pass was authorized (A7.2). The backend allocates no screen, and
+// whoever owns the surface reads the frame back.
+class Fb {
+  def init(surface Surface, input Input, strike raster.Strike) {
+    self.surface = surface
+    self.input = input
+    self.strike = strike
+    self.rects = Rects.new()
+    self.sink = unmounted()
+    self.pointer_sink = unmounted_pointer()
+  }
+
+  def mount(root ui.Node, events ui.Events, pointer ui.Pointer) {
+    self.sink = events
+    self.pointer_sink = pointer
+    self.rects.clear()
+    paint_rects(root, self.surface, self.strike, self.rects)
+    self.surface.present()
+  }
+
+  // A pointer event stepped by hand: the desktop's live seat reads its
+  // own pointer and delivers tags through the raw loop, and a canvas on
+  // the hosted surface is stepped through `point_at` or directly, with
+  // the canvas-local point.
+  def point(tag Int64, kind Int64, x Float64, y Float64, dx Float64,
+            dy Float64, mods Int64) {
+    self.pointer_sink.point(tag, ui.pointer_code(kind, mods), x, y,
+      dx, dy)
+  }
+
+  // A surface point routed to the canvas under it: the hit table this
+  // frame's walk filled gives the tag and the local point. A point no
+  // canvas covers delivers nothing.
+  def point_at(x Int64, y Int64, kind Int64, dx Float64, dy Float64,
+               mods Int64) {
+    const hit = self.rects.canvas_hit(x, y, 0)
+    if hit[0] >= 0 {
+      self.pointer_sink.point(hit[0], ui.pointer_code(kind, mods),
+        hit[1].to_float64(), hit[2].to_float64(), dx, dy)
+    }
+  }
+
+  // A wheel at a surface point (step 104): the viewport under it gets a
+  // wheel pointer event on its tag, in the viewport's own coordinates.
+  // The seat decodes the device's scroll and calls this.
+  def scroll_at(x Int64, y Int64, dx Float64, dy Float64, mods Int64) {
+    const hit = self.rects.viewport_hit(x, y, 0)
+    if hit[0] >= 0 {
+      self.pointer_sink.point(hit[0],
+        ui.pointer_code(ui.pointer_wheel(), mods), hit[1].to_float64(),
+        hit[2].to_float64(), dx, dy)
+    }
+  }
+
+  def patch(old ui.Node, next ui.Node) {
+    self.rects.clear()
+    paint_rects(next, self.surface, self.strike, self.rects)
+    self.surface.present()
+  }
+
+  def run() {
+    var more = true
+    while more {
+      case self.input.next() {
+        (R.ok, tag) then { self.sink.deliver(tag, "", 0) }
+        (R.error, _) then { more = false }
+      }
+    }
+  }
+}
+
+def backend(surface Surface, input Input, f raster.Strike) ui.Backend {
+  return Fb.new(surface: surface, input: input, strike: f)
+}

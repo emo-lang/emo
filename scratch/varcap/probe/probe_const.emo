@@ -1,0 +1,7 @@
+// A const's capture is still the value it was created with — 7 — the
+// immutable binding has nothing to share.
+const c = 7
+const f = -> {
+  println(c)
+}
+f()

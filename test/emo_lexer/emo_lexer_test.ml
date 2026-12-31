@@ -6,9 +6,10 @@ let tc name f = Alcotest.test_case name `Quick f
 let pp_kind fmt (k : Token.kind) =
   let text =
     match k with
-    | Token.Int n -> Printf.sprintf "Int %d" n
+    | Token.Int64 n -> Printf.sprintf "Int64 %Ld" n
+    | Token.Byte n -> Printf.sprintf "Byte %d" n
     | Token.Float f -> Printf.sprintf "Float %g" f
-    | Token.Char c -> Printf.sprintf "Char %C" c
+    | Token.Char c -> Printf.sprintf "Char %d" c
     | Token.String_chunk s -> Printf.sprintf "String_chunk %S" s
     | Token.String_end -> "String_end"
     | Token.Interp_open -> "Interp_open"
@@ -25,18 +26,26 @@ let pp_kind fmt (k : Token.kind) =
         | Const -> "const"
         | Var -> "var"
         | Class -> "class"
+        | Struct -> "struct"
+        | Emo -> "emo"
         | Interface -> "interface"
         | Enum -> "enum"
         | If -> "if"
         | Else -> "else"
+        | For -> "for"
+        | While -> "while"
+        | Break -> "break"
+        | Continue -> "continue"
         | Case -> "case"
         | When -> "when"
         | Receive -> "receive"
+        | Then -> "then"
         | Return -> "return"
         | Raise -> "raise"
         | Self -> "self"
         | Do -> "do"
-        | Require -> "require")
+        | Import -> "import"
+        | Default -> "default")
     | Token.Op o -> (
         "Op "
         ^
@@ -49,6 +58,7 @@ let pp_kind fmt (k : Token.kind) =
         | RBracket -> "]"
         | Comma -> ","
         | Colon -> ":"
+        | Semi -> ";"
         | Dot -> "."
         | Arrow -> "->"
         | Send -> "<-"
@@ -66,7 +76,16 @@ let pp_kind fmt (k : Token.kind) =
         | Percent -> "%"
         | AndAnd -> "&&"
         | OrOr -> "||"
+        | Amp -> "&"
+        | Pipe -> "|"
+        | Caret -> "^"
+        | LtLt -> "<<"
+        | GtGt -> ">>"
+        | Tilde -> "~"
+        | Question -> "?"
         | Not -> "!")
+    | Token.Directive d ->
+        "Directive " ^ String.make 1 d.Token.d_sigil ^ d.Token.d_name
     | Token.Eof -> "Eof"
   in
   Format.pp_print_string fmt text
@@ -114,6 +133,18 @@ let foundation_tests =
             "test.emo:1:8";
           ]
           (List.map token_span toks));
+    tc "the semicolon lexes for the for header" (fun () ->
+        Alcotest.(check (list kind))
+          "kinds"
+          [
+            Lower_ident "a";
+            Op Semi;
+            Lower_ident "b";
+            Op Semi;
+            Lower_ident "c";
+            Eof;
+          ]
+          (kinds (lex_all "a; b; c")));
     tc "newlines are visible on the following token" (fun () ->
         match lex_all "(\n)" with
         | [ lparen; rparen; eof ] ->
@@ -141,7 +172,7 @@ let foundation_tests =
 
 let ident_tests =
   [
-    tc "lower and upper identifiers lex to their classes" (fun () ->
+    tc "lower and upper identifiers lex to their structs" (fun () ->
         Alcotest.(check (list kind))
           "kinds"
           [ Lower_ident "user"; Upper_ident "Color"; Lower_ident "_tmp"; Eof ]
@@ -162,30 +193,49 @@ let ident_tests =
           (kinds (lex_all "doing classX")));
     tc "every keyword lexes" (fun () ->
         let source =
-          "def const var class interface enum if else case when receive return \
-           raise self do"
+          "def const var emo class struct interface enum if else for while \
+           break continue case when receive import return raise self do default"
         in
         let expected =
           [
             Token.Keyword Token.Def;
             Token.Keyword Token.Const;
             Token.Keyword Token.Var;
+            Token.Keyword Token.Emo;
             Token.Keyword Token.Class;
+            Token.Keyword Token.Struct;
             Token.Keyword Token.Interface;
             Token.Keyword Token.Enum;
             Token.Keyword Token.If;
             Token.Keyword Token.Else;
+            Token.Keyword Token.For;
+            Token.Keyword Token.While;
+            Token.Keyword Token.Break;
+            Token.Keyword Token.Continue;
             Token.Keyword Token.Case;
             Token.Keyword Token.When;
             Token.Keyword Token.Receive;
+            Token.Keyword Token.Import;
             Token.Keyword Token.Return;
             Token.Keyword Token.Raise;
             Token.Keyword Token.Self;
             Token.Keyword Token.Do;
+            Token.Keyword Token.Default;
             Token.Eof;
           ]
         in
         Alcotest.(check (list kind)) "kinds" expected (kinds (lex_all source)));
+    tc "keyword prefixes of the new words stay identifiers" (fun () ->
+        Alcotest.(check (list kind))
+          "kinds"
+          [
+            Lower_ident "force";
+            Lower_ident "whiles";
+            Lower_ident "breaks";
+            Lower_ident "continueX";
+            Eof;
+          ]
+          (kinds (lex_all "force whiles breaks continueX")));
   ]
 
 let operator_tests =
@@ -236,30 +286,87 @@ let operator_tests =
           "kinds"
           [ Lower_ident "a"; Op Lt; Op Minus; Lower_ident "b"; Eof ]
           (kinds (lex_all "a < -b")));
-    tc "a single ampersand is rejected toward &&" (fun () ->
-        let diagnostic = lex_err "&" in
-        Alcotest.(check string)
-          "code" "E1001"
-          (match diagnostic.Diagnostic.code with Some c -> c | None -> "");
-        Alcotest.(check string)
-          "span" "test.emo:1:1"
-          (Span.to_string diagnostic.Diagnostic.span));
-    tc "a single bar is rejected toward ||" (fun () ->
-        let diagnostic = lex_err "|" in
-        Alcotest.(check string)
-          "code" "E1001"
-          (match diagnostic.Diagnostic.code with Some c -> c | None -> "");
-        Alcotest.(check string)
-          "span" "test.emo:1:1"
-          (Span.to_string diagnostic.Diagnostic.span));
+    tc "a lone ampersand and bar lex as bitwise operators" (fun () ->
+        Alcotest.(check (list kind))
+          "kinds"
+          [
+            Lower_ident "a";
+            Op Amp;
+            Lower_ident "b";
+            Op Pipe;
+            Lower_ident "c";
+            Eof;
+          ]
+          (kinds (lex_all "a & b | c")));
+    tc "shifts lex as double characters" (fun () ->
+        Alcotest.(check (list kind))
+          "kinds"
+          [
+            Lower_ident "a";
+            Op LtLt;
+            Lower_ident "b";
+            Op GtGt;
+            Op Tilde;
+            Lower_ident "c";
+            Eof;
+          ]
+          (kinds (lex_all "a << b >> ~c")));
   ]
 
 let literal_tests =
   [
     tc "integers lex with their values" (fun () ->
         Alcotest.(check (list kind))
-          "kinds" [ Int 0; Int 42; Eof ]
+          "kinds"
+          [ Int64 0L; Int64 42L; Eof ]
           (kinds (lex_all "0 42")));
+    tc "bare digits lex as Int64 and B suffixes as Byte" (fun () ->
+        Alcotest.(check (list kind))
+          "kinds"
+          [ Int64 1L; Byte 255; Int64 9223372036854775807L; Byte 0; Eof ]
+          (kinds (lex_all "1 255B 9223372036854775807 0B")));
+    tc "radix prefixes and `_` separators carry their values" (fun () ->
+        Alcotest.(check (list kind))
+          "kinds"
+          [
+            Int64 255L;
+            Int64 10L;
+            Int64 493L;
+            Int64 4294967295L;
+            Int64 1000000L;
+            Eof;
+          ]
+          (kinds (lex_all "0xFF 0b1010 0o755 0xFFFF_FFFF 1_000_000")));
+    tc "float exponents lex as Float" (fun () ->
+        Alcotest.(check (list kind))
+          "kinds"
+          [ Float 1e10; Float 0.0015; Float 2500.0; Eof ]
+          (kinds (lex_all "1e10 1.5e-3 2.5E+3")));
+    tc "a doubled or trailing `_` is a lexical error" (fun () ->
+        Alcotest.(check string) "code" "E1006" (code_of (lex_err "1__0"));
+        Alcotest.(check string) "code" "E1006" (code_of (lex_err "1_")));
+    tc "the L suffix is a lexical error now that bare digits are Int64"
+      (fun () ->
+        let diagnostic = lex_err "1L" in
+        Alcotest.(check string) "code" "E1006" (code_of diagnostic);
+        Alcotest.(check string)
+          "message" "Int64 literals need no suffix"
+          diagnostic.Diagnostic.message);
+    tc "an Int64 literal beyond 64 bits is rejected" (fun () ->
+        let diagnostic = lex_err "9223372036854775808" in
+        Alcotest.(check string) "code" "E1006" (code_of diagnostic);
+        Alcotest.(check string)
+          "message" "integer literal out of range for Int64"
+          diagnostic.Diagnostic.message;
+        Alcotest.(check string)
+          "span" "test.emo:1:1"
+          (Span.to_string diagnostic.Diagnostic.span));
+    tc "a byte literal above the 0-255 range is rejected" (fun () ->
+        let diagnostic = lex_err "256B" in
+        Alcotest.(check string) "code" "E1006" (code_of diagnostic);
+        Alcotest.(check string)
+          "span" "test.emo:1:1"
+          (Span.to_string diagnostic.Diagnostic.span));
     tc "floats require digits around the dot" (fun () ->
         Alcotest.(check (list kind))
           "kinds"
@@ -268,7 +375,9 @@ let literal_tests =
     tc "a trailing dot is member access on an integer" (fun () ->
         Alcotest.(check (list kind))
           "kinds"
-          [ Int 1; Op Dot; Lower_ident "to_string"; Op LParen; Op RParen; Eof ]
+          [
+            Int64 1L; Op Dot; Lower_ident "to_string"; Op LParen; Op RParen; Eof;
+          ]
           (kinds (lex_all "1.to_string()")));
     tc "an underscore directly after a number is a lexical error" (fun () ->
         let diagnostic = lex_err "1_a" in
@@ -289,8 +398,18 @@ let literal_tests =
     tc "character literals carry their value" (fun () ->
         Alcotest.(check (list kind))
           "kinds"
-          [ Char 'a'; Char '\n'; Char '\''; Eof ]
+          [ Char 97; Char 10; Char 39; Eof ]
           (kinds (lex_all "'a' '\\n' '\\''")));
+    tc "character literals take one Unicode scalar value" (fun () ->
+        Alcotest.(check (list kind))
+          "kinds"
+          [ Char 0x4E16; Char 0x1F600; Eof ]
+          (kinds (lex_all "'世' '😀'")));
+    tc "character literals reject malformed UTF-8" (fun () ->
+        let diagnostic = lex_err "'\x80'" in
+        Alcotest.(check string)
+          "code" "E1005"
+          (match diagnostic.Diagnostic.code with Some c -> c | None -> ""));
     tc "character literals must hold exactly one character" (fun () ->
         let diagnostic = lex_err "'ab'" in
         Alcotest.(check string)
@@ -409,6 +528,79 @@ let string_tests =
     tc "unknown escapes inside strings are rejected" (fun () ->
         let diagnostic = lex_err "\"\\q\"" in
         Alcotest.(check string) "code" "E1004" (code_of diagnostic));
+    tc "a backtick string keeps double quotes literal" (fun () ->
+        Alcotest.(check (list kind))
+          "kinds"
+          [ String_chunk "say \"hi\""; String_end; Eof ]
+          (kinds (lex_all {|`say "hi"`|})));
+    tc "a backtick string interpolates like a double-quoted one" (fun () ->
+        Alcotest.(check (list kind))
+          "kinds"
+          [
+            String_chunk "a ";
+            Interp_open;
+            Lower_ident "x";
+            Interp_close;
+            String_chunk " b";
+            String_end;
+            Eof;
+          ]
+          (kinds (lex_all {|`a ${x} b`|})));
+    tc "escapes still apply in a backtick string" (fun () ->
+        Alcotest.(check (list kind))
+          "kinds"
+          [ String_chunk "a\nb"; String_end; Eof ]
+          (kinds (lex_all {|`a\nb`|})));
+    tc "an escaped backtick stays a literal backtick" (fun () ->
+        Alcotest.(check (list kind))
+          "kinds"
+          [ String_chunk "tick ` end"; String_end; Eof ]
+          (kinds (lex_all {|`tick \` end`|})));
+    tc "a double-quoted string keeps a backtick literal" (fun () ->
+        Alcotest.(check (list kind))
+          "kinds"
+          [ String_chunk "a `b` c"; String_end; Eof ]
+          (kinds (lex_all {|"a `b` c"|})));
+    tc "a backtick string nests a double-quoted string in interpolation"
+      (fun () ->
+        Alcotest.(check (list kind))
+          "kinds"
+          [
+            String_chunk "a ";
+            Interp_open;
+            String_chunk "b";
+            String_end;
+            Interp_close;
+            String_chunk " c";
+            String_end;
+            Eof;
+          ]
+          (kinds (lex_all {|`a ${ "b" } c`|})));
+    tc "an unterminated backtick string is an error" (fun () ->
+        let diagnostic = lex_err {|`abc|} in
+        Alcotest.(check string) "code" "E1002" (code_of diagnostic);
+        Alcotest.(check string)
+          "span" "test.emo:1:1"
+          (Span.to_string diagnostic.Diagnostic.span));
+    tc "a raw newline inside a backtick string is unterminated" (fun () ->
+        let diagnostic = lex_err "`a\nb`" in
+        Alcotest.(check string) "code" "E1002" (code_of diagnostic);
+        Alcotest.(check string)
+          "span" "test.emo:1:1"
+          (Span.to_string diagnostic.Diagnostic.span));
+    tc "an unterminated interpolation in a backtick string is an error"
+      (fun () ->
+        let diagnostic = lex_err {|`a ${x|} in
+        Alcotest.(check string) "code" "E1003" (code_of diagnostic);
+        Alcotest.(check string)
+          "span" "test.emo:1:4"
+          (Span.to_string diagnostic.Diagnostic.span));
+    tc "the backtick escape is refused in a double-quoted string" (fun () ->
+        let diagnostic = lex_err {|"\`"|} in
+        Alcotest.(check string) "code" "E1004" (code_of diagnostic));
+    tc "unknown escapes inside backtick strings are rejected" (fun () ->
+        let diagnostic = lex_err {|`\q`|} in
+        Alcotest.(check string) "code" "E1004" (code_of diagnostic));
   ]
 
 let stream_tests =
@@ -490,22 +682,18 @@ let errors_tests =
               (match diagnostic.Diagnostic.hint with
               | Some _ -> true
               | None -> false))
-          [ ("@", 1); ("$", 1); (";", 1); ("#", 1); ("a @ b", 3) ]);
+          [ ("@", 1); ("$", 1); ("#", 1); ("a @ b", 3) ]);
     tc "a number followed by a name is two tokens for the parser" (fun () ->
         Alcotest.(check (list kind))
           "kinds"
-          [ Int 9; Lower_ident "x"; Eof ]
+          [ Int64 9L; Lower_ident "x"; Eof ]
           (kinds (lex_all "9x")));
-    tc "adjacent parentheses are a lexical error" (fun () ->
-        let diagnostic = lex_err "((x))" in
-        Alcotest.(check string) "code" "E1009" (code_of diagnostic);
-        Alcotest.(check string)
-          "span" "test.emo:1:2"
-          (Span.to_string diagnostic.Diagnostic.span);
-        let diagnostic = lex_err "f((a, b))" in
-        Alcotest.(check string)
-          "call-arg span" "test.emo:1:3"
-          (Span.to_string diagnostic.Diagnostic.span));
+    tc "adjacent parentheses lex as two tokens (the parser judges them)"
+      (fun () ->
+        Alcotest.(check (list kind))
+          "kinds"
+          [ Op LParen; Op LParen; Lower_ident "x"; Op RParen; Op RParen; Eof ]
+          (kinds (lex_all "((x))")));
     tc "juxtaposed send forms are rejected with a hint" (fun () ->
         List.iter
           (fun source ->
@@ -530,7 +718,7 @@ let errors_tests =
   ]
 
 let () =
-  Alcotest.run "emo_lexer"
+  Alcotest.run ~bail:true "emo_lexer"
     [
       ("foundation", foundation_tests);
       ("ident", ident_tests);

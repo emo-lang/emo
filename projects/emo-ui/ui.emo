@@ -1,0 +1,2849 @@
+// The portable ui core: the node spine, the eight portable primitives,
+// the typed Style with its layout vocabulary, the Elm loop with its event
+// tags, and the Backend interface. Pure Emo — no platform, no FFI, no
+// target-specific code — so one tree type is what every component returns
+// and every backend consumes (docs/emo-ui.md, Layers 0, 3, 4, 5 and 6).
+//
+// Children are an explicit `Array[Node]` (docs/emo-ui.md, decision 3): a
+// tree is nested calls, and a list that is not known until it is walked
+// is built with the language's `ArrayBuilder` and handed over as
+// `to_array()`. A trailing block is for callbacks and iteration, never
+// for collecting children.
+
+enum Align { start, center, end, stretch }
+
+// Type weight (step 100): the two every toolkit owns. A lighter or heavier
+// face than these four can render together waits for a toolkit that names
+// the scale.
+enum Weight { regular, bold }
+
+// The look of a box: what it is painted with, as opposed to how it is laid
+// out. It rides `Style` as one value (step 100) rather than as nine more
+// constructor parameters, so `Style` keeps a shape a person can read and
+// `Look` can be copied whole. A colour is the packed RGBA word
+// `scene.Color.to_int` already answers, in `(R, Int64)`: `(R.error, 0)` is
+// the platform's own, the same "unset is explicit" idiom the widths use.
+// A look's theme role (step 106): a node marked with one is resolved by
+// `with_theme` into the theme's concrete look; `none` is an ordinary look.
+enum Role { none, ink, fill, muted, accent, danger }
+
+// ---- The rich style's values (step 108) ----
+//
+// The furniture a visual identity is drawn with, as the same kind of
+// value the rest of the style is: a factory, `with_*` copies, and
+// "unset is explicit" on every slot. A run of text sits in its own box
+// one of three ways; a gradient's ramp runs along one axis; and the
+// insets, the shadow and the gradient are small values a style carries
+// whole.
+
+// How a run of text sits inside its own box. Its own enum, not a reuse
+// of `Align`, because a run cannot stretch — the container's `align`
+// places the child box, this says what happens inside it.
+enum TextAlign { start, center, end }
+
+// The direction a gradient's ramp runs: the colours vary left to right
+// or top to bottom. One axis, the two every backend can map — no
+// angle, whose reading is each platform's own.
+enum GradientAxis { horizontal, vertical }
+
+// Four edge widths, the per-edge padding the uniform field cannot say.
+// Where a style carries insets they are the padding on all four edges
+// and the uniform field is not read; the two never mix.
+struct Insets {
+  def init(top Float64, right Float64, bottom Float64, left Float64) {
+    self.top = top
+    self.right = right
+    self.bottom = bottom
+    self.left = left
+  }
+
+  def top() Float64 {
+    return self.top
+  }
+
+  def right() Float64 {
+    return self.right
+  }
+
+  def bottom() Float64 {
+    return self.bottom
+  }
+
+  def left() Float64 {
+    return self.left
+  }
+}
+
+// The factory refuses a negative edge: a negative padding has no
+// meaning a box can carry. The check is the style's own too, so a
+// value built by hand meets the same sentence.
+def insets_sane(top Float64, right Float64, bottom Float64,
+                left Float64) Void {
+  if top < 0.0 {
+    raise Exception.new(
+      message: "ui.insets: the top inset cannot be negative")
+  }
+  if right < 0.0 {
+    raise Exception.new(
+      message: "ui.insets: the right inset cannot be negative")
+  }
+  if bottom < 0.0 {
+    raise Exception.new(
+      message: "ui.insets: the bottom inset cannot be negative")
+  }
+  if left < 0.0 {
+    raise Exception.new(
+      message: "ui.insets: the left inset cannot be negative")
+  }
+}
+
+// The factory refuses a negative edge: a negative padding has no
+// meaning a box can carry.
+def insets(top Float64, right Float64, bottom Float64, left Float64) Insets {
+  insets_sane(top, right, bottom, left)
+  return Insets.new(top: top, right: right, bottom: bottom, left: left)
+}
+
+// The unset slots' stand-in, the same idiom as the float point: never
+// read, only carried.
+def no_insets() Insets {
+  return Insets.new(top: 0.0, right: 0.0, bottom: 0.0, left: 0.0)
+}
+
+// A shadow behind the frame: its colour, its blur radius and its
+// offset from the frame. The offset may point either way; the radius
+// may not be negative.
+struct Shadow {
+  def init(color Int64, radius Float64, dx Float64, dy Float64) {
+    self.color = color
+    self.radius = radius
+    self.dx = dx
+    self.dy = dy
+  }
+
+  def color() Int64 {
+    return self.color
+  }
+
+  def radius() Float64 {
+    return self.radius
+  }
+
+  def dx() Float64 {
+    return self.dx
+  }
+
+  def dy() Float64 {
+    return self.dy
+  }
+}
+
+def shadow(color Int64, radius Float64, dx Float64, dy Float64) Shadow {
+  shadow_sane(Shadow.new(color: color, radius: radius, dx: dx, dy: dy))
+  return Shadow.new(color: color, radius: radius, dx: dx, dy: dy)
+}
+
+// The shadow's radius check, shared by the factory and the style's own
+// copy: the offset may point either way, the blur may not be negative.
+def shadow_sane(s Shadow) Void {
+  if s.radius() < 0.0 {
+    raise Exception.new(
+      message: "ui.shadow: the shadow's radius cannot be negative")
+  }
+}
+
+def no_shadow() Shadow {
+  return Shadow.new(color: 0, radius: 0.0, dx: 0.0, dy: 0.0)
+}
+
+// A two-stop linear ramp, the gradient ground a look carries instead of
+// its flat fill. Both colours are packed RGBA words, the same
+// `scene.Color.to_int` answers.
+struct Gradient {
+  def init(from Int64, to Int64, axis GradientAxis) {
+    self.from = from
+    self.to = to
+    self.axis = axis
+  }
+
+  def from() Int64 {
+    return self.from
+  }
+
+  def to() Int64 {
+    return self.to
+  }
+
+  def axis() GradientAxis {
+    return self.axis
+  }
+}
+
+def linear(from Int64, to Int64, axis GradientAxis) Gradient {
+  return Gradient.new(from: from, to: to, axis: axis)
+}
+
+def no_gradient() Gradient {
+  return Gradient.new(from: 0, to: 0, axis: GradientAxis.horizontal)
+}
+
+struct Look {
+  def init(color (R, Int64), fill (R, Int64), gradient (R, Gradient),
+           font String, size (R, Float64), weight Weight, italic Bool,
+           border (R, Float64), border_color (R, Int64), role Role,
+           radius Float64, opacity Float64, visible Bool,
+           float (R, (Float64, Float64)), shadow (R, Shadow)) {
+    self.color = color
+    self.fill = fill
+    self.gradient = gradient
+    self.font = font
+    self.size = size
+    self.weight = weight
+    self.italic = italic
+    self.border = border
+    self.border_color = border_color
+    self.role = role
+    self.radius = radius
+    self.opacity = opacity
+    self.visible = visible
+    self.float = float
+    self.shadow = shadow
+  }
+
+  def color() (R, Int64) {
+    return self.color
+  }
+
+  def fill() (R, Int64) {
+    return self.fill
+  }
+
+  def gradient() (R, Gradient) {
+    return self.gradient
+  }
+
+  def font() String {
+    return self.font
+  }
+
+  def size() (R, Float64) {
+    return self.size
+  }
+
+  def weight() Weight {
+    return self.weight
+  }
+
+  def italic() Bool {
+    return self.italic
+  }
+
+  def border() (R, Float64) {
+    return self.border
+  }
+
+  def border_color() (R, Int64) {
+    return self.border_color
+  }
+
+  def role() Role {
+    return self.role
+  }
+
+  def radius() Float64 {
+    return self.radius
+  }
+
+  def opacity() Float64 {
+    return self.opacity
+  }
+
+  def visible() Bool {
+    return self.visible
+  }
+
+  // A floated look's point inside its container (step 106): the one
+  // placement the overlay's shared frame cannot express.
+  def float() (R, (Float64, Float64)) {
+    return self.float
+  }
+
+  def shadow() (R, Shadow) {
+    return self.shadow
+  }
+
+  // The look's own copies (step 108): each sets one field and keeps
+  // the rest. They lived inline in `Style`'s rebuilds before this step;
+  // they live here now, and a style's look copy is one delegation.
+  def with_color(packed Int64) Look {
+    return Look.new(color: (R.ok, packed), fill: self.fill,
+      gradient: self.gradient, font: self.font, size: self.size,
+      weight: self.weight, italic: self.italic, border: self.border,
+      border_color: self.border_color, role: self.role,
+      radius: self.radius, opacity: self.opacity, visible: self.visible,
+      float: self.float, shadow: self.shadow)
+  }
+
+  def with_fill(packed Int64) Look {
+    return Look.new(color: self.color, fill: (R.ok, packed),
+      gradient: self.gradient, font: self.font, size: self.size,
+      weight: self.weight, italic: self.italic, border: self.border,
+      border_color: self.border_color, role: self.role,
+      radius: self.radius, opacity: self.opacity, visible: self.visible,
+      float: self.float, shadow: self.shadow)
+  }
+
+  // A gradient ground replaces the flat fill where it is set; the fill
+  // slot stays as it was, and an honoring painter reads one or the
+  // other, never both.
+  def with_gradient(g Gradient) Look {
+    return Look.new(color: self.color, fill: self.fill,
+      gradient: (R.ok, g), font: self.font, size: self.size,
+      weight: self.weight, italic: self.italic, border: self.border,
+      border_color: self.border_color, role: self.role,
+      radius: self.radius, opacity: self.opacity, visible: self.visible,
+      float: self.float, shadow: self.shadow)
+  }
+
+  def with_font(family String) Look {
+    return Look.new(color: self.color, fill: self.fill,
+      gradient: self.gradient, font: family, size: self.size,
+      weight: self.weight, italic: self.italic, border: self.border,
+      border_color: self.border_color, role: self.role,
+      radius: self.radius, opacity: self.opacity, visible: self.visible,
+      float: self.float, shadow: self.shadow)
+  }
+
+  def with_size(px Float64) Look {
+    return Look.new(color: self.color, fill: self.fill,
+      gradient: self.gradient, font: self.font, size: (R.ok, px),
+      weight: self.weight, italic: self.italic, border: self.border,
+      border_color: self.border_color, role: self.role,
+      radius: self.radius, opacity: self.opacity, visible: self.visible,
+      float: self.float, shadow: self.shadow)
+  }
+
+  def with_weight(w Weight) Look {
+    return Look.new(color: self.color, fill: self.fill,
+      gradient: self.gradient, font: self.font, size: self.size,
+      weight: w, italic: self.italic, border: self.border,
+      border_color: self.border_color, role: self.role,
+      radius: self.radius, opacity: self.opacity, visible: self.visible,
+      float: self.float, shadow: self.shadow)
+  }
+
+  // The italic face, beside the weight: the four facts a toolkit
+  // resolves into a font. A toolkit with one face for the family lets
+  // it alone.
+  def with_italic(on Bool) Look {
+    return Look.new(color: self.color, fill: self.fill,
+      gradient: self.gradient, font: self.font, size: self.size,
+      weight: self.weight, italic: on, border: self.border,
+      border_color: self.border_color, role: self.role,
+      radius: self.radius, opacity: self.opacity, visible: self.visible,
+      float: self.float, shadow: self.shadow)
+  }
+
+  def with_border(px Float64) Look {
+    return Look.new(color: self.color, fill: self.fill,
+      gradient: self.gradient, font: self.font, size: self.size,
+      weight: self.weight, italic: self.italic, border: (R.ok, px),
+      border_color: self.border_color, role: self.role,
+      radius: self.radius, opacity: self.opacity, visible: self.visible,
+      float: self.float, shadow: self.shadow)
+  }
+
+  def with_border_color(packed Int64) Look {
+    return Look.new(color: self.color, fill: self.fill,
+      gradient: self.gradient, font: self.font, size: self.size,
+      weight: self.weight, italic: self.italic, border: self.border,
+      border_color: (R.ok, packed), role: self.role,
+      radius: self.radius, opacity: self.opacity, visible: self.visible,
+      float: self.float, shadow: self.shadow)
+  }
+
+  def with_role(r Role) Look {
+    return Look.new(color: self.color, fill: self.fill,
+      gradient: self.gradient, font: self.font, size: self.size,
+      weight: self.weight, italic: self.italic, border: self.border,
+      border_color: self.border_color, role: r, radius: self.radius,
+      opacity: self.opacity, visible: self.visible, float: self.float,
+      shadow: self.shadow)
+  }
+
+  def with_radius(r Float64) Look {
+    return Look.new(color: self.color, fill: self.fill,
+      gradient: self.gradient, font: self.font, size: self.size,
+      weight: self.weight, italic: self.italic, border: self.border,
+      border_color: self.border_color, role: self.role, radius: r,
+      opacity: self.opacity, visible: self.visible, float: self.float,
+      shadow: self.shadow)
+  }
+
+  def with_opacity(a Float64) Look {
+    return Look.new(color: self.color, fill: self.fill,
+      gradient: self.gradient, font: self.font, size: self.size,
+      weight: self.weight, italic: self.italic, border: self.border,
+      border_color: self.border_color, role: self.role,
+      radius: self.radius, opacity: a, visible: self.visible,
+      float: self.float, shadow: self.shadow)
+  }
+
+  def with_visible(on Bool) Look {
+    return Look.new(color: self.color, fill: self.fill,
+      gradient: self.gradient, font: self.font, size: self.size,
+      weight: self.weight, italic: self.italic, border: self.border,
+      border_color: self.border_color, role: self.role,
+      radius: self.radius, opacity: self.opacity, visible: on,
+      float: self.float, shadow: self.shadow)
+  }
+
+  def with_float(x Float64, y Float64) Look {
+    return Look.new(color: self.color, fill: self.fill,
+      gradient: self.gradient, font: self.font, size: self.size,
+      weight: self.weight, italic: self.italic, border: self.border,
+      border_color: self.border_color, role: self.role,
+      radius: self.radius, opacity: self.opacity, visible: self.visible,
+      float: (R.ok, (x, y)), shadow: self.shadow)
+  }
+
+  def with_shadow(s Shadow) Look {
+    return Look.new(color: self.color, fill: self.fill,
+      gradient: self.gradient, font: self.font, size: self.size,
+      weight: self.weight, italic: self.italic, border: self.border,
+      border_color: self.border_color, role: self.role,
+      radius: self.radius, opacity: self.opacity, visible: self.visible,
+      float: self.float, shadow: (R.ok, s))
+  }
+}
+
+// Every field unset: the platform's own ink, no fill, no gradient, its
+// default face and size, regular upright weight, no border. One value,
+// made once per `style()`.
+def plain_look() Look {
+  return Look.new(color: (R.error, 0), fill: (R.error, 0),
+    gradient: (R.error, no_gradient()), font: "", size: (R.error, 0.0),
+    weight: Weight.regular, italic: false, border: (R.error, 0.0),
+    border_color: (R.error, 0), role: Role.none, radius: 0.0,
+    opacity: 1.0, visible: true, float: (R.error, (0.0, 0.0)),
+    shadow: (R.error, no_shadow()))
+}
+
+// ---- Theme (step 106) ----
+//
+// A palette said once: five roles, each a `Look`, that `with_theme`
+// resolves into the concrete looks a tree carries. It is an explicit
+// value the application threads, never a cascade: no selector, no
+// ambient state, and the tree the reader sees is the tree the backend
+// paints.
+
+struct Theme {
+  def init(ink Look, fill Look, muted Look, accent Look, danger Look) {
+    self.ink = ink
+    self.fill = fill
+    self.muted = muted
+    self.accent = accent
+    self.danger = danger
+  }
+
+  def ink() Look {
+    return self.ink
+  }
+
+  def fill() Look {
+    return self.fill
+  }
+
+  def muted() Look {
+    return self.muted
+  }
+
+  def accent() Look {
+    return self.accent
+  }
+
+  def danger() Look {
+    return self.danger
+  }
+
+  def with_ink(l Look) Theme {
+    return Theme.new(ink: l, fill: self.fill, muted: self.muted,
+      accent: self.accent, danger: self.danger)
+  }
+
+  def with_fill(l Look) Theme {
+    return Theme.new(ink: self.ink, fill: l, muted: self.muted,
+      accent: self.accent, danger: self.danger)
+  }
+
+  def with_muted(l Look) Theme {
+    return Theme.new(ink: self.ink, fill: self.fill, muted: l,
+      accent: self.accent, danger: self.danger)
+  }
+
+  def with_accent(l Look) Theme {
+    return Theme.new(ink: self.ink, fill: self.fill, muted: self.muted,
+      accent: l, danger: self.danger)
+  }
+
+  def with_danger(l Look) Theme {
+    return Theme.new(ink: self.ink, fill: self.fill, muted: self.muted,
+      accent: self.accent, danger: l)
+  }
+}
+
+// A role's look: an ink sets the colour, a fill sets the ground.
+def theme_ink(packed Int64) Look {
+  return Look.new(color: (R.ok, packed), fill: (R.error, 0),
+    gradient: (R.error, no_gradient()), font: "", size: (R.error, 0.0),
+    weight: Weight.regular, italic: false, border: (R.error, 0.0),
+    border_color: (R.error, 0), role: Role.none, radius: 0.0,
+    opacity: 1.0, visible: true, float: (R.error, (0.0, 0.0)),
+    shadow: (R.error, no_shadow()))
+}
+
+def theme_fill(packed Int64) Look {
+  return Look.new(color: (R.error, 0), fill: (R.ok, packed),
+    gradient: (R.error, no_gradient()), font: "", size: (R.error, 0.0),
+    weight: Weight.regular, italic: false, border: (R.error, 0.0),
+    border_color: (R.error, 0), role: Role.none, radius: 0.0,
+    opacity: 1.0, visible: true, float: (R.error, (0.0, 0.0)),
+    shadow: (R.error, no_shadow()))
+}
+
+def theme_light() Theme {
+  return Theme.new(ink: theme_ink(0xFF1A1A1A),
+    fill: theme_fill(0xFFFFFFFF), muted: theme_ink(0xFF777777),
+    accent: theme_ink(0xFF3366CC), danger: theme_ink(0xFFCC3333))
+}
+
+def theme_dark() Theme {
+  return Theme.new(ink: theme_ink(0xFFF2F2F2),
+    fill: theme_fill(0xFF1E1E1E), muted: theme_ink(0xFFAAAAAA),
+    accent: theme_ink(0xFF66A3FF), danger: theme_ink(0xFFFF6666))
+}
+
+// The theme's own look for a role.
+def theme_look_of(t Theme, r Role) Look {
+  case r {
+    Role.ink then { return t.ink() }
+    Role.fill then { return t.fill() }
+    Role.muted then { return t.muted() }
+    Role.accent then { return t.accent() }
+    Role.danger then { return t.danger() }
+    Role.none then { return plain_look() }
+  }
+}
+
+// A role-bearing look resolved: the theme's colour and ground replace
+// the style's, the node's own type, border and the rest of its paint
+// facts stay. The role clears, so a second walk is idempotent.
+def resolve_role(t Theme, s Style) Style {
+  const r = s.look().role()
+  if r == Role.none {
+    return s
+  }
+  const by = theme_look_of(t, r)
+  const l = s.look()
+  return s.with_look(Look.new(color: by.color(), fill: by.fill(),
+    gradient: l.gradient(), font: l.font(), size: l.size(),
+    weight: l.weight(), italic: l.italic(), border: l.border(),
+    border_color: l.border_color(), role: Role.none, radius: l.radius(),
+    opacity: l.opacity(), visible: l.visible(), float: l.float(),
+    shadow: l.shadow()))
+}
+
+def theme_kids(t Theme, kids Array[Node]) Array[Node] {
+  const out = ArrayBuilder.new()
+  for var i = 0; i < kids.length(); i = i + 1 {
+    out.push(with_theme(t, kids[i]))
+  }
+  return out.to_array()
+}
+
+// Resolve every role in the tree once at build time (step 106). There is
+// no selector and no ambient theme: the tree the reader sees is the tree
+// a backend paints.
+def with_theme(t Theme, n Node) Node {
+  const s = resolve_role(t, n.style())
+  if n.is(Column) {
+    return Column.new(style: s, children: theme_kids(t, n.children()),
+      key: n.key())
+  }
+  if n.is(Row) {
+    return Row.new(style: s, children: theme_kids(t, n.children()),
+      key: n.key())
+  }
+  if n.is(Overlay) {
+    return Overlay.new(style: s, children: theme_kids(t, n.children()),
+      key: n.key())
+  }
+  if n.is(Scroll) {
+    return Scroll.new(style: s, children: theme_kids(t, n.children()),
+      key: n.key(), offset: n.offset(), event: n.event())
+  }
+  if n.is(Split) {
+    return Split.new(ratio: n.ratio(), axis: n.axis(), event: n.event(),
+      style: s, children: theme_kids(t, n.children()), key: n.key())
+  }
+  if n.is(Text) {
+    return Text.new(body: n.body(), style: s, mark: n.mark(),
+      key: n.key())
+  }
+  if n.is(Button) {
+    return Button.new(label: n.label(), event: n.event(), style: s,
+      key: n.key())
+  }
+  if n.is(TextInput) {
+    return TextInput.new(value: n.value(), event: n.event(), style: s,
+      key: n.key(), focused: n.focused(), caret: n.caret())
+  }
+  if n.is(Image) {
+    return Image.new(src: n.src(), style: s, key: n.key())
+  }
+  if n.is(Spacer) {
+    return Spacer.new(style: s, key: n.key())
+  }
+  if n.is(Canvas) {
+    return Canvas.new(ops: n.ops(), event: n.event(), style: s,
+      key: n.key())
+  }
+  return n
+}
+
+// Style is a typed value with a factory and `with_*` copies, because Emo
+// has no default parameters (E4009): `text("a")` for a two-parameter def
+// is refused, so the unstyled call is spelled `text("a", ui.style())`.
+// `(R, Float64)` carries "unset or a value" — `(R.ok, 12.0)` is a width,
+// `(R.error, 0.0)` is auto — and the slot is never read on the error
+// branch. Every layout property is the portable intersection the platforms
+// honor; the look rides one `Look` beside them (step 100).
+// How a text run treats the width it is given (step 105): the line as
+// authored, wrapped between words, or clipped with an ellipsis. A layout
+// value, so it rides `Style` beside `width`.
+enum Wrap { no_wrap, words, ellipsis }
+
+struct Style {
+  def init(padding Float64, gap Float64, align Align, grow Bool,
+           width (R, Float64), height (R, Float64), look Look,
+           wrap Wrap, insets (R, Insets), min_width (R, Float64),
+           max_width (R, Float64), min_height (R, Float64),
+           max_height (R, Float64), aspect (R, Float64), clip Bool,
+           text_align TextAlign) {
+    self.padding = padding
+    self.gap = gap
+    self.align = align
+    self.grow = grow
+    self.width = width
+    self.height = height
+    self.look = look
+    self.wrap = wrap
+    self.insets = insets
+    self.min_width = min_width
+    self.max_width = max_width
+    self.min_height = min_height
+    self.max_height = max_height
+    self.aspect = aspect
+    self.clip = clip
+    self.text_align = text_align
+  }
+
+  def padding() Float64 {
+    return self.padding
+  }
+
+  def gap() Float64 {
+    return self.gap
+  }
+
+  def align() Align {
+    return self.align
+  }
+
+  def grow() Bool {
+    return self.grow
+  }
+
+  def width() (R, Float64) {
+    return self.width
+  }
+
+  def height() (R, Float64) {
+    return self.height
+  }
+
+  def look() Look {
+    return self.look
+  }
+
+  def wrap() Wrap {
+    return self.wrap
+  }
+
+  // The rich style's layout facts (step 108). The insets are the
+  // padding on all four edges where set, and the uniform field is not
+  // read; the bounds cap and floor whatever the box measures; the
+  // aspect derives the unfixed axis; the clip is the container's
+  // overflow rule; the text alignment is how a run sits in its own box.
+  def insets() (R, Insets) {
+    return self.insets
+  }
+
+  def min_width() (R, Float64) {
+    return self.min_width
+  }
+
+  def max_width() (R, Float64) {
+    return self.max_width
+  }
+
+  def min_height() (R, Float64) {
+    return self.min_height
+  }
+
+  def max_height() (R, Float64) {
+    return self.max_height
+  }
+
+  def aspect() (R, Float64) {
+    return self.aspect
+  }
+
+  def clip() Bool {
+    return self.clip
+  }
+
+  def text_align() TextAlign {
+    return self.text_align
+  }
+
+  def color() (R, Int64) {
+    return self.look.color()
+  }
+
+  def fill() (R, Int64) {
+    return self.look.fill()
+  }
+
+  def gradient() (R, Gradient) {
+    return self.look.gradient()
+  }
+
+  def font() String {
+    return self.look.font()
+  }
+
+  def size() (R, Float64) {
+    return self.look.size()
+  }
+
+  def weight() Weight {
+    return self.look.weight()
+  }
+
+  def italic() Bool {
+    return self.look.italic()
+  }
+
+  def border() (R, Float64) {
+    return self.look.border()
+  }
+
+  def border_color() (R, Int64) {
+    return self.look.border_color()
+  }
+
+  def with_padding(p Float64) Style {
+    return Style.new(padding: p, gap: self.gap, align: self.align,
+      grow: self.grow, width: self.width, height: self.height,
+      look: self.look, wrap: self.wrap, insets: self.insets,
+      min_width: self.min_width, max_width: self.max_width,
+      min_height: self.min_height, max_height: self.max_height,
+      aspect: self.aspect, clip: self.clip, text_align: self.text_align)
+  }
+
+  def with_gap(g Float64) Style {
+    return Style.new(padding: self.padding, gap: g, align: self.align,
+      grow: self.grow, width: self.width, height: self.height,
+      look: self.look, wrap: self.wrap, insets: self.insets,
+      min_width: self.min_width, max_width: self.max_width,
+      min_height: self.min_height, max_height: self.max_height,
+      aspect: self.aspect, clip: self.clip, text_align: self.text_align)
+  }
+
+  def with_align(a Align) Style {
+    return Style.new(padding: self.padding, gap: self.gap, align: a,
+      grow: self.grow, width: self.width, height: self.height,
+      look: self.look, wrap: self.wrap, insets: self.insets,
+      min_width: self.min_width, max_width: self.max_width,
+      min_height: self.min_height, max_height: self.max_height,
+      aspect: self.aspect, clip: self.clip, text_align: self.text_align)
+  }
+
+  def with_grow(g Bool) Style {
+    return Style.new(padding: self.padding, gap: self.gap,
+      align: self.align, grow: g, width: self.width, height: self.height,
+      look: self.look, wrap: self.wrap, insets: self.insets,
+      min_width: self.min_width, max_width: self.max_width,
+      min_height: self.min_height, max_height: self.max_height,
+      aspect: self.aspect, clip: self.clip, text_align: self.text_align)
+  }
+
+  def with_width(w Float64) Style {
+    return Style.new(padding: self.padding, gap: self.gap,
+      align: self.align, grow: self.grow, width: (R.ok, w),
+      height: self.height, look: self.look, wrap: self.wrap,
+      insets: self.insets, min_width: self.min_width,
+      max_width: self.max_width, min_height: self.min_height,
+      max_height: self.max_height, aspect: self.aspect, clip: self.clip,
+      text_align: self.text_align)
+  }
+
+  def with_height(h Float64) Style {
+    return Style.new(padding: self.padding, gap: self.gap,
+      align: self.align, grow: self.grow, width: self.width,
+      height: (R.ok, h), look: self.look, wrap: self.wrap,
+      insets: self.insets, min_width: self.min_width,
+      max_width: self.max_width, min_height: self.min_height,
+      max_height: self.max_height, aspect: self.aspect, clip: self.clip,
+      text_align: self.text_align)
+  }
+
+  // The look's copies are one delegation now: each field's copy lives
+  // on `Look` (step 108), and the style hands its look over whole.
+  def with_color(packed Int64) Style {
+    return self.with_look(self.look.with_color(packed))
+  }
+
+  def with_fill(packed Int64) Style {
+    return self.with_look(self.look.with_fill(packed))
+  }
+
+  def with_font(family String) Style {
+    return self.with_look(self.look.with_font(family))
+  }
+
+  def with_size(px Float64) Style {
+    return self.with_look(self.look.with_size(px))
+  }
+
+  def with_weight(w Weight) Style {
+    return self.with_look(self.look.with_weight(w))
+  }
+
+  def with_italic(on Bool) Style {
+    return self.with_look(self.look.with_italic(on))
+  }
+
+  def with_border(px Float64) Style {
+    return self.with_look(self.look.with_border(px))
+  }
+
+  def with_border_color(packed Int64) Style {
+    return self.with_look(self.look.with_border_color(packed))
+  }
+
+  def with_gradient(g Gradient) Style {
+    return self.with_look(self.look.with_gradient(g))
+  }
+
+  def with_shadow(s Shadow) Style {
+    shadow_sane(s)
+    return self.with_look(self.look.with_shadow(s))
+  }
+
+  // The wrap mode's own copy.
+  def with_wrap(w Wrap) Style {
+    return Style.new(padding: self.padding, gap: self.gap,
+      align: self.align, grow: self.grow, width: self.width,
+      height: self.height, look: self.look, wrap: w, insets: self.insets,
+      min_width: self.min_width, max_width: self.max_width,
+      min_height: self.min_height, max_height: self.max_height,
+      aspect: self.aspect, clip: self.clip, text_align: self.text_align)
+  }
+
+  // The look's own copy (step 106): `with_theme` replaces a role-bearing
+  // look with the theme's concrete one this way.
+  def with_look(l Look) Style {
+    return Style.new(padding: self.padding, gap: self.gap,
+      align: self.align, grow: self.grow, width: self.width,
+      height: self.height, look: l, wrap: self.wrap, insets: self.insets,
+      min_width: self.min_width, max_width: self.max_width,
+      min_height: self.min_height, max_height: self.max_height,
+      aspect: self.aspect, clip: self.clip, text_align: self.text_align)
+  }
+
+  def with_role(r Role) Style {
+    return self.with_look(self.look.with_role(r))
+  }
+
+  // The rich style's own copies (step 108). The insets say all four
+  // edges and retire the uniform padding where they are set; the bounds
+  // refuse a negative edge and a crossing pair, naming both numbers, so
+  // a contradiction surfaces where it is written; the aspect refuses a
+  // ratio no box can measure.
+  def with_insets(i Insets) Style {
+    insets_sane(i.top(), i.right(), i.bottom(), i.left())
+    return Style.new(padding: self.padding, gap: self.gap,
+      align: self.align, grow: self.grow, width: self.width,
+      height: self.height, look: self.look, wrap: self.wrap,
+      insets: (R.ok, i), min_width: self.min_width,
+      max_width: self.max_width, min_height: self.min_height,
+      max_height: self.max_height, aspect: self.aspect, clip: self.clip,
+      text_align: self.text_align)
+  }
+
+  def with_min_width(w Float64) Style {
+    if w < 0.0 {
+      raise Exception.new(
+        message: "ui.style: min_width cannot be negative")
+    }
+    case self.max_width {
+      (R.ok, m) then {
+        if w > m {
+          raise Exception.new(message:
+            "ui.style: min_width ${w} sits above the style's max_width ${m}")
+        }
+      }
+      (R.error, _) then { }
+    }
+    return Style.new(padding: self.padding, gap: self.gap,
+      align: self.align, grow: self.grow, width: self.width,
+      height: self.height, look: self.look, wrap: self.wrap,
+      insets: self.insets, min_width: (R.ok, w),
+      max_width: self.max_width, min_height: self.min_height,
+      max_height: self.max_height, aspect: self.aspect, clip: self.clip,
+      text_align: self.text_align)
+  }
+
+  def with_max_width(w Float64) Style {
+    if w < 0.0 {
+      raise Exception.new(
+        message: "ui.style: max_width cannot be negative")
+    }
+    case self.min_width {
+      (R.ok, m) then {
+        if w < m {
+          raise Exception.new(message:
+            "ui.style: max_width ${w} sits below the style's min_width ${m}")
+        }
+      }
+      (R.error, _) then { }
+    }
+    return Style.new(padding: self.padding, gap: self.gap,
+      align: self.align, grow: self.grow, width: self.width,
+      height: self.height, look: self.look, wrap: self.wrap,
+      insets: self.insets, min_width: self.min_width,
+      max_width: (R.ok, w), min_height: self.min_height,
+      max_height: self.max_height, aspect: self.aspect, clip: self.clip,
+      text_align: self.text_align)
+  }
+
+  def with_min_height(h Float64) Style {
+    if h < 0.0 {
+      raise Exception.new(
+        message: "ui.style: min_height cannot be negative")
+    }
+    case self.max_height {
+      (R.ok, m) then {
+        if h > m {
+          raise Exception.new(message:
+            "ui.style: min_height ${h} sits above the style's max_height ${m}")
+        }
+      }
+      (R.error, _) then { }
+    }
+    return Style.new(padding: self.padding, gap: self.gap,
+      align: self.align, grow: self.grow, width: self.width,
+      height: self.height, look: self.look, wrap: self.wrap,
+      insets: self.insets, min_width: self.min_width,
+      max_width: self.max_width, min_height: (R.ok, h),
+      max_height: self.max_height, aspect: self.aspect, clip: self.clip,
+      text_align: self.text_align)
+  }
+
+  def with_max_height(h Float64) Style {
+    if h < 0.0 {
+      raise Exception.new(
+        message: "ui.style: max_height cannot be negative")
+    }
+    case self.min_height {
+      (R.ok, m) then {
+        if h < m {
+          raise Exception.new(message:
+            "ui.style: max_height ${h} sits below the style's min_height ${m}")
+        }
+      }
+      (R.error, _) then { }
+    }
+    return Style.new(padding: self.padding, gap: self.gap,
+      align: self.align, grow: self.grow, width: self.width,
+      height: self.height, look: self.look, wrap: self.wrap,
+      insets: self.insets, min_width: self.min_width,
+      max_width: self.max_width, min_height: self.min_height,
+      max_height: (R.ok, h), aspect: self.aspect, clip: self.clip,
+      text_align: self.text_align)
+  }
+
+  def with_aspect(r Float64) Style {
+    if r <= 0.0 {
+      raise Exception.new(message:
+        "ui.style: the aspect ratio must be above zero, not ${r}")
+    }
+    return Style.new(padding: self.padding, gap: self.gap,
+      align: self.align, grow: self.grow, width: self.width,
+      height: self.height, look: self.look, wrap: self.wrap,
+      insets: self.insets, min_width: self.min_width,
+      max_width: self.max_width, min_height: self.min_height,
+      max_height: self.max_height, aspect: (R.ok, r), clip: self.clip,
+      text_align: self.text_align)
+  }
+
+  // The container's overflow rule: children paint only inside the frame
+  // where the painter can cut them. A leaf is painted whole, so a
+  // backend that paints leaves at absolute frames lets it alone rather
+  // than drop a half-visible child.
+  def with_clip(on Bool) Style {
+    return Style.new(padding: self.padding, gap: self.gap,
+      align: self.align, grow: self.grow, width: self.width,
+      height: self.height, look: self.look, wrap: self.wrap,
+      insets: self.insets, min_width: self.min_width,
+      max_width: self.max_width, min_height: self.min_height,
+      max_height: self.max_height, aspect: self.aspect, clip: on,
+      text_align: self.text_align)
+  }
+
+  // How a run of text sits inside its own box; the container's `align`
+  // still places the box itself.
+  def with_text_align(a TextAlign) Style {
+    return Style.new(padding: self.padding, gap: self.gap,
+      align: self.align, grow: self.grow, width: self.width,
+      height: self.height, look: self.look, wrap: self.wrap,
+      insets: self.insets, min_width: self.min_width,
+      max_width: self.max_width, min_height: self.min_height,
+      max_height: self.max_height, aspect: self.aspect, clip: self.clip,
+      text_align: a)
+  }
+
+  def role() Role {
+    return self.look.role()
+  }
+
+  def radius() Float64 {
+    return self.look.radius()
+  }
+
+  def opacity() Float64 {
+    return self.look.opacity()
+  }
+
+  def visible() Bool {
+    return self.look.visible()
+  }
+
+  def with_radius(r Float64) Style {
+    return self.with_look(self.look.with_radius(r))
+  }
+
+  def with_opacity(a Float64) Style {
+    return self.with_look(self.look.with_opacity(a))
+  }
+
+  def with_visible(on Bool) Style {
+    return self.with_look(self.look.with_visible(on))
+  }
+
+  def float() (R, (Float64, Float64)) {
+    return self.look.float()
+  }
+
+  def shadow() (R, Shadow) {
+    return self.look.shadow()
+  }
+
+  def with_float(x Float64, y Float64) Style {
+    return self.with_look(self.look.with_float(x, y))
+  }
+}
+
+def style() Style {
+  return Style.new(padding: 0.0, gap: 0.0, align: Align.start, grow: false,
+    width: (R.error, 0.0), height: (R.error, 0.0), look: plain_look(),
+    wrap: Wrap.no_wrap, insets: (R.error, no_insets()),
+    min_width: (R.error, 0.0), max_width: (R.error, 0.0),
+    min_height: (R.error, 0.0), max_height: (R.error, 0.0),
+    aspect: (R.error, 0.0), clip: false, text_align: TextAlign.start)
+}
+
+// A run of text's width at a size, as the portable estimate: 0.6 of the
+// size per code point, the approximation the native box models already
+// use — a UTF-8 continuation byte (10xxxxxx) is no character of its own.
+// It is an estimate, not a metric — a backend's real font metrics are its
+// own to tighten — but it is the constant a box follows its type with, so
+// a `size`d label measurably widens the box it sits in (step 100).
+def text_width(body String, size Float64) Float64 {
+  const bs = body.to_bytes()
+  var n = 0
+  var i = 0
+  while i < bs.length() {
+    if (bs.get(i) & 192) != 128 {
+      n = n + 1
+    }
+    i = i + 1
+  }
+  return n.to_float64() * size * 0.6
+}
+
+// The spine: an interface plus concrete structs with typed props, so
+// `Array[Node]` holds anything and each prop is checked at construction.
+// It names itself in `children()`, which the checker accepts. A backend
+// narrows with `is()` — it knows the core structs and its own platform's,
+// and that union is its dispatch table.
+interface Node {
+  def style() Style
+  def children() Array[Node]
+}
+
+struct Column {
+  def init(style Style, children Array[Node], key String) {
+    self.style = style
+    self.children = children
+    self.key = key
+  }
+
+  def style() Style {
+    return self.style
+  }
+
+  def children() Array[Node] {
+    return self.children
+  }
+
+  def key() String {
+    return self.key
+  }
+}
+
+struct Row {
+  def init(style Style, children Array[Node], key String) {
+    self.style = style
+    self.children = children
+    self.key = key
+  }
+
+  def style() Style {
+    return self.style
+  }
+
+  def children() Array[Node] {
+    return self.children
+  }
+
+  def key() String {
+    return self.key
+  }
+}
+
+// `Overlay` stacks its children in one frame, in draw order: the last is on
+// top. A tooltip, a scrim, a dialog — where a column would stack, an overlay
+// shares the frame (step 101).
+struct Overlay {
+  def init(style Style, children Array[Node], key String) {
+    self.style = style
+    self.children = children
+    self.key = key
+  }
+
+  def style() Style {
+    return self.style
+  }
+
+  def children() Array[Node] {
+    return self.children
+  }
+
+  def key() String {
+    return self.key
+  }
+}
+
+enum SplitAxis { horizontal, vertical }
+
+// `Split` puts two children on one axis, divided at `ratio` (0..1 of the
+// axis): `first` gets the ratio's share, `second` the rest. `axis` says
+// which way the divider runs — `horizontal` splits left/right (a vertical
+// divider), `vertical` splits top/bottom. The drag is the pointer's: the
+// divider carries an event tag, and the application reads the drag to set a
+// new ratio (step 101).
+struct Split {
+  def init(ratio Float64, axis SplitAxis, event Int64, style Style,
+           children Array[Node], key String) {
+    self.ratio = ratio
+    self.axis = axis
+    self.event = event
+    self.style = style
+    self.children = children
+    self.key = key
+  }
+
+  def ratio() Float64 {
+    return self.ratio
+  }
+
+  def axis() SplitAxis {
+    return self.axis
+  }
+
+  def event() Int64 {
+    return self.event
+  }
+
+  def style() Style {
+    return self.style
+  }
+
+  def children() Array[Node] {
+    return self.children
+  }
+
+  def key() String {
+    return self.key
+  }
+}
+
+// A viewport: a vertical box whose content sits at an offset and is clipped
+// to the viewport's frame. The offset is a value — unset is the origin — so
+// the scroll position lives in the model, as focus does (step 101).
+struct Scroll {
+  def init(style Style, children Array[Node], key String,
+           offset (R, (Float64, Float64)), event Int64) {
+    self.style = style
+    self.children = children
+    self.key = key
+    self.offset = offset
+    self.event = event
+  }
+
+  def style() Style {
+    return self.style
+  }
+
+  def children() Array[Node] {
+    return self.children
+  }
+
+  def key() String {
+    return self.key
+  }
+
+  def offset() (R, (Float64, Float64)) {
+    return self.offset
+  }
+
+  // The pointer tag a wheel over the viewport lands on (step 104), or -1
+  // when the viewport takes no gesture. The app registers it with
+  // `on_pointer`, as it does a canvas's.
+  def event() Int64 {
+    return self.event
+  }
+}
+
+struct Text {
+  def init(body String, style Style, mark Int64, key String) {
+    self.body = body
+    self.style = style
+    self.mark = mark
+    self.key = key
+  }
+
+  def style() Style {
+    return self.style
+  }
+
+  def children() Array[Node] {
+    return []
+  }
+
+  def key() String {
+    return self.key
+  }
+
+  def body() String {
+    return self.body
+  }
+
+  // The mark (emo-desktop M35): the byte span a backend that carries
+  // the vocabulary paints behind the body — the framebuffer's
+  // selection highlight. -1 is no mark; the pack is the start above,
+  // the length below. Every other backend paints the body plain: the
+  // mark is the one property a backend may ignore, because a selection
+  // is the painter's concern and no layout depends on it.
+  def mark() Int64 {
+    return self.mark
+  }
+}
+
+// A button carries an event tag, never a closure: closures cannot cross
+// the FFI (E4200), so `update` stays typed Emo-side while the backend
+// only ever sees the `Int64` the tag registry handed out
+// (docs/emo-ui.md, Layer 5).
+struct Button {
+  def init(label String, event Int64, style Style, key String) {
+    self.label = label
+    self.event = event
+    self.style = style
+    self.key = key
+  }
+
+  def style() Style {
+    return self.style
+  }
+
+  def children() Array[Node] {
+    return []
+  }
+
+  def key() String {
+    return self.key
+  }
+
+  def label() String {
+    return self.label
+  }
+
+  def event() Int64 {
+    return self.event
+  }
+}
+
+// A text input carries the tag typed text delivers under, the tag
+// `on_text` registered for it. The field's text is the model's value;
+// while the person is typing, a backend that owns the widget keeps the
+// keystrokes in the widget and delivers them through this tag, and the
+// next render's value — now the model's answer — is written back only
+// where it differs. -1 is a display-only field, the mark's convention.
+// A text field. `focused` says the application wants this field to hold
+// the keyboard, and `caret` is a byte offset the backend places (a
+// collapsed selection) — `-1` leaves the widget's own caret alone. Both
+// are values, so the diff keeps the widget and the backend applies the
+// change (step 98).
+struct TextInput {
+  def init(value String, event Int64, style Style, key String,
+           focused Bool, caret Int64) {
+    self.value = value
+    self.event = event
+    self.style = style
+    self.key = key
+    self.focused = focused
+    self.caret = caret
+  }
+
+  def focused() Bool {
+    return self.focused
+  }
+
+  def caret() Int64 {
+    return self.caret
+  }
+
+  def style() Style {
+    return self.style
+  }
+
+  def children() Array[Node] {
+    return []
+  }
+
+  def key() String {
+    return self.key
+  }
+
+  def value() String {
+    return self.value
+  }
+
+  def event() Int64 {
+    return self.event
+  }
+}
+
+struct Image {
+  def init(src String, style Style, key String) {
+    self.src = src
+    self.style = style
+    self.key = key
+  }
+
+  def style() Style {
+    return self.style
+  }
+
+  def children() Array[Node] {
+    return []
+  }
+
+  def key() String {
+    return self.key
+  }
+
+  def src() String {
+    return self.src
+  }
+}
+
+struct Spacer {
+  def init(style Style, key String) {
+    self.style = style
+    self.key = key
+  }
+
+  def style() Style {
+    return self.style
+  }
+
+  def children() Array[Node] {
+    return []
+  }
+
+  def key() String {
+    return self.key
+  }
+}
+
+// A canvas (step 96): a leaf whose value is a drawing — the scene ops
+// painted at the node's frame, in the scene's canvas-local coordinates.
+// The event tag is where a pointer event lands (step 97); -1 is no
+// event, the field's and the mark's convention. The node carries its
+// ops, so a backend with nothing to keep repaints it whole.
+struct Canvas {
+  def init(ops Array[scene.Op], event Int64, style Style, key String) {
+    self.ops = ops
+    self.event = event
+    self.style = style
+    self.key = key
+  }
+
+  def style() Style {
+    return self.style
+  }
+
+  def children() Array[Node] {
+    return []
+  }
+
+  def key() String {
+    return self.key
+  }
+
+  def ops() Array[scene.Op] {
+    return self.ops
+  }
+
+  def event() Int64 {
+    return self.event
+  }
+}
+
+// The primitives are lowercase defs and take their children positionally;
+// `.new` never appears in a tree. Names are convergent across the
+// platform packages, so a component built from these compiles on all of
+// them (docs/emo-ui.md, C3–C4).
+def column(children Array[Node], style Style) Node {
+  return Column.new(style: style, children: children, key: "")
+}
+
+def row(children Array[Node], style Style) Node {
+  return Row.new(style: style, children: children, key: "")
+}
+
+def scroll(children Array[Node], style Style) Node {
+  return Scroll.new(style: style, children: children, key: "",
+    offset: (R.error, (0.0, 0.0)), event: 0 - 1)
+}
+
+// A viewport whose content sits at `(dx, dy)`: a `Scroll` with its offset
+// set. The offset is the model's value; a backend clips the content to the
+// viewport's frame.
+def scrolled(children Array[Node], dx Float64, dy Float64,
+             style Style) Node {
+  return Scroll.new(style: style, children: children, key: "",
+    offset: (R.ok, (dx, dy)), event: 0 - 1)
+}
+
+// A viewport that also takes a wheel: `event` is the pointer tag a wheel
+// over its frame lands on, so the model owns the offset it moves.
+def scrolled_event(children Array[Node], dx Float64, dy Float64,
+                   event Int64, style Style) Node {
+  return Scroll.new(style: style, children: children, key: "",
+    offset: (R.ok, (dx, dy)), event: event)
+}
+
+// Move a viewport's offset by a wheel's deltas, keeping whatever the
+// `(R, point)` already carries.
+def scroll_by(offset (R, (Float64, Float64)), dx Float64,
+              dy Float64) (R, (Float64, Float64)) {
+  var ox = 0.0
+  var oy = 0.0
+  case offset {
+    (R.ok, p) then {
+      const (x, y) = p
+      ox = x
+      oy = y
+    }
+    (R.error, _) then { }
+  }
+  return (R.ok, (ox + dx, oy + dy))
+}
+
+// Clamp an offset to a content's own extent: [0, max]. A negative max is
+// no room, which clamps to the origin.
+def scroll_clamp(offset (R, (Float64, Float64)), max_x Float64,
+                 max_y Float64) (R, (Float64, Float64)) {
+  const (R.ok, p) = scroll_by(offset, 0.0, 0.0)
+  const (x, y) = p
+  var cx = x
+  var cy = y
+  if cx < 0.0 {
+    cx = 0.0
+  }
+  if cy < 0.0 {
+    cy = 0.0
+  }
+  if cx > max_x {
+    cx = max_x
+  }
+  if cy > max_y {
+    cy = max_y
+  }
+  return (R.ok, (cx, cy))
+}
+
+def overlay(children Array[Node], style Style) Node {
+  return Overlay.new(style: style, children: children, key: "")
+}
+
+def split(first Node, second Node, ratio Float64, axis SplitAxis,
+          event Int64, style Style) Node {
+  return Split.new(ratio: ratio, axis: axis, event: event, style: style,
+    children: [first, second], key: "")
+}
+
+def text(body String, style Style) Node {
+  return Text.new(body: body, style: style, mark: 0 - 1, key: "")
+}
+
+// A paragraph: the one text node with `Wrap.words`, so a long body breaks
+// between words in the width its container gives it (step 105).
+def paragraph(body String, style Style) Node {
+  return Text.new(body: body, style: style.with_wrap(Wrap.words),
+    mark: 0 - 1, key: "")
+}
+
+// A text whose byte span `[start, start + len)` a backend may paint
+// behind the body — the selection's highlight (emo-desktop M35). The
+// indices are the body's own bytes; a backend that does not carry the
+// vocabulary paints the body plain, which is every backend but the
+// framebuffer's.
+def marked_text(body String, start Int64, len Int64, style Style) Node {
+  return Text.new(body: body, style: style,
+    mark: (start << 32) | (len & 4294967295), key: "")
+}
+
+def button(label String, event Int64, style Style) Node {
+  return Button.new(label: label, event: event, style: style, key: "")
+}
+
+def text_input(value String, event Int64, style Style) Node {
+  return TextInput.new(value: value, event: event, style: style, key: "",
+    focused: false, caret: 0 - 1)
+}
+
+// A field the application wants focused (step 98). `caret` is a byte
+// offset to place, or -1 to leave the widget's own caret alone.
+def focused_input(value String, event Int64, caret Int64, style Style) Node {
+  return TextInput.new(value: value, event: event, style: style, key: "",
+    focused: true, caret: caret)
+}
+
+def image(src String, style Style) Node {
+  return Image.new(src: src, style: style, key: "")
+}
+
+def spacer(style Style) Node {
+  return Spacer.new(style: style, key: "")
+}
+
+// A drawing at a node's frame. The scene is canvas-local pixels; the
+// painter clips to the frame. `event` is the pointer target (step 97),
+// -1 for a canvas nothing points at.
+def canvas(ops Array[scene.Op], event Int64, style Style) Node {
+  return Canvas.new(ops: ops, event: event, style: style, key: "")
+}
+
+// ---- Keys and the retained diff ----
+//
+// A tree is rebuilt on every event, so a backend that keeps its widgets
+// — AppKit, GTK, the DOM — has to know which old node each new node
+// continues; that is what lets a control keep its focus, and a list its
+// scroll position, across a render. `diff` answers that once, for every
+// backend: a `Patch` for each slot of the new tree, beside the node that
+// fills it.
+//
+// Identity is position and kind. A child without a key continues the
+// unkeyed child that held its position among its unkeyed siblings — the
+// n-th unkeyed child of the old list — when the two are of the same
+// struct; a key overrides position, continuing the old child with the
+// same key wherever it moved. The key is the node's own, set with
+// `keyed`: identity is not a style, and a platform's own nodes carry no
+// key and are never the same kind as anything, so they are rebuilt every
+// frame — as every node was before the diff existed.
+
+// The node it is given, carrying a key. The core's structs are the ones
+// it knows, each by its own fields; the children are the same array the
+// node held.
+def keyed(key String, n Node) Node {
+  if n.is(Text) {
+    return Text.new(body: n.body(), style: n.style(), mark: n.mark(), key: key)
+  }
+  if n.is(Button) {
+    return Button.new(label: n.label(), event: n.event(), style: n.style(),
+      key: key)
+  }
+  if n.is(TextInput) {
+    return TextInput.new(value: n.value(), event: n.event(), style: n.style(),
+      key: key, focused: n.focused(), caret: n.caret())
+  }
+  if n.is(Image) {
+    return Image.new(src: n.src(), style: n.style(), key: key)
+  }
+  if n.is(Spacer) {
+    return Spacer.new(style: n.style(), key: key)
+  }
+  if n.is(Canvas) {
+    return Canvas.new(ops: n.ops(), event: n.event(), style: n.style(),
+      key: key)
+  }
+  if n.is(Column) {
+    return Column.new(style: n.style(), children: n.children(), key: key)
+  }
+  if n.is(Row) {
+    return Row.new(style: n.style(), children: n.children(), key: key)
+  }
+  if n.is(Scroll) {
+    return Scroll.new(style: n.style(), children: n.children(), key: key,
+      offset: n.offset(), event: n.event())
+  }
+  if n.is(Overlay) {
+    return Overlay.new(style: n.style(), children: n.children(), key: key)
+  }
+  if n.is(Split) {
+    return Split.new(ratio: n.ratio(), axis: n.axis(), event: n.event(),
+      style: n.style(), children: n.children(), key: key)
+  }
+  // A node struct this walk does not know cannot be copied, and handing
+  // it back unkeyed would be a silent fallback: the key would not exist.
+  raise Exception.new(message: "ui.keyed: this node struct is not one of the core's")
+}
+
+// The same core struct, which is what a kept widget can show again.
+def same_kind(a Node, b Node) Bool {
+  if a.is(Text) {
+    return b.is(Text)
+  }
+  if a.is(Button) {
+    return b.is(Button)
+  }
+  if a.is(TextInput) {
+    return b.is(TextInput)
+  }
+  if a.is(Image) {
+    return b.is(Image)
+  }
+  if a.is(Spacer) {
+    return b.is(Spacer)
+  }
+  if a.is(Canvas) {
+    return b.is(Canvas)
+  }
+  if a.is(Column) {
+    return b.is(Column)
+  }
+  if a.is(Row) {
+    return b.is(Row)
+  }
+  if a.is(Scroll) {
+    return b.is(Scroll)
+  }
+  if a.is(Overlay) {
+    return b.is(Overlay)
+  }
+  if a.is(Split) {
+    return b.is(Split)
+  }
+  return false
+}
+
+// A node's key; "" when it has none or is not one of the core's.
+def key_of(n Node) String {
+  if n.is(Text) {
+    return n.key()
+  }
+  if n.is(Button) {
+    return n.key()
+  }
+  if n.is(TextInput) {
+    return n.key()
+  }
+  if n.is(Image) {
+    return n.key()
+  }
+  if n.is(Spacer) {
+    return n.key()
+  }
+  if n.is(Canvas) {
+    return n.key()
+  }
+  if n.is(Column) {
+    return n.key()
+  }
+  if n.is(Row) {
+    return n.key()
+  }
+  if n.is(Scroll) {
+    return n.key()
+  }
+  if n.is(Overlay) {
+    return n.key()
+  }
+  if n.is(Split) {
+    return n.key()
+  }
+  return ""
+}
+
+// One slot of a retained diff: a node of the new tree and where it came
+// from. `kept` says the widget a backend holds for `old` continues as
+// this node's — the same struct at the same identity. A slot that is not
+// kept is new, when `old` is an error, or replaced, when `old` is the
+// node it displaces. `was` is the old child's index among the old
+// children (-1 for a new one). `path` and `from` are the slot's address
+// in the new tree and in the old one — the root is "", a child appends
+// its index — so a backend that holds its widgets in a flat table has a
+// name to keep them under. `kids` is the new children, in order.
+struct Patch {
+  def init(node Node, old (R, Node), kept Bool, was Int64, path String,
+           from String, kids Array[Patch]) {
+    self.node = node
+    self.old = old
+    self.kept = kept
+    self.was = was
+    self.path = path
+    self.from = from
+    self.kids = kids
+  }
+
+  def node() Node {
+    return self.node
+  }
+
+  def old() (R, Node) {
+    return self.old
+  }
+
+  def kept() Bool {
+    return self.kept
+  }
+
+  def was() Int64 {
+    return self.was
+  }
+
+  def path() String {
+    return self.path
+  }
+
+  def from() String {
+    return self.from
+  }
+
+  def kids() Array[Patch] {
+    return self.kids
+  }
+}
+
+// The old children a diff's node no longer names, ascending by their old
+// index — the children of a kept container that no new child keeps or
+// replaces. A backend removes them in the reverse order, so each index
+// still names the child it did.
+def gone(p Patch) Array[Int64] {
+  case p.old() {
+    (R.error, _) then { return [] }
+    (R.ok, was_node) then {
+      const olds = was_node.children()
+      const out = ArrayBuilder.new()
+      for var i = 0; i < olds.length(); i = i + 1 {
+        if !named_at(p.kids(), i) {
+          out.push(i)
+        }
+      }
+      return out.to_array()
+    }
+  }
+}
+
+// Whether one of a diff's children names the old child at `i`: the child
+// it keeps, or the one it replaces and so drops there itself.
+def named_at(kids Array[Patch], i Int64) Bool {
+  for var j = 0; j < kids.length(); j = j + 1 {
+    if kids[j].was() == i {
+      return true
+    }
+  }
+  return false
+}
+
+// The old tree against the new one: a `Patch` for the root, its children
+// below it.
+def diff(old Node, next Node) Patch {
+  return diff_at((R.ok, old), next, -1, "", "")
+}
+
+// A tree as its own diff, every slot new: what a first render is laid
+// out against, which is nothing.
+def fresh(next Node) Patch {
+  return diff_at((R.error, next), next, -1, "", "")
+}
+
+// One slot. A kept container plans its children against the old ones; a
+// slot that is not kept is whole — every node below it is new, whatever
+// stood there.
+def diff_at(old (R, Node), next Node, was Int64, path String,
+            from String) Patch {
+  const kids = next.children()
+  case old {
+    (R.ok, was_node) then {
+      if same_kind(was_node, next) {
+        const olds = was_node.children()
+        const plan = plan_kids(olds, kids)
+        return Patch.new(node: next, old: old, kept: true, was: was,
+          path: path, from: from, kids: diff_kids(olds, kids, plan, path,
+            from))
+      }
+      return Patch.new(node: next, old: old, kept: false, was: was,
+        path: path, from: "", kids: diff_kids([], kids, plan_kids([], kids),
+          path, ""))
+    }
+    (R.error, _) then { }
+  }
+  return Patch.new(node: next, old: old, kept: false, was: -1, path: path,
+    from: "", kids: diff_kids([], kids, plan_kids([], kids), path, ""))
+}
+
+def diff_kids(olds Array[Node], kids Array[Node], plan Array[Int64],
+              path String, from String) Array[Patch] {
+  const out = ArrayBuilder.new()
+  for var j = 0; j < kids.length(); j = j + 1 {
+    const i = plan[j]
+    const at = path + "/" + j.to_string()
+    if i >= 0 {
+      out.push(diff_at((R.ok, olds[i]), kids[j], i, at,
+        from + "/" + i.to_string()))
+    } else {
+      out.push(diff_at((R.error, kids[j]), kids[j], -1, at, ""))
+    }
+  }
+  return out.to_array()
+}
+
+// Which old child each new child names, by identity: one entry per new
+// child, the old child's index or -1 for a child that is new. The keyed
+// children claim theirs first, by key; the unkeyed then take their
+// position among the unkeyed, which a keyed sibling's arrival or
+// departure leaves alone. Whether the child named continues — the same
+// struct — is `diff_at`'s to say: a position whose struct changed names
+// the child it displaces.
+def plan_kids(olds Array[Node], kids Array[Node]) Array[Int64] {
+  const out = ArrayBuilder.new()
+  const taken = ArrayBuilder.new()
+  for var j = 0; j < kids.length(); j = j + 1 {
+    const k = key_of(kids[j])
+    if k == "" {
+      out.push(-1)
+    } else {
+      // Two children under one key would name one widget twice.
+      if has_key_before(kids, j, k, 0) {
+        raise Exception.new(message:
+          "ui.diff: two children of one node share the key \"${k}\"")
+      }
+      const i = keyed_at(olds, k, taken.to_array(), 0)
+      out.push(i)
+      if i >= 0 {
+        taken.push(i)
+      }
+    }
+  }
+  const plan = out.to_array()
+  var u = 0
+  for var j = 0; j < kids.length(); j = j + 1 {
+    if key_of(kids[j]) == "" {
+      plan[j] = unkeyed_at(olds, u, 0, 0)
+      u = u + 1
+    }
+  }
+  return plan
+}
+
+// Whether a key appears among the children before `j`.
+def has_key_before(kids Array[Node], j Int64, k String, i Int64) Bool {
+  if i >= j {
+    return false
+  }
+  if key_of(kids[i]) == k {
+    return true
+  }
+  return has_key_before(kids, j, k, i + 1)
+}
+
+// The old child that carries the key, the first one not yet named; -1
+// when there is none.
+def keyed_at(olds Array[Node], k String, taken Array[Int64],
+             i Int64) Int64 {
+  if i >= olds.length() {
+    return -1
+  }
+  if key_of(olds[i]) == k {
+    if !has(taken, i, 0) {
+      return i
+    }
+  }
+  return keyed_at(olds, k, taken, i + 1)
+}
+
+// The index of the `u`-th unkeyed old child; -1 when there is none.
+def unkeyed_at(olds Array[Node], u Int64, seen Int64, i Int64) Int64 {
+  if i >= olds.length() {
+    return -1
+  }
+  if key_of(olds[i]) == "" {
+    if seen == u {
+      return i
+    }
+    return unkeyed_at(olds, u, seen + 1, i + 1)
+  }
+  return unkeyed_at(olds, u, seen, i + 1)
+}
+
+def has(xs Array[Int64], x Int64, i Int64) Bool {
+  if i >= xs.length() {
+    return false
+  }
+  if xs[i] == x {
+    return true
+  }
+  return has(xs, x, i + 1)
+}
+
+// ---- The key vocabulary ----
+//
+// One number per key, shared by the backends that translate a device's
+// reports and the applications that read them — the raw loop's message
+// and the focused field's delivery are the same numbers. A printable key is its
+// own byte, and the ASCII control codes a Ctrl chord produces are the
+// chords' bytes (`Ctrl+Q` is 17, `Ctrl+S` is 19); every key that has no
+// byte — the arrows, Home and End — is a number above 255, so no
+// serial byte and no printable key can ever be mistaken for one. The
+// vocabulary is the core's because it is a contract, not a layout: the
+// keys' placement and the shift level are the backend's (the desktop's
+// seat speaks the US layout), the meanings are these.
+def key_backspace() Int64 {
+  return 8
+}
+
+def key_tab() Int64 {
+  return 9
+}
+
+def key_enter() Int64 {
+  return 10
+}
+
+def key_quit() Int64 {
+  return 17
+}
+
+def key_escape() Int64 {
+  return 27
+}
+
+def key_delete() Int64 {
+  return 127
+}
+
+def key_left() Int64 {
+  return 1001
+}
+
+def key_right() Int64 {
+  return 1002
+}
+
+def key_up() Int64 {
+  return 1003
+}
+
+def key_down() Int64 {
+  return 1004
+}
+
+def key_home() Int64 {
+  return 1005
+}
+
+def key_end() Int64 {
+  return 1006
+}
+
+// The selection's extension keys (emo-desktop M35): Shift with a
+// movement. A seat that tracks the modifier answers these in place of
+// the movement's own number, so an application tells an extending move
+// from a collapsing one without seeing the modifier itself.
+def key_shift_left() Int64 {
+  return 1011
+}
+
+def key_shift_right() Int64 {
+  return 1012
+}
+
+def key_shift_up() Int64 {
+  return 1013
+}
+
+def key_shift_down() Int64 {
+  return 1014
+}
+
+def key_shift_home() Int64 {
+  return 1015
+}
+
+def key_shift_end() Int64 {
+  return 1016
+}
+
+// Shift-Tab (step 98): the backward move through the application's
+// focus order. Its own number, because a key carries no modifier.
+def key_shift_tab() Int64 {
+  return 1017
+}
+
+// The rest of the extended keyboard: the page keys a scrolled list
+// reads, Insert, and the function keys. Numbers above 255 like the
+// rest, in one run after Shift-Tab, so a backend that decodes them
+// hands over numbers no byte and no printable key can be.
+def key_page_up() Int64 {
+  return 1018
+}
+
+def key_page_down() Int64 {
+  return 1019
+}
+
+def key_insert() Int64 {
+  return 1020
+}
+
+def key_f1() Int64 {
+  return 1021
+}
+
+def key_f2() Int64 {
+  return 1022
+}
+
+def key_f3() Int64 {
+  return 1023
+}
+
+def key_f4() Int64 {
+  return 1024
+}
+
+def key_f5() Int64 {
+  return 1025
+}
+
+def key_f6() Int64 {
+  return 1026
+}
+
+def key_f7() Int64 {
+  return 1027
+}
+
+def key_f8() Int64 {
+  return 1028
+}
+
+def key_f9() Int64 {
+  return 1029
+}
+
+def key_f10() Int64 {
+  return 1030
+}
+
+def key_f11() Int64 {
+  return 1031
+}
+
+def key_f12() Int64 {
+  return 1032
+}
+
+// ---- The focus order (step 98) ----
+//
+// Focus is application state, so the order is the application's list.
+// `next` and `prev` wrap, and a current name the list does not hold
+// starts at the first (or last) entry — a stale name never strands the
+// keyboard.
+def next_focus(names Array[String], current String) String {
+  if names.length() == 0 {
+    return current
+  }
+  for var i = 0; i < names.length(); i = i + 1 {
+    if names[i] == current {
+      return names[(i + 1) % names.length()]
+    }
+  }
+  return names[0]
+}
+
+def prev_focus(names Array[String], current String) String {
+  if names.length() == 0 {
+    return current
+  }
+  for var i = 0; i < names.length(); i = i + 1 {
+    if names[i] == current {
+      if i == 0 {
+        return names[names.length() - 1]
+      }
+      return names[i - 1]
+    }
+  }
+  return names[names.length() - 1]
+}
+
+// ---- The pointer vocabulary (step 97) ----
+//
+// A pointer event is its kind, its point (local to the canvas that
+// received it), its deltas — a drag's movement, a wheel's scroll — and
+// the modifier bits. The numbers are a contract like the keys': a
+// backend translates its toolkit's event and an application reads these,
+// never a platform's own number. Kinds start at 1 so that 0 can mean "no
+// pointer event" in a scripted step.
+def pointer_move() Int64 {
+  return 1
+}
+
+def pointer_down() Int64 {
+  return 2
+}
+
+def pointer_up() Int64 {
+  return 3
+}
+
+def pointer_wheel() Int64 {
+  return 4
+}
+
+def pointer_enter() Int64 {
+  return 5
+}
+
+def pointer_leave() Int64 {
+  return 6
+}
+
+// The sink's wire shape: the kind in the low byte, the modifier bits
+// above it. One integer because the metal's dynamic method call takes at
+// most eight arguments including the receiver, and seven scalars would
+// be one too many; the application never sees the packing — the
+// registry hands its factory a `PointerEvent`.
+def pointer_code(kind Int64, mods Int64) Int64 {
+  return (mods << 8) | (kind & 255)
+}
+
+def pointer_kind(code Int64) Int64 {
+  return code & 255
+}
+
+def pointer_mods(code Int64) Int64 {
+  return code >> 8
+}
+
+// The modifier bits, OR-ed together: Shift, Control, Alt and Meta.
+def mod_shift() Int64 {
+  return 1
+}
+
+def mod_ctrl() Int64 {
+  return 2
+}
+
+def mod_alt() Int64 {
+  return 4
+}
+
+def mod_meta() Int64 {
+  return 8
+}
+
+// ---- The Elm loop (docs/emo-ui.md, Layer 5) ----
+//
+// A model, a pure `update`, a pure `view`, and a backend that delivers
+// event tags. This is the only place the core holds mutable state — the
+// model, the tree it last rendered, and the tag table — and all three
+// live in `Box`es, because `init` is a struct's only window for assigning
+// a field (docs/intro/syntax.md), so anything that changes afterwards is
+// a `Box`.
+//
+// `view` and `update` arrive as `Block`, the callback spelling, and the
+// initial model as `Any`, the top type — the language's spelling for a
+// value whose type this module cannot name. Typing resumes at the
+// application's own signatures; the entry module's wiring is the
+// unchecked callback boundary docs/emo-ui.md records under "A worked
+// shape".
+
+// The event sink. A backend delivers an event by calling
+// `deliver(tag, text, key)`, which is the whole of what it knows about
+// the application — one integer per event, plus the payload when the
+// event is a field's: a click is ("", 0), a typed text rides as the
+// text, a key lands on the focused field's tag as the key (a key is an
+// `Int64` of the core's vocabulary, never a string, so it takes its own
+// parameter and the two are never both set). One method is deliberate —
+// the C→Emo callback contract names a single-method interface as the
+// callback type (CHECK.md), so a native shim reaches the sink through
+// its trampoline exactly as it reaches any other callback, and every
+// payload crosses as the method's own marshaled parameters.
+interface Events {
+  def deliver(tag Int64, text String, key Int64) Void
+}
+
+// The pointer sink (step 97). A second single-method interface, because
+// a pointer is not a longer click: its tag names a canvas rather than a
+// control, and its payload is six scalars — the kind, the local point,
+// the deltas and the modifiers. A backend that owns a pointer device
+// calls `point`; a canvas's tag is the target, and its coordinates are
+// local to that canvas's frame.
+interface Pointer {
+  def point(tag Int64, code Int64, x Float64, y Float64, dx Float64,
+            dy Float64) Void
+}
+
+// The payload a pointer factory receives, one value: a dynamic call on
+// the `c` target carries at most four arguments, and a register that
+// called its factory with six would be a target limit leaking into the
+// language's surface. The struct is the same shape every message with a
+// value already has.
+struct PointerEvent {
+  def init(kind Int64, x Float64, y Float64, dx Float64, dy Float64,
+           mods Int64) {
+    self.kind = kind
+    self.x = x
+    self.y = y
+    self.dx = dx
+    self.dy = dy
+    self.mods = mods
+  }
+
+  def kind() Int64 {
+    return self.kind
+  }
+
+  def x() Float64 {
+    return self.x
+  }
+
+  def y() Float64 {
+    return self.y
+  }
+
+  def dx() Float64 {
+    return self.dx
+  }
+
+  def dy() Float64 {
+    return self.dy
+  }
+
+  def mods() Int64 {
+    return self.mods
+  }
+}
+
+// ---- Effects and subscriptions (step 99) ----
+//
+// A loop whose `update` and `view` are pure cannot start anything by
+// itself: a tick, a frame, a message from a channel. A subscription is a
+// value — a kind, a registry tag and a period — and the loop hands the
+// current set to a backend's clock after every render. The tag is the
+// application's own message, exactly as a click's is; the clock delivers
+// it through the same sink.
+
+enum SubKind { timer, once, frame, channel, resize }
+
+struct Sub {
+  def init(kind SubKind, tag Int64, ms Int64) {
+    self.kind = kind
+    self.tag = tag
+    self.ms = ms
+  }
+
+  def kind() SubKind {
+    return self.kind
+  }
+
+  def tag() Int64 {
+    return self.tag
+  }
+
+  def ms() Int64 {
+    return self.ms
+  }
+}
+
+// A recurring timer: the tag every `ms` milliseconds.
+def every(tag Int64, ms Int64) Sub {
+  return Sub.new(kind: SubKind.timer, tag: tag, ms: ms)
+}
+
+// A one-shot: the tag once, after `ms`.
+def after(tag Int64, ms Int64) Sub {
+  return Sub.new(kind: SubKind.once, tag: tag, ms: ms)
+}
+
+// An animation frame: the tag on every frame the backend draws. The
+// period is the backend's; the model names only the delivery.
+def on_frame(tag Int64) Sub {
+  return Sub.new(kind: SubKind.frame, tag: tag, ms: 0)
+}
+
+// A live channel: the tag whenever the backend's source produces. The
+// transport is the backend's; the loop only knows the delivery.
+def on_channel(tag Int64) Sub {
+  return Sub.new(kind: SubKind.channel, tag: tag, ms: 0)
+}
+
+// A window resize (step 104): the tag when the backend's window changes
+// size or scale. The application re-reads its `Screen` on the message.
+def on_resize(tag Int64) Sub {
+  return Sub.new(kind: SubKind.resize, tag: tag, ms: 0)
+}
+
+// The backend's effect seam. `schedule` replaces the active set whole: a
+// subscription the model no longer names stops because the set is
+// replaced, not diffed. It carries the clock's timers and the window's
+// resize, because both are the backend's delivery into the same sink.
+interface Effects {
+  def schedule(subs Array[Sub], events Events) Void
+}
+
+// The effects before an application sets one: it schedules nothing.
+struct NullEffects {
+  def schedule(subs Array[Sub], events Events) Void {
+  }
+}
+
+def null_effects() Effects {
+  return NullEffects.new()
+}
+
+// An `Events` that delivers to no one, for a clock before `schedule`.
+struct NullEvents {
+  def deliver(tag Int64, text String, key Int64) Void {
+  }
+}
+
+def null_events() Events {
+  return NullEvents.new()
+}
+
+// ---- Window facts (step 104) ----
+//
+// The window a backend paints into is a value: its logical size and the
+// ratio between a logical length and the display's own pixels. A backend
+// answers it through `Screen`; the application holds the concrete
+// backend, so `update` can reflow when a resize message arrives. Scale is
+// read, never stored in `Style`: a backend multiplies at paint.
+
+struct Window {
+  def init(width Float64, height Float64, scale Float64) {
+    self.width = width
+    self.height = height
+    self.scale = scale
+  }
+
+  def width() Float64 {
+    return self.width
+  }
+
+  def height() Float64 {
+    return self.height
+  }
+
+  def scale() Float64 {
+    return self.scale
+  }
+}
+
+// The backend's window facts. Structural, like every Emo interface: a
+// backend that answers `window()` is one.
+interface Screen {
+  def window() Window
+}
+
+// A screen a test or a corpus sets by hand: no toolkit, no wall time.
+class ManualScreen {
+  def init(width Float64, height Float64, scale Float64) {
+    self.current = Window.new(width: width, height: height,
+      scale: scale)
+  }
+
+  def window() Window {
+    return self.current
+  }
+
+  def resize(width Float64, height Float64, scale Float64) {
+    self.current = Window.new(width: width, height: height,
+      scale: scale)
+  }
+}
+
+// The manual effects: it records the set and delivers a tag when a test
+// or a corpus asks, so an effect is pinned without wall time. A real
+// backend's effects are the toolkit's own (step 99's backends).
+class ManualEffects {
+  def init() {
+    const subs Array[Sub] = []
+    self.subs = subs
+    self.events = null_events()
+  }
+
+  def schedule(subs Array[Sub], events Events) Void {
+    self.subs = subs
+    self.events = events
+  }
+
+  def fire(tag Int64) Void {
+    self.events.deliver(tag, "", 0)
+  }
+
+  def count() Int64 {
+    return self.subs.length()
+  }
+
+  def tags() Array[Int64] {
+    const out = ArrayBuilder.new()
+    const ss = self.subs
+    for var i = 0; i < ss.length(); i = i + 1 {
+      out.push(ss[i].tag())
+    }
+    return out.to_array()
+  }
+}
+
+// A loop without effects schedules nothing: the default `subs` a plain
+// `run` carries. `subs` takes the registry as `view` does, so an
+// application can name its messages with `reg.on` instead of hardcoding
+// the tags.
+def no_subs(reg Registry, model Any) Array[Sub] {
+  return []
+}
+
+// The placeholder a factory slot holds when its tag names a message: the
+// slot is never called for a message tag.
+def no_callback() Int64 {
+  return 0
+}
+
+// The tag table: a tag is the index of the message it stands for, and
+// `on` hands back the tag a message already has. Stability is the point
+// of the dedup — a tree is rebuilt on every event, and a backend that saw
+// a new integer for the same button each render would see a new widget
+// each render. The table is `Any`-valued because the core cannot name
+// an application's message type: this is the loop's one top-typed slot, and
+// it is the FFI seam decision 6 puts the boundary at.
+//
+// A message that carries a value cannot be `on`'d — it is a distinct
+// message per value, so a message built from a changing string (a text
+// field's own contents) would allocate a tag per render. `on_input` is
+// the answer: the application registers a *factory*, a `Block` that
+// builds the message from the field's delivery, under a name of its
+// choosing, and the name is what the tag dedups on — the tag is stable
+// across renders, and delivery calls the factory with what came. The
+// factory takes two values, the delivery's text and its key: typing
+// arrives as (text, 0), a key on the focused field as ("", the key's
+// number), and the factory tells one from the other by the key being
+// zero. The registry cannot compare two `Block`s for equality, so a
+// name that is already registered answers its tag and the factory
+// stored first is the one every delivery goes through; the view passes
+// the same factory each render, and the name is the contract. An empty
+// name is refused — there is no field it names.
+//
+// The table is an object the loop owns and hands to `view`, not a
+// module-level binding — a module-level `const` lowers to a thunk that
+// re-runs its initializer on every read, so a table declared there would
+// be a fresh, empty one per read on every compiled target (`CHECK.md`,
+// module-level bindings). Owning it in the loop is also the shape that
+// matches the thing itself: the table belongs to one running loop, so two
+// loops in one process keep two tables instead of sharing one.
+class Registry {
+  def init() {
+    const table Array[Any] = []
+    self.table = table
+    // The message factories live in their own slot array, one slot per tag
+    // like `table`: a factory is a callback while a message is a value. A
+    // slot either array does not use for its kind carries a placeholder.
+    const factories Array[(Block)] = []
+    self.factories = factories
+    // One mark per tag — 0 a message, 1 a field's factory, 2 a canvas's
+    // pointer factory — and the name it dedups on. The arrays grow in step;
+    // the tag indexes all of them.
+    const kinds Array[Int64] = []
+    self.kinds = kinds
+    const names Array[String] = []
+    self.names = names
+  }
+
+  def index_of(msg Any, i Int64) Int64 {
+    const marks = self.kinds
+    if i >= marks.length() {
+      return -1
+    }
+    if marks[i] == 0 {
+      const reg = self.table
+      if reg[i] == msg {
+        return i
+      }
+    }
+    return self.index_of(msg, i + 1)
+  }
+
+  // The tag a name already has among the slots of one kind; -1 when
+  // there is none. A field's name and a canvas's name are separate
+  // namespaces: one carries text, the other a point.
+  def named_slot(name String, kind Int64, i Int64) Int64 {
+    const marks = self.names
+    if i >= marks.length() {
+      return -1
+    }
+    if marks[i] == name {
+      if self.kinds[i] == kind {
+        return i
+      }
+    }
+    return self.named_slot(name, kind, i + 1)
+  }
+
+  def on(msg Any) Int64 {
+    const known = self.index_of(msg, 0)
+    if known >= 0 {
+      return known
+    }
+    const reg = self.table
+    self.table = reg.append(msg)
+    const facs = self.factories
+    self.factories = facs.append((no_callback))
+    self.kinds = self.kinds.append(0)
+    self.names = self.names.append("")
+    return reg.length()
+  }
+
+  def on_input(name String, make Block) Int64 {
+    if name == "" {
+      raise Exception.new(message: "ui.on_input: the name is empty")
+    }
+    const known = self.named_slot(name, 1, 0)
+    if known >= 0 {
+      return known
+    }
+    const reg = self.table
+    self.table = reg.append(())
+    const facs = self.factories
+    self.factories = facs.append((make))
+    self.kinds = self.kinds.append(1)
+    self.names = self.names.append(name)
+    return reg.length()
+  }
+
+  // A canvas's factory (step 97): one stable tag per name, and the
+  // factory builds the application's message from the pointer's six
+  // values. The name-keyed dedup is `on_input`'s, for the same reason —
+  // the pointer's coordinates change on every move, and a tag per value
+  // would allocate one per event.
+  def on_pointer(name String, make Block) Int64 {
+    if name == "" {
+      raise Exception.new(message: "ui.on_pointer: the name is empty")
+    }
+    const known = self.named_slot(name, 2, 0)
+    if known >= 0 {
+      return known
+    }
+    const reg = self.table
+    self.table = reg.append(())
+    const facs = self.factories
+    self.factories = facs.append((make))
+    self.kinds = self.kinds.append(2)
+    self.names = self.names.append(name)
+    return reg.length()
+  }
+
+  // The message a delivery becomes. A click tag dispatches its message;
+  // an input tag calls its factory with the delivery's text and key. A
+  // delivery carries text or a key, never both, and never neither; a
+  // payload on a click tag is a backend bug, refused here where it is
+  // made.
+  def message_for(tag Int64, text String, key Int64) Any {
+    const kind = self.kinds[tag]
+    if kind == 2 {
+      raise Exception.new(message:
+        "ui: the event at tag ${tag} is a canvas's pointer tag, and a delivery is not a pointer")
+    }
+    if text != "" && key != 0 {
+      raise Exception.new(message:
+        "ui: the event at tag ${tag} carries text and a key, and a delivery carries one")
+    }
+    if kind == 1 {
+      if text == "" && key == 0 {
+        raise Exception.new(message:
+          "ui: the event at tag ${tag} carries nothing")
+      }
+      const make = self.factories[tag][0]
+      return make(text, key)
+    }
+    if text != "" || key != 0 {
+      raise Exception.new(message:
+        "ui: the event at tag ${tag} carries a payload, and no field registered it")
+    }
+    return self.table[tag]
+  }
+
+  // The message a pointer event becomes: its canvas's factory, called
+  // with the kind, the local point, the deltas and the modifiers. A tag
+  // no canvas registered is a backend bug, refused where it is made.
+  def message_for_pointer(tag Int64, code Int64, x Float64, y Float64,
+                          dx Float64, dy Float64) Any {
+    if self.kinds[tag] != 2 {
+      raise Exception.new(message:
+        "ui: the pointer at tag ${tag} names no canvas")
+    }
+    const make = self.factories[tag][0]
+    return make(PointerEvent.new(kind: pointer_kind(code), x: x, y: y,
+      dx: dx, dy: dy, mods: pointer_mods(code)))
+  }
+
+  // An unregistered tag is a backend bug, not data: indexing the table
+  // raises, which is the language's answer for a broken contract.
+  def dispatch(tag Int64) Any {
+    return self.table[tag]
+  }
+}
+
+class App {
+  def init(view Block, update Block, model Any, backend Backend) {
+    self.view_fn = view
+    self.update_fn = update
+    self.model = model
+    self.backend = backend
+    self.registry = Registry.new()
+    self.current = view(self.registry, model)
+    // Effects (step 99): a plain `run` schedules nothing; `run_subs`
+    // sets both before the loop runs.
+    const none Block = no_subs
+    self.subs_fn = none
+    self.clock = null_effects()
+  }
+
+  // Give the loop its subscriptions and its clock, and schedule the
+  // current model's set. Called once by `run_subs` after the mount.
+  def effects(subs Block, clock Effects) Void {
+    self.subs_fn = subs
+    self.clock = clock
+    self.reschedule()
+  }
+
+  // Hand the current model's subscriptions to the clock. Called after
+  // every delivery: the set is replaced whole, so a subscription the
+  // model no longer names stops.
+  def reschedule() Void {
+    const sf = self.subs_fn
+    self.clock.schedule(sf(self.registry, self.model), self)
+  }
+
+  // One event, start to finish: the delivery becomes its message — a
+  // click tag dispatches the message it was registered with, a field's
+  // tag builds one through its factory — the message becomes the next
+  // model, the model becomes the next tree, and the backend gets both
+  // trees. `patch` is handed the tree the backend last saw — what a
+  // retained backend diffs against, and what a full-rebuild one ignores.
+  //
+  // A `Block` field is read into a local before it is called: spelling
+  // `self.view_fn(...)` would read as a method call rather than invoking
+  // the block the field holds.
+  def deliver(tag Int64, text String, key Int64) Void {
+    const uf = self.update_fn
+    const next = uf(self.registry.message_for(tag, text,
+      key), self.model)
+    self.model = next
+    const vf = self.view_fn
+    const tree = vf(self.registry, next)
+    self.backend.patch(self.current, tree)
+    self.current = tree
+    self.reschedule()
+  }
+
+  // A pointer event, the same step through a canvas's factory. Nothing
+  // else differs: the event becomes a message, the message a model, the
+  // model a tree, and the backend patches.
+  def point(tag Int64, code Int64, x Float64, y Float64, dx Float64,
+            dy Float64) Void {
+    const uf = self.update_fn
+    const next = uf(self.registry.message_for_pointer(
+      tag, code, x, y, dx, dy), self.model)
+    self.model = next
+    const vf = self.view_fn
+    const tree = vf(self.registry, next)
+    self.backend.patch(self.current, tree)
+    self.current = tree
+    self.reschedule()
+  }
+
+  def root() Node {
+    return self.current
+  }
+}
+
+// The entry module's whole body (docs/emo-ui.md, "A worked shape"): the
+// application's three functions, its initial model, and the backend.
+// `view` takes the loop's `Registry` and then the model.
+def run(view Block, update Block, model Any, backend Backend) Void {
+  const app = App.new(view: view, update: update, model: model,
+    backend: backend)
+  // The same object is both sinks: `Events` and `Pointer` are two
+  // single-method interfaces, and the App implements both.
+  backend.mount(app.root(), app, app)
+  backend.run()
+}
+
+// The loop with effects (step 99): `subs` names the subscriptions the
+// current model wants, and `clock` schedules them after every delivery.
+// The mount paints first, then the initial set is scheduled.
+def run_subs(view Block, update Block, subs Block, model Any,
+             backend Backend, clock Effects) Void {
+  const app = App.new(view: view, update: update, model: model,
+    backend: backend)
+  backend.mount(app.root(), app, app)
+  app.effects(subs, clock)
+  backend.run()
+}
+
+// The raw loop: the same application shape, the event handed to
+// `update` as itself. A tag table exists to turn a backend's small,
+// stable integer into a message value; an application whose messages
+// are themselves integers — a text editor's keys, one per byte and one
+// per editing op — has nothing to turn. Registering a hundred messages
+// and deduplicating them linearly on every render would allocate more
+// than the frame paints on the metal; here there is no table, no
+// lookup, and the event is the message. The view still receives a
+// registry (born empty, and an application ready for buttons fills it
+// as `run`'s does), so both loops share one application shape.
+class RawApp {
+  def init(view Block, update Block, model Any, backend Backend) {
+    self.view_fn = view
+    self.update_fn = update
+    self.model = model
+    self.backend = backend
+    self.registry = Registry.new()
+    self.current = view(self.registry, model)
+    const none Block = no_subs
+    self.subs_fn = none
+    self.clock = null_effects()
+  }
+
+  def effects(subs Block, clock Effects) Void {
+    self.subs_fn = subs
+    self.clock = clock
+    self.reschedule()
+  }
+
+  def reschedule() Void {
+    const sf = self.subs_fn
+    self.clock.schedule(sf(self.registry, self.model), self)
+  }
+
+  def deliver(tag Int64, text String, key Int64) Void {
+    // The raw loop's message is the tag itself: an event with a payload
+    // has no integer to be, so text or a key here is a wiring mistake,
+    // refused where it is made. A field's typed text and its keys belong
+    // to the tagged loop.
+    if text != "" || key != 0 {
+      raise Exception.new(message:
+        "ui.run_raw: the event at tag ${tag} carries a payload, and the raw loop's messages are the tags themselves")
+    }
+    const uf = self.update_fn
+    const next = uf(tag, self.model)
+    self.model = next
+    const vf = self.view_fn
+    const tree = vf(self.registry, next)
+    self.backend.patch(self.current, tree)
+    self.current = tree
+    self.reschedule()
+  }
+
+  // The raw loop's messages are tags, and a pointer carries six values
+  // with no integer to be: a raw application's canvas is a wiring
+  // mistake, refused where it is made. A chart that wants a pointer
+  // takes the tagged loop.
+  def point(tag Int64, code Int64, x Float64, y Float64, dx Float64,
+            dy Float64) Void {
+    raise Exception.new(message:
+      "ui.run_raw: the pointer at tag ${tag} carries coordinates, and the raw loop's messages are the tags themselves")
+  }
+
+  def root() Node {
+    return self.current
+  }
+}
+
+// The raw entry point, `run`'s sibling.
+def run_raw(view Block, update Block, model Any, backend Backend) Void {
+  const app = RawApp.new(view: view, update: update, model: model,
+    backend: backend)
+  backend.mount(app.root(), app, app)
+  backend.run()
+}
+
+// The raw loop with effects; its messages are the tags themselves, so a
+// timer tick is the tag with nothing to turn.
+def run_subs_raw(view Block, update Block, subs Block, model Any,
+                 backend Backend, clock Effects) Void {
+  const app = RawApp.new(view: view, update: update, model: model,
+    backend: backend)
+  backend.mount(app.root(), app, app)
+  app.effects(subs, clock)
+  backend.run()
+}
+
+// The backend seam is an Emo interface, not a C ABI: the nine-verb
+// `ui_*` contract the native spikes proved is an implementation detail
+// behind it (docs/emo-ui.md, Layer 6). `mount` hands the backend the
+// first tree and the sink it delivers events into; `patch` is the growth
+// edge — a full rebuild is right for a backend that keeps nothing, a
+// retained patch for the native and DOM ones.
+interface Backend {
+  def mount(root Node, events Events, pointer Pointer) Void
+  def patch(old Node, new Node) Void
+  def run() Void
+}

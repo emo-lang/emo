@@ -1,0 +1,14 @@
+// Direct-style file io, running on the scheduler. Paths are taken as
+// given (relative paths resolve against the process's working
+// directory). Data-driven failures are values: the call returns
+// `(R.ok, value)` or `(R.error, reason)`, the reason a string stating
+// exactly what failed (`file: cannot read /x: no such file...`) — no
+// error codes, no nil.
+
+def read(path String) (R, String) {
+  return emo.file_read(path)
+}
+
+def write(path String, contents String) (R, Int64) {
+  return emo.file_write(path, contents)
+}

@@ -1,0 +1,54 @@
+// The List deque: construct from an array, push and pop at both ends,
+// length, equality, and the shared rendering rule.
+const list = List.new([1, 2, 3, 4, 5])
+println(list)
+println(list.length())
+
+list.push_front(0)
+list.push_back(6)
+println(list)
+println(list.length())
+
+println(list.pop_front())
+println(list.pop_back())
+println(list)
+println(list.length())
+
+// Deque discipline: two stacks meet in the middle.
+const queue = List.new([])
+queue.push_back("a")
+queue.push_back("b")
+queue.push_back("c")
+println(queue.pop_front())
+println(queue.pop_front())
+println(queue)
+
+// Equality is element-wise; aliases see the same mutation.
+const twin = List.new([1, 2, 3, 4, 5])
+println(list == twin)
+const alias = list
+list.push_back(7)
+println(alias.length() == list.length())
+println(list == twin)
+println(list != twin)
+
+// Nested content renders recursively.
+const inner = List.new([9, 8])
+const nested = List.new([inner])
+println(nested)
+println(nested.to_string())
+
+// to_array copies the elements front to back; the list stays intact.
+const letters = List.new(["a", "b", "c"])
+const snapshot = letters.to_array()
+println(snapshot)
+letters.push_back("d")
+println(snapshot)
+println(letters)
+println(letters.to_array())
+
+// Empty at both ends after draining.
+const drained = List.new([1])
+drained.pop_front()
+println(drained.length())
+println(drained)

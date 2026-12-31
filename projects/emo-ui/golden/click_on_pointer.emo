@@ -1,0 +1,18 @@
+// A pointer event on a click tag — the other cross-sink refusal: only a
+// canvas's slot carries the factory a point builds a message with, so
+// the registry raises rather than calling a message as one. The gate
+// pins the exit status and the message, on the interpreter and on the
+// `c` target.
+//
+//   emo run click_on_pointer.emo   -> exits 1 with E3010
+
+enum Msg { bump }
+
+def main() {
+  const reg = ui.Registry.new()
+  const bump = reg.on(Msg.bump)
+  reg.message_for_pointer(bump, ui.pointer_move(), 0.0, 0.0, 0.0, 0.0)
+  println("pointed")
+}
+
+main()

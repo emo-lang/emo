@@ -1,0 +1,512 @@
+import "emo/ui"
+
+// The macOS backend (T48.8): the ten-verb AppKit shim over the callback
+// contract.
+//
+// `shim.m` is the only Objective-C outside `spike/`. Every verb below is one
+// `foreign def` naming a C symbol it defines; the box model in `box.emo`
+// is pure Emo, so the app builds without a window server and a test
+// reads the frame it would paint (docs/emo-ui.md, Layer 3).
+//
+// The sink is the callback contract's worked case: `ui.Events` is a
+// single-method interface, so a foreign def's parameter of that type
+// crosses as a function pointer plus its userdata (`CHECK.md`). The
+// shim stores the pair, and a click calls it with the event tag and an
+// empty text; a field's edited text calls it with the tag and what was
+// typed — the application's types never cross the FFI.
+
+foreign def ui_window_make(title String, w Float64, h Float64) Int64 = "ui_window_make"
+foreign def ui_label_make(text String) Int64 = "ui_label_make"
+foreign def ui_button_make(text String) Int64 = "ui_button_make"
+foreign def ui_entry_make(text String) Int64 = "ui_entry_make"
+foreign def ui_set_text(child Int64, text String) Void = "ui_set_text"
+foreign def ui_place(child Int64, x Float64, y Float64, w Float64, h Float64) Void = "ui_place"
+foreign def ui_remove(child Int64) Void = "ui_remove"
+foreign def ui_connect(child Int64, tag Int64) Void = "ui_connect"
+foreign def ui_root() Int64 = "ui_root"
+foreign def ui_run(events ui.Events, pointer ui.Pointer) Void = "ui_run"
+foreign def ui_autotest_arm(script String) Void = "ui_autotest_arm"
+
+// The canvas verbs (step 96). Colours cross as four channels, and the
+// anchor and weight as the scene enums' numbers, because neither an enum
+// nor a struct is in the foreign tier. The bitmap is sized once, at
+// `ui_canvas_make`; a frame repaints into it and `ui_canvas_flush` hands
+// the view its image.
+foreign def ui_canvas_make(w Float64, h Float64) Int64 = "ui_canvas_make"
+foreign def ui_canvas_clear(child Int64) Void = "ui_canvas_clear"
+foreign def ui_canvas_rect(child Int64, x Float64, y Float64, w Float64,
+  h Float64, r Int64, g Int64, b Int64, a Int64) Void = "ui_canvas_rect"
+foreign def ui_canvas_line(child Int64, x1 Float64, y1 Float64, x2 Float64,
+  y2 Float64, width Float64, r Int64, g Int64, b Int64, a Int64) Void = "ui_canvas_line"
+foreign def ui_canvas_text(child Int64, x Float64, y Float64, body String,
+  size Float64, anchor Int64, weight Int64, r Int64, g Int64, b Int64,
+  a Int64) Void = "ui_canvas_text"
+foreign def ui_canvas_flush(child Int64) Void = "ui_canvas_flush"
+// The tag a canvas delivers its pointer events on (step 97). A kept
+// canvas re-registers it every frame.
+foreign def ui_canvas_tag(child Int64, tag Int64) Void = "ui_canvas_tag"
+
+// Focus and the caret (step 98). The application owns which field holds
+// the keyboard; these two verbs give the toolkit the decision.
+foreign def ui_focus(child Int64) Void = "ui_focus"
+foreign def ui_set_selection(child Int64, caret Int64) Void = "ui_set_selection"
+
+// The wrap mode on a label (step 105): 0 no wrap, 1 word wrapping, 2 a
+// one-line tail ellipsis.
+foreign def ui_set_wrap(child Int64, mode Int64) Void = "ui_set_wrap"
+
+def wrap_code(w ui.Wrap) Int64 {
+  case w {
+    ui.Wrap.no_wrap then { return 0 }
+    ui.Wrap.words then { return 1 }
+    ui.Wrap.ellipsis then { return 2 }
+  }
+}
+
+// The clock (step 99). The loop hands its subscription set to the clock
+// after every delivery; these four verbs replace that set with NSTimers
+// on the main run loop.
+// The window's own facts and gestures (step 104): its live size, its
+// resize notification, and the page's wheel as a sink the backend
+// hit-tests against the viewport regions the box model reports.
+foreign def ui_window_width() Float64 = "ui_window_width"
+foreign def ui_window_height() Float64 = "ui_window_height"
+foreign def ui_watch_resize(tag Int64) Void = "ui_watch_resize"
+
+interface ScrollSink {
+  def scroll(x Float64, y Float64, dx Float64, dy Float64) Void
+}
+
+foreign def ui_watch_scroll(sink ScrollSink) Void = "ui_watch_scroll"
+
+// The clock (step 99). The loop hands its subscription set to the clock
+foreign def ui_clock_clear() Void = "ui_clock_clear"
+foreign def ui_clock_timer(tag Int64, ms Int64) Void = "ui_clock_timer"
+foreign def ui_clock_after(tag Int64, ms Int64) Void = "ui_clock_after"
+foreign def ui_clock_frame(tag Int64) Void = "ui_clock_frame"
+
+// The look (step 100). Colours cross as the packed word's four channels,
+// the same the canvas verbs take; the type as a family, a size and a
+// bold flag; the border as a width and its own colour. An unset field
+// (`R.error`) is the platform's own, and `apply_look` lets it alone.
+foreign def ui_set_color(child Int64, r Int64, g Int64, b Int64,
+  a Int64) Void = "ui_set_color"
+foreign def ui_set_fill(child Int64, r Int64, g Int64, b Int64,
+  a Int64) Void = "ui_set_fill"
+foreign def ui_set_font(child Int64, family String, size Float64,
+  bold Bool) Void = "ui_set_font"
+foreign def ui_set_border(child Int64, width Float64, r Int64, g Int64,
+  b Int64, a Int64) Void = "ui_set_border"
+
+// The rich look (step 108): the gradient ground, the italic face, the
+// shadow and the run's seat, each one paint fact the toolkit's own.
+foreign def ui_set_gradient(child Int64, r0 Int64, g0 Int64, b0 Int64,
+  a0 Int64, r1 Int64, g1 Int64, b1 Int64, a1 Int64,
+  vertical Bool) Void = "ui_set_gradient"
+foreign def ui_set_italic(child Int64, italic Bool) Void = "ui_set_italic"
+foreign def ui_set_shadow(child Int64, r Int64, g Int64, b Int64, a Int64,
+  radius Float64, dx Float64, dy Float64) Void = "ui_set_shadow"
+foreign def ui_set_text_align(child Int64, mode Int64) Void = "ui_set_text_align"
+
+// The scene painter over the canvas verbs. The enums have no foreign
+// form, so their members cross as numbers.
+def anchor_code(a ui.scene.Anchor) Int64 {
+  case a {
+    ui.scene.Anchor.start then { return 0 }
+    ui.scene.Anchor.middle then { return 1 }
+    ui.scene.Anchor.end then { return 2 }
+  }
+}
+
+def weight_code(w ui.scene.Weight) Int64 {
+  case w {
+    ui.scene.Weight.regular then { return 0 }
+    ui.scene.Weight.bold then { return 1 }
+  }
+}
+
+struct CanvasPainter {
+  def init(h Int64) {
+    self.h = h
+  }
+
+  def rect(x Float64, y Float64, w Float64, h Float64,
+           fill ui.scene.Color) Void {
+    ui_canvas_rect(self.h, x, y, w, h, fill.r(), fill.g(), fill.b(),
+      fill.a())
+  }
+
+  def line(x1 Float64, y1 Float64, x2 Float64, y2 Float64, width Float64,
+           stroke ui.scene.Color) Void {
+    ui_canvas_line(self.h, x1, y1, x2, y2, width, stroke.r(), stroke.g(),
+      stroke.b(), stroke.a())
+  }
+
+  def text(x Float64, y Float64, body String, size Float64,
+           anchor ui.scene.Anchor, weight ui.scene.Weight,
+           fill ui.scene.Color) Void {
+    ui_canvas_text(self.h, x, y, body, size, anchor_code(anchor),
+      weight_code(weight), fill.r(), fill.g(), fill.b(), fill.a())
+  }
+}
+
+// The look on a widget (step 100): each set field crosses to one verb, and
+// an unset one is not called, so the widget keeps the toolkit's own. The
+// packed word's bytes are the four channels the shim's canvas verbs read —
+// alpha in the top byte — with `& 255` because `>>` keeps a sign on a word
+// whose top byte is set.
+def apply_look(handle Int64, s ui.Style) Void {
+  case s.color() {
+    (R.ok, w) then { ui_set_color(handle, (w >> 16) & 255, (w >> 8) & 255,
+      w & 255, (w >> 24) & 255) }
+    (R.error, _) then { }
+  }
+  case s.gradient() {
+    (R.ok, g) then {
+      const from = g.from()
+      const to = g.to()
+      ui_set_gradient(handle, (from >> 16) & 255, (from >> 8) & 255,
+        from & 255, (from >> 24) & 255, (to >> 16) & 255,
+        (to >> 8) & 255, to & 255, (to >> 24) & 255,
+        g.axis() == ui.GradientAxis.vertical)
+    }
+    (R.error, _) then {
+      case s.fill() {
+        (R.ok, w) then { ui_set_fill(handle, (w >> 16) & 255, (w >> 8) & 255,
+          w & 255, (w >> 24) & 255) }
+        (R.error, _) then { }
+      }
+    }
+  }
+  case s.size() {
+    (R.ok, px) then { ui_set_font(handle, s.font(), px,
+      s.weight() == ui.Weight.bold) }
+    (R.error, _) then {
+      if s.font() != "" || s.weight() == ui.Weight.bold {
+        // A family or a weight alone still crosses; the size is the
+        // platform's own (0.0 the shim reads as "unchanged").
+        ui_set_font(handle, s.font(), 0.0, s.weight() == ui.Weight.bold)
+      }
+    }
+  }
+  if s.italic() {
+    ui_set_italic(handle, true)
+  }
+  case s.border() {
+    (R.ok, w) then {
+      var r = 0
+      var g = 0
+      var b = 0
+      var a = 255
+      case s.border_color() {
+        (R.ok, c) then {
+          r = (c >> 16) & 255
+          g = (c >> 8) & 255
+          b = c & 255
+          a = (c >> 24) & 255
+        }
+        (R.error, _) then { }
+      }
+      ui_set_border(handle, w, r, g, b, a)
+    }
+    (R.error, _) then { }
+  }
+  case s.shadow() {
+    (R.ok, sh) then {
+      const c = sh.color()
+      ui_set_shadow(handle, (c >> 16) & 255, (c >> 8) & 255, c & 255,
+        (c >> 24) & 255, sh.radius(), sh.dx(), sh.dy())
+    }
+    (R.error, _) then { }
+  }
+  case s.text_align() {
+    ui.TextAlign.start then { }
+    ui.TextAlign.center then { ui_set_text_align(handle, 1) }
+    ui.TextAlign.end then { ui_set_text_align(handle, 2) }
+  }
+}
+
+// The sink before `mount`. A backend is built before the loop hands it
+// the application, and a `Box` is typed by what it is born holding, so
+// the cell starts as an `Events` that delivers to no one — never as a
+// number that could not later become one.
+struct Unmounted {
+  def deliver(tag Int64, text String, key Int64) Void {
+  }
+}
+
+def unmounted() ui.Events {
+  return Unmounted.new()
+}
+
+struct UnmountedPointer {
+  def point(tag Int64, code Int64, x Float64, y Float64, dx Float64,
+            dy Float64) Void {
+  }
+}
+
+def unmounted_pointer() ui.Pointer {
+  return UnmountedPointer.new()
+}
+
+// Whether a handle is among the ones a frame keeps.
+def has(xs Array[Int64], x Int64, i Int64) Bool {
+  if i >= xs.length() {
+    return false
+  }
+  if xs[i] == x {
+    return true
+  }
+  return has(xs, x, i + 1)
+}
+
+// The backend itself. A window is a size in points, which this backend
+// takes as an argument today; reading it from the screen and reflowing
+// on resize waits for its own piece of work.
+//
+// `script` is the self-driving input: a comma-separated list of event
+// tags clicked in order. It is
+// honored only when `EMO_GUI_AUTOTEST` is set, so a real application
+// passes `""` and a person drives the window.
+//
+// The widgets on screen are kept in two lists of a kind: the slot each
+// one's leaf fills, and its handle. A frame looks each of its slots up
+// in the lists before it changes anything, so a continued leaf keeps its
+// widget — its focus with it — and only a slot that is new costs a
+// widget.
+class Mac {
+  def init(title String, width Float64, height Float64, script String) {
+    self.title = title
+    self.width = width
+    self.height = height
+    self.script = script
+    self.sink = unmounted()
+    self.pointer_sink = unmounted_pointer()
+    const slots Array[String] = []
+    self.slots = slots
+    const widgets Array[Int64] = []
+    self.widgets = widgets
+    // The viewport regions the last frame laid out: the scroll sink's
+    // hit table (step 104).
+    const regions Array[box.Draw] = []
+    self.regions = regions
+  }
+
+  def mount(root ui.Node, events ui.Events, pointer ui.Pointer) {
+    self.sink = events
+    self.pointer_sink = pointer
+    ui_window_make(self.title, self.width, self.height)
+    self.paint(ui.fresh(root))
+  }
+
+  // A frame keeps what the diff keeps: a full rebuild is what a backend
+  // with nothing to keep can afford, and a window that holds the focus
+  // cannot (docs/emo-ui.md, Layer 6).
+  def patch(old ui.Node, next ui.Node) {
+    self.paint(ui.diff(old, next))
+  }
+
+  // One frame. The handles are read first, every slot's, while the lists
+  // still describe the frame before; the widgets no slot keeps leave; and
+  // then each slot gets its widget, kept or made, where the frame wants it.
+  def paint(p ui.Patch) {
+    // The window's live size (step 104): a resize message reflows, so the
+    // frame is laid out from what the toolkit says now, not from the
+    // constructor's numbers.
+    const width = ui_window_width()
+    const height = ui_window_height()
+    const all = box.layout_of(p, width, height)
+    const frames_b = ArrayBuilder.new()
+    const regions_b = ArrayBuilder.new()
+    for var i = 0; i < all.length(); i = i + 1 {
+      const f = all[i]
+      if f.draw().kind() == box.Kind.viewport {
+        regions_b.push(f.draw())
+      } else {
+        frames_b.push(f)
+      }
+    }
+    self.regions = regions_b.to_array()
+    const frames = frames_b.to_array()
+    const slots = self.slots
+    const widgets = self.widgets
+    const found = ArrayBuilder.new()
+    for var i = 0; i < frames.length(); i = i + 1 {
+      found.push(self.widget_at(slots, widgets, frames[i], 0))
+    }
+    const kept = found.to_array()
+    for var i = 0; i < widgets.length(); i = i + 1 {
+      if !has(kept, widgets[i], 0) {
+        ui_remove(widgets[i])
+      }
+    }
+    const next_slots = ArrayBuilder.new()
+    const next_widgets = ArrayBuilder.new()
+    for var i = 0; i < frames.length(); i = i + 1 {
+      const f = frames[i]
+      const d = f.draw()
+      var handle = kept[i]
+      if handle < 0 {
+        handle = self.make(d)
+      } else {
+        if d.kind() == box.Kind.canvas {
+          // A canvas repaints whole: a display list has no widget
+          // identity below it, so the bitmap is cleared and the scene
+          // drawn again.
+          ui_canvas_clear(handle)
+        } else {
+          // A kept field's text is written back only where it differs
+          // from the model's — the keystrokes typed since the last frame
+          // stay (the comparison is the shim's, in `ui_set_text`). The
+          // tag a control raises is refreshed whatever it is.
+          ui_set_text(handle, d.text())
+          if d.kind() == box.Kind.button || d.kind() == box.Kind.input {
+            ui_connect(handle, d.event())
+          }
+        }
+      }
+      if d.kind() == box.Kind.canvas {
+        const painter = CanvasPainter.new(h: handle)
+        ui.scene.paint(d.ops(), painter)
+        ui_canvas_tag(handle, d.event())
+        ui_canvas_flush(handle)
+      }
+      ui_place(handle, d.x(), d.y(), d.w(), d.h())
+      // The wrap mode (step 105): the label's own line-break behavior.
+      if d.kind() != box.Kind.canvas {
+        ui_set_wrap(handle, wrap_code(f.slot().node().style().wrap()))
+      }
+      // The look (step 100): only the fields the style sets cross to the
+      // toolkit, applied on a kept widget as on a new one so a restyled
+      // leaf repaints.
+      if d.kind() != box.Kind.canvas {
+        apply_look(handle, f.slot().node().style())
+      }
+      // The field's focus and caret are the application's (step 98):
+      // give the toolkit the decision when it changed, so a kept field's
+      // typing is never reset and a click that moves the focus is not
+      // fought on the next frame. A new widget applies both.
+      const n = f.slot().node()
+      if n.is(ui.TextInput) {
+        var apply_focus = n.focused()
+        var apply_caret = n.caret() >= 0
+        case f.slot().old() {
+          (R.error, _) then { }
+          (R.ok, old) then {
+            if old.is(ui.TextInput) {
+              if old.focused() {
+                apply_focus = false
+              }
+              if old.caret() == n.caret() {
+                apply_caret = false
+              }
+            }
+          }
+        }
+        if apply_focus {
+          ui_focus(handle)
+        }
+        if apply_caret {
+          ui_set_selection(handle, n.caret())
+        }
+      }
+      next_slots.push(f.slot().path())
+      next_widgets.push(handle)
+    }
+    self.slots = next_slots.to_array()
+    self.widgets = next_widgets.to_array()
+  }
+
+  // The widget a frame's slot already has, by the slot it came from; -1
+  // when the slot is new or the widget is gone.
+  def widget_at(slots Array[String], widgets Array[Int64], f box.Frame,
+                i Int64) Int64 {
+    if !f.slot().kept() {
+      return -1
+    }
+    if i >= slots.length() {
+      return -1
+    }
+    if slots[i] == f.slot().from() {
+      return widgets[i]
+    }
+    return self.widget_at(slots, widgets, f, i + 1)
+  }
+
+  def make(d box.Draw) Int64 {
+    if d.kind() == box.Kind.canvas {
+      return ui_canvas_make(d.w(), d.h())
+    }
+    if d.kind() == box.Kind.button {
+      const handle = ui_button_make(d.text())
+      ui_connect(handle, d.event())
+      return handle
+    }
+    if d.kind() == box.Kind.input {
+      const handle = ui_entry_make(d.text())
+      ui_connect(handle, d.event())
+      return handle
+    }
+    return ui_label_make(d.text())
+  }
+
+  // A wheel over a viewport region (step 104): the innermost region that
+  // contains the point gets a pointer event on its tag, in the region's
+  // own coordinates. A wheel outside every viewport goes nowhere.
+  def scroll(x Float64, y Float64, dx Float64, dy Float64) {
+    const rs = self.regions
+    var i = rs.length() - 1
+    while i >= 0 {
+      const r = rs[i]
+      if x >= r.x() && x < r.x() + r.w() && y >= r.y() && y < r.y() + r.h() {
+        self.pointer_sink.point(r.event(),
+          ui.pointer_code(ui.pointer_wheel(), 0), x - r.x(), y - r.y(), dx, dy)
+        break
+      }
+      i = i - 1
+    }
+  }
+
+  def run() {
+    ui_autotest_arm(self.script)
+    ui_watch_scroll(self)
+    ui_run(self.sink, self.pointer_sink)
+  }
+}
+
+def backend(title String, width Float64, height Float64, script String) ui.Backend {
+  return Mac.new(title: title, width: width, height: height, script: script)
+}
+
+// The backend's clock (step 99): the toolkit's own run loop, through
+// NSTimers. Each verb names one timer; `schedule` clears the set first,
+// so a subscription the model drops stops. A frame rides the same
+// main-loop timer at the display's cadence — AppKit has no
+// `requestAnimationFrame`, and a main-loop timer is what the toolkit
+// itself schedules between turns.
+//
+// A delivery rides the sink pairing `ui_run` stored, exactly as a click
+// does, which is the DOM clock's arrangement: the clock translates the
+// set, and the toolkit's own loop calls the sink. The `events` argument
+// is the loop's, and the same object `ui_run` received.
+struct UiClock {
+  def schedule(subs Array[ui.Sub], events ui.Events) Void {
+    ui_clock_clear()
+    ui_watch_resize(0 - 1)
+    for var i = 0; i < subs.length(); i = i + 1 {
+      const s = subs[i]
+      case s.kind() {
+        ui.SubKind.timer then { ui_clock_timer(s.tag(), s.ms()) }
+        ui.SubKind.once then { ui_clock_after(s.tag(), s.ms()) }
+        ui.SubKind.frame then { ui_clock_frame(s.tag()) }
+        ui.SubKind.channel then { }
+        // The window's own resize delivers the tag (T104.6).
+        ui.SubKind.resize then { ui_watch_resize(s.tag()) }
+      }
+    }
+  }
+}
+
+def clock() ui.Effects {
+  return UiClock.new()
+}

@@ -1,0 +1,30 @@
+// Operand evaluation order, isolated. A side effect sitting in an
+// operand position happens in whatever order the target evaluates
+// operands in; the rule is left to right, everywhere:
+//
+//   emo run main.emo           -> 12 = 3
+//   build --target c / wasm   -> 12 = 3
+//
+// This probe caught a codegen bug where a host language's argument order
+// reached Emo's: every target now runs the five operand positions — a
+// call's arguments, an array literal's elements, a binary operator's
+// operands, an interpolation's parts, and named arguments — left to
+// right, and `check.sh` pins the interpreter and the compiled targets to
+// the same line.
+
+def note(trace Box[String], i Int64) Int64 {
+  trace.replace(trace.read() + "${i}")
+  return i
+}
+
+def two(a Int64, b Int64) Int64 {
+  return a + b
+}
+
+def main() {
+  const trace = Box.new("")
+  const sum = two(note(trace, 1), note(trace, 2))
+  println("${trace.read()} = ${sum}")
+}
+
+main()

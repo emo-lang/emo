@@ -1,0 +1,168 @@
+// The GC type fixture (T107.1): recursion groups intern into the
+// canonical registry — the same closed form is one type across
+// modules — and subtyping reads the registry back. The modules are
+// hand-encoded, each with a one-byte section size.
+
+def module(hex String) Bytes {
+  return internal.corpus.decode_hex("0061736d01000000" + hex)
+}
+
+def join(xs Array[Int64], i Int64, acc String) String {
+  if i == xs.length() {
+    return acc
+  }
+  return join(xs, i + 1, acc + xs[i].to_string() + " ")
+}
+
+def show(label String, tc internal.types.TypeCtx) Int64 {
+  println(label + ": n = " + internal.types.n_types(tc).to_string()
+    + " kinds = " + join(tc.kinds, 0, "")
+    + "canon = " + join(tc.canon, 0, ""))
+  return 0
+}
+
+def flag(label String, ok Bool) Int64 {
+  println(label + " = " + ok.to_string())
+  return 0
+}
+
+def built(hex String) (Bool, String, Int64) {
+  const b = internal.types.build(module(hex))
+  return (b[0], b[1], b[2])
+}
+
+// (func).
+const plain = internal.types.build(module("010401600000"))
+flag("plain_ok", plain[0])
+show("plain", plain[3])
+
+// (struct (field i32)).
+const cell = internal.types.build(module("0105015f017f00"))
+show("cell", cell[3])
+
+// rec (type $a (struct (field (ref null $b)))) (type $b (struct (field (ref null $a)))).
+const pair = internal.types.build(module("010d014e025f016301005f01630000"))
+show("pair", pair[3])
+
+// The same group in another module: the same canonical types.
+const again = internal.types.build(module("010d014e025f016301005f01630000"))
+flag("shared", pair[3].canon[0] == again[3].canon[0] && pair[3].canon[1] == again[3].canon[1])
+
+// rec (type $s (sub (struct (field i32)))) (type $t (sub $s (struct (field i32) (field i32)))).
+const sub = internal.types.build(module("0112014e0250005f017f005001005f027f007f00"))
+flag("sub_ok", sub[0])
+show("sub", sub[3])
+const tc = sub[3]
+const s_null = internal.types.mk_ref(128 + tc.canon[0], true)
+const s_ref = internal.types.mk_ref(128 + tc.canon[0], false)
+const t_null = internal.types.mk_ref(128 + tc.canon[1], true)
+const t_ref = internal.types.mk_ref(128 + tc.canon[1], false)
+flag("t_null <: s_null", internal.types.vsub(t_null, s_null))
+flag("t_ref <: s_null", internal.types.vsub(t_ref, s_null))
+flag("t_ref <: s_ref", internal.types.vsub(t_ref, s_ref))
+flag("s_null <: t_null", internal.types.vsub(s_null, t_null))
+flag("s_ref <: s_null", internal.types.vsub(s_ref, s_null))
+flag("s_null <: s_ref", internal.types.vsub(s_null, s_ref))
+flag("s_null <: struct", internal.types.vsub(s_null, 107))
+flag("s_null <: eq", internal.types.vsub(s_null, 109))
+flag("s_null <: any", internal.types.vsub(s_null, 110))
+flag("s_null <: i31", internal.types.vsub(s_null, 108))
+flag("s_null <: array", internal.types.vsub(s_null, 106))
+flag("t_null <: struct", internal.types.vsub(t_null, 107))
+flag("none_ref <: t_ref", internal.types.vsub(internal.types.mk_ref(113, false), t_ref))
+flag("none_ref <: f_ref", internal.types.vsub(internal.types.mk_ref(113, false), internal.types.mk_ref(128 + plain[3].canon[0], false)))
+flag("i31 <: eq", internal.types.vsub(108, 109))
+flag("struct <: eq", internal.types.vsub(107, 109))
+flag("eq <: any", internal.types.vsub(109, 110))
+flag("i31 <: struct", internal.types.vsub(108, 107))
+flag("func <: eq", internal.types.vsub(112, 109))
+flag("nofunc <: func", internal.types.vsub(115, 112))
+flag("none_ref <: func", internal.types.vsub(internal.types.mk_ref(113, false), 112))
+flag("none <: extern", internal.types.vsub(113, 111))
+flag("none <: none_ref", internal.types.vsub(113, internal.types.mk_ref(113, false)))
+flag("noextern <: extern", internal.types.vsub(114, 111))
+flag("extern <: any", internal.types.vsub(111, 110))
+flag("i32 <: i32", internal.types.vsub(127, 127))
+flag("i32 <: i64", internal.types.vsub(127, 126))
+flag("i32 <: s_null", internal.types.vsub(127, s_null))
+flag("unknown <: t_ref", internal.types.vsub(0, t_ref))
+flag("final s", internal.types.is_final(tc.canon[0]))
+flag("final t", internal.types.is_final(tc.canon[1]))
+flag("final plain", internal.types.is_final(plain[3].canon[0]))
+const sf = internal.types.field_of(tc.canon[1], 1)
+println("t field 1 = " + sf[0].to_string() + " mut " + sf[1].to_string()
+  + " count = " + internal.types.field_count(tc.canon[1]).to_string())
+
+// (type $s (struct)) (type $f (func (param (ref null $s)))): a plain
+// composite type is final, so this $s is not the open $s of the group above.
+const withf = internal.types.build(module("0108025f006001630000"))
+show("withf", withf[3])
+const w = withf[3]
+const f_ref = internal.types.mk_ref(128 + w.canon[1], false)
+flag("f_ref <: func", internal.types.vsub(f_ref, 112))
+flag("nofunc_ref <: f_ref", internal.types.vsub(internal.types.mk_ref(115, false), f_ref))
+flag("s_null <: f_ref", internal.types.vsub(s_null, f_ref))
+const sig = internal.types.sig_at(w, 1)
+println("sig_at = " + sig[0].to_string() + " off = " + sig[1].to_string())
+println("params = " + join(internal.types.sig_params(sig[1]), 0, "")
+  + "results = " + join(internal.types.sig_results(sig[1]), 0, ""))
+flag("sig_at struct", internal.types.sig_at(w, 0)[0])
+flag("sig_at oob", internal.types.sig_at(w, 2)[0])
+flag("has_type -1", internal.types.has_type(w, -1))
+
+// A standalone (struct): the same closed form as $s in the module above.
+const bare = internal.types.build(module("0103015f00"))
+flag("bare shared", bare[3].canon[0] == w.canon[0])
+
+// Closing an open code, and an index beyond the module's types.
+const cl = internal.types.close(w, internal.types.mk_ref(128 + 1, false))
+flag("close", cl[0] && cl[1] == f_ref)
+flag("close oob", internal.types.close(w, internal.types.mk_ref(128 + 5, true))[0])
+flag("close abstract", internal.types.close(w, 112)[1] == 112)
+
+// rec (type $s (struct)) (type $a (sub (func (param (ref null $s)))))
+// (type $b (sub $a (func (param anyref)))): contravariant params.
+const fsub = internal.types.build(module("0113014e035f005000600163000050010160016e00"))
+flag("fsub_ok", fsub[0])
+const a_ref = internal.types.mk_ref(128 + fsub[3].canon[1], false)
+const b_ref = internal.types.mk_ref(128 + fsub[3].canon[2], false)
+flag("b <: a", internal.types.vsub(b_ref, a_ref))
+flag("a <: b", internal.types.vsub(a_ref, b_ref))
+flag("b <: func", internal.types.vsub(b_ref, 112))
+
+// The declarations that must fail.
+const bad = built("010f014e0250005e7f005001005f017f00")
+println("kind mismatch = " + bad[0].to_string() + " " + bad[1])
+const fin = built("0108025f005001005f00")
+println("final supertype = " + fin[0].to_string() + " " + fin[1])
+const late = built("010c014e025001015f0050005f00")
+println("late supertype = " + late[0].to_string() + " " + late[1])
+const two = built("0109025f00500200005f00")
+println("two supertypes = " + two[0].to_string() + " " + two[1])
+const fbad = built("0114014e035f00500060016300005001016001640000")
+println("covariant param = " + fbad[0].to_string() + " " + fbad[1])
+const mbad = built("0110014e0250005f016e015001005f016b01")
+println("mutable field = " + mbad[0].to_string() + " " + mbad[1])
+const mok = built("0110014e0250005f016e005001005f016b00")
+println("immutable field = " + mok[0].to_string() + " " + mok[1])
+const oob = built("0106015f01630500")
+println("reference oob = " + oob[0].to_string() + " " + oob[1])
+
+// A failed registration leaves no ids behind: this group takes the
+// ids the failed ones never took.
+const after = internal.types.build(module("0104015e7f00"))
+show("after", after[3])
+// The ids in order: 0 plain, 1 cell, 2-3 pair, 4-5 sub, 6-7 withf,
+// 8-10 fsub, 11-12 the immutable-field group.
+const after_id = after[3].canon[0]
+flag("after id", after_id == 13 && internal.types.kind_at(after[3], 0) == 2)
+flag("after form", internal.types.field_of(after_id, 0)[0] == 127
+  && internal.types.field_count(after_id) == 1)
+
+// The shape pass.
+flag("shape ok", internal.types.shape(module("010401600000"), 10, 14)[0])
+flag("shape end", internal.types.shape(module("010401600000"), 10, 14)[1] == 14)
+flag("shape tag", internal.types.shape(module("010401610000"), 10, 14)[0])
+flag("shape empty rec", internal.types.shape(module("0103014e00"), 10, 13)[0])
+flag("shape packed", internal.types.shape(module("0105015f017800"), 10, 15)[0])
+flag("shape exn", internal.types.shape(module("0105015f016900"), 10, 15)[0])

@@ -1,0 +1,10 @@
+package {
+  name = "emo/crypto_kdf"
+  version = "0.1.0"
+  targets = ["c", "wasm"]
+
+  deps {
+    "crypto" = "0.1.0"
+    "hex" = "0.1.0"
+  }
+}

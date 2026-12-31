@@ -1,0 +1,117 @@
+import "json"
+import "template"
+
+// The template package end to end: one-shot rendering, a set with
+// partials, the control tags, every filter, the trim markers, and the
+// bracket paths. Every target must print this file's expected.txt byte
+// for byte — the package is pure Emo over the shared runtimes.
+
+// The context: a map with every kind — nested maps, an array of maps,
+// a null, booleans, a float, and an empty array. A json.Json value
+// (`nick`) sits in a map unchanged.
+const ctx = {
+  "title": "Quarterly",
+  "user": {
+    "name": "ada",
+    "city": "上海",
+    "nick": json.null(),
+    "bio": "<b> & \"quotes\""
+  },
+  "tags": ["go", "emo"],
+  "scores": [9, 8, 10],
+  "price": 19.5,
+  "flags": { "bold": true, "italic": false },
+  "rows": [
+    { "item": "tea", "qty": 2 },
+    { "item": "cup", "qty": 1 }
+  ],
+  "empty": [],
+  "premium": true,
+  "trial": false
+}
+
+// ---- one-shot ----
+
+// Nested paths, a filter, truthiness, a join, and the exact-decimal
+// float rendering all in one template.
+case template.render("Hello, {{ user.name | upper }} of {{ user.city }}!\n{{ if tags }}Tags: {{ tags | join(\", \") }}\n{{ end }}Price: {{ price }}", ctx) {
+  (R.error, why) then { println("error: " + why) }
+  (R.ok, out)    then { println(out) }
+}
+
+// The zero-value rule: 0, the empty string, an empty array, and null
+// are all false; a bool carries itself.
+case template.render("{{ if premium }}premium{{ else if trial }}trial{{ else }}free{{ end }}\n{{ if empty }}has rows{{ else }}empty{{ end }}\n{{ if flags.italic }}italic{{ else }}upright{{ end }}", ctx) {
+  (R.error, why) then { println("error: " + why) }
+  (R.ok, out)    then { println(out) }
+}
+
+// ---- the set ----
+
+// Parse once at startup, render many: a page assembled from a header,
+// a footer, and a row partial that the loop passes each element into.
+const (R.ok, s1) = template.new().with("page", "{{ template \"header\" }}{{ for r in rows }}{{ template \"row\" r }}{{ end }}{{ template \"footer\" }}")
+const (R.ok, s2) = s1.with("header", "# {{ title }}\n")
+const (R.ok, s3) = s2.with("row", "- {{ item }} x{{ qty }}\n")
+const (R.ok, set) = s3.with("footer", "total: {{ rows | length }} rows\n")
+case set.render("page", ctx) {
+  (R.error, why) then { println("error: " + why) }
+  (R.ok, out)    then { println(out) }
+}
+
+// ---- control tags ----
+
+// Two bindings: the index and the element; the key and the value.
+case template.render("{{ for i, t in tags }}{{ i }}:{{ t }} {{ end }}\n{{ for k, v in flags }}{{ k }}={{ v }} {{ end }}", ctx) {
+  (R.error, why) then { println("error: " + why) }
+  (R.ok, out)    then { println(out) }
+}
+
+// The empty case: zero iterations take the `{{ else }}`.
+case template.render("{{ for x in empty }}row\n{{ else }}nothing\n{{ end }}", ctx) {
+  (R.error, why) then { println("error: " + why) }
+  (R.ok, out)    then { println(out) }
+}
+
+// ---- filters ----
+
+case template.render("{{ user.nick | default(\"anon\") }}\n{{ user.bio | escape_html }}\n{{ scores | join(\" + \") }} = {{ scores | length }}\n{{ tags | length }} tags, {{ title | length }} bytes\n{{ user.name | upper }} / {{ tags | join(\"|\") | lower }}", ctx) {
+  (R.error, why) then { println("error: " + why) }
+  (R.ok, out)    then { println(out) }
+}
+
+// ---- trim markers and comments ----
+
+// `{{- ` trims the text before the action, ` -}}` the text after; a
+// comment renders nothing.
+case template.render("A\n  {{- if flags.bold -}}\n  B\n  {{- end -}}\n  C\nx{{! a note }}y", ctx) {
+  (R.error, why) then { println("error: " + why) }
+  (R.ok, out)    then { println(out) }
+}
+
+// ---- bracket paths ----
+
+case template.render("{{ flags[\"bold\"] }} {{ scores[1] }} {{ rows[0].item }} {{ user[\"city\"] }}", ctx) {
+  (R.error, why) then { println("error: " + why) }
+  (R.ok, out)    then { println(out) }
+}
+
+// ---- decoded json ----
+
+// A decoded document renders directly — `render_json` takes the json
+// tree itself as the whole context.
+const (R.ok, doc) = json.decode("{\"who\":\"zoe\",\"n\":3,\"ok\":true}")
+case template.render_json("{{ who }} did {{ n }} ({{ ok }})", doc) {
+  (R.error, why) then { println("error: " + why) }
+  (R.ok, out)    then { println(out) }
+}
+
+// ---- a List context ----
+
+// A List value rides through its `to_array` copy: the template sees an
+// array and the caller's list stays intact.
+const steps = List.new(["plan", "build"])
+case template.render("{{ for s in steps }}{{ s }} {{ end }}", { "steps": steps }) {
+  (R.error, why) then { println("error: " + why) }
+  (R.ok, out)    then { println(out) }
+}

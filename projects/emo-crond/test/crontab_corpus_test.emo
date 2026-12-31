@@ -1,0 +1,101 @@
+def test_real_world_crontab_corpus() {
+  const dollar = "$"
+  const corpus = "# production crontab\nSHELL=/bin/bash\nPATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\nMAILTO=\"ops@example.com\"\n\n# m h dom mon dow command\n*/5 * * * * /usr/local/bin/healthcheck.sh --quiet 2>&1\n0 2 * * * /usr/bin/backup-db.sh --full >> /var/log/backup.log 2>&1\n15 3 * * 0 /usr/bin/certbot renew --quiet\n30 4 1 * * /usr/bin/logrotate /etc/logrotate.conf\n0 5 * * 1-5 sudo /usr/local/bin/sync-mirrors.sh\n@daily /usr/bin/find /tmp -type f -mtime +7 -delete\n@weekly /usr/local/bin/weekly-report.sh | mail -s weekly ops@example.com\n@monthly /usr/local/bin/monthly-audit.sh\n@yearly /usr/local/bin/yearly-archive.sh\n@reboot /usr/local/bin/warm-cache.sh &\n# dollar-brace commands keep their spelling\n0 6 * * * echo " + dollar + "{HOME}/status > /tmp/status.txt\n*/10 * * * * curl -fsS \"http://127.0.0.1:8080/health?x=1&y=2\" >/dev/null\n"
+  case crontab.parse(corpus, false) {
+    (R.ok, imp) then {
+      expect_equal(12, imp.jobs().length())
+      const rendered = crontab.render(imp)
+      expect_true(rendered.index_of("// line ") >= 0)
+      expect_true(rendered.index_of("/usr/local/bin/healthcheck.sh --quiet 2>&1") >= 0)
+      expect_true(rendered.index_of("overlap: allow") >= 0)
+      case schema.load_source(rendered) {
+        (R.ok, cfg) then {
+          const entries = cfg.entries()
+          expect_equal(12, entries.length())
+          expect_equal("every 5 minutes", explain.describe(entries[0].schedule()))
+          expect_equal("every day at 02:00", explain.describe(entries[1].schedule()))
+          expect_equal("every Sunday at 03:15", explain.describe(entries[2].schedule()))
+          expect_equal("on day 1 of the month at 04:30", explain.describe(entries[3].schedule()))
+          expect_equal("every weekday at 05:00", explain.describe(entries[4].schedule()))
+          expect_equal("every day at 00:00", explain.describe(entries[5].schedule()))
+          expect_equal("every Sunday at 00:00", explain.describe(entries[6].schedule()))
+          expect_equal("on day 1 of the month at 00:00", explain.describe(entries[7].schedule()))
+          expect_equal("every year on Jan 1 at 00:00", explain.describe(entries[8].schedule()))
+          expect_equal("on boot (once when the daemon starts)", explain.describe(entries[9].schedule()))
+          expect_equal("every day at 06:00", explain.describe(entries[10].schedule()))
+          expect_equal("every 10 minutes", explain.describe(entries[11].schedule()))
+          expect_equal("echo " + dollar + "{HOME}/status > /tmp/status.txt", entries[10].run())
+          expect_equal("/usr/bin/backup-db.sh --full >> /var/log/backup.log 2>&1", entries[1].run())
+          expect_equal("curl -fsS \"http://127.0.0.1:8080/health?x=1&y=2\" >/dev/null", entries[11].run())
+          expect_true(entries[0].overlap() == job.Overlap.allow)
+          expect_equal("", entries[0].user())
+          expect_equal(3, entries[0].env().length())
+        }
+        (R.error, why) then { expect_fail("corpus render did not load: ${why}") }
+      }
+      case crontab.parse(corpus.replace("\n", "\r\n"), false) {
+        (R.ok, imp2) then { expect_equal(12, imp2.jobs().length()) }
+        (R.error, why) then { expect_fail("CRLF corpus failed: ${why}") }
+      }
+    }
+    (R.error, why) then { expect_fail("corpus parse failed: ${why}") }
+  }
+}
+
+def test_debian_system_crontab_corpus() {
+  const corpus = "SHELL=/bin/sh\nPATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin\n\n17 * * * * root cd / && run-parts --report /etc/cron.hourly\n25 6 * * * root test -x /usr/sbin/anacron || run-parts --report /etc/cron.daily\n47 6 * * 7 root test -x /usr/sbin/anacron || run-parts --report /etc/cron.weekly\n52 6 1 * * root test -x /usr/sbin/anacron || run-parts --report /etc/cron.monthly\n"
+  case crontab.parse(corpus, true) {
+    (R.ok, imp) then {
+      expect_equal(4, imp.jobs().length())
+      const rendered = crontab.render(imp)
+      case schema.load_source(rendered) {
+        (R.ok, cfg) then {
+          const entries = cfg.entries()
+          expect_equal(4, entries.length())
+          expect_equal("root", entries[0].user())
+          expect_equal("root", entries[3].user())
+          expect_equal("cd / && run-parts --report /etc/cron.hourly", entries[0].run())
+          expect_equal("test -x /usr/sbin/anacron || run-parts --report /etc/cron.daily", entries[1].run())
+          expect_equal("every hour at :17", explain.describe(entries[0].schedule()))
+          expect_equal("every day at 06:25", explain.describe(entries[1].schedule()))
+          expect_equal("every Sunday at 06:47", explain.describe(entries[2].schedule()))
+          expect_equal("on day 1 of the month at 06:52", explain.describe(entries[3].schedule()))
+        }
+        (R.error, why) then { expect_fail("system corpus render did not load: ${why}") }
+      }
+    }
+    (R.error, why) then { expect_fail("system corpus parse failed: ${why}") }
+  }
+  case crontab.parse("0 2 * * * /bin/true\n", true) {
+    (R.ok, _) then { expect_fail("expected an error for a user crontab parsed as system") }
+    (R.error, why) then {
+      expect_true(why.index_of("line 1") >= 0)
+      expect_true(why.index_of("missing command") >= 0)
+    }
+  }
+  case crontab.parse("0 2 * * *\n", true) {
+    (R.ok, _) then { expect_fail("expected an error for too few system fields") }
+    (R.error, why) then {
+      expect_true(why.index_of("line 1") >= 0)
+      expect_true(why.index_of("6 fields") >= 0)
+    }
+  }
+}
+
+def test_corpus_error_line_numbers() {
+  const corpus = "# comment\nPATH=/bin\n0 2 * * * /bin/ok\n61 2 * * * /bin/bad\n"
+  case crontab.parse(corpus, false) {
+    (R.ok, _) then { expect_fail("expected an error on line 4") }
+    (R.error, why) then {
+      expect_true(why.index_of("line 4") >= 0)
+      expect_true(why.index_of("cron:") >= 0)
+    }
+  }
+  case crontab.parse("0 2 * * *\n", false) {
+    (R.ok, _) then { expect_fail("expected an error for a missing command") }
+    (R.error, why) then {
+      expect_true(why.index_of("line 1") >= 0)
+      expect_true(why.index_of("missing command") >= 0)
+    }
+  }
+}

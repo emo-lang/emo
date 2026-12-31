@@ -1,16 +1,18 @@
 // HTTP echo server: a process per connection over the compiled net
 // stack — the load-test target. Writes its port to argv file? Emo has
 // no argv; the harness reads the first stdout line.
-require "http"
-require "net"
+import "httpd"
+import "net"
 
-const listener = net.listen("127.0.0.1", 0)
-print(listener.port())
+const (R.ok, listener) = net.listen("127.0.0.1", 0)
+println(listener.port())
 
-do http.serve_requests(listener) -> (req HttpRequest) {
-  return http.response(200, [], "ok")
+const server = httpd.serve(listener) -> (req httpd.Request) {
+  return httpd.response(200, [], "ok")
 }
 
+// The root parks here: its end would end the program and drop the
+// server's processes with it.
 receive {
-  _ -> { return 0 }
+  _ then { }
 }

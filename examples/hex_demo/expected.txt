@@ -1,0 +1,15 @@
+
+66
+666f
+666f6f
+666f6f62
+666f6f6261
+666f6f626172
+78563412
+foo
+deadbeef
+656d6f20e2809420706c61696e20746578742ce4b8ade69687206d69786564
+true
+hex: odd length 3
+hex: expects a hex digit at byte 0
+hex: expects a hex digit at byte 3

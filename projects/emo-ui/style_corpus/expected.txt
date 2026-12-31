@@ -1,0 +1,8 @@
+Column pad=0.0 gap=2.0 align=start grow=false w=auto h=auto
+  Text "plain" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  Text "inked" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto color=4281558732
+  Text "filled" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto fill=4293848814
+  Text "typed" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto font=Inter size=14.0 weight=bold
+  Text "framed" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto border=1.0 border_color=4287137928
+  Text "whole" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto color=4279312947 fill=4292734719 font=Mono size=12.0 weight=bold border=2.0 border_color=4282668390
+

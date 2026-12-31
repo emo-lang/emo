@@ -1,0 +1,14 @@
+// Tail-recursive integer loop — the language's only iteration idiom.
+//
+//   emo build -t c main.emo -o main.c-bin
+//
+// Fully annotated; the c target lowers the recursion to a loop after
+// tail-call analysis.
+def spin(n Int64, acc Int64) Int64 {
+  if n == 0 {
+    return acc
+  }
+  return spin(n - 1, acc + 1)
+}
+
+println(spin(10000000, 0))

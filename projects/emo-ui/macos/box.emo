@@ -1,0 +1,647 @@
+// The macOS backend's box model, in points.
+//
+// AppKit has a layout engine, but a tree that is rebuilt on every event
+// is not what Auto Layout is for: the backend places every leaf at an
+// absolute frame. The measurement is the core's arithmetic in points —
+// `padding`, `gap`, `align`, `grow`, `width` and `height` mean what the
+// core says they mean — and this module stays pure, so a test reads it
+// without a window server (docs/emo-ui.md, Layer 3).
+//
+// The walk follows a diff, never a bare tree, so every frame it emits
+// stands beside the slot its leaf fills: the backend keeps the widget a
+// continued slot already has, and makes one for a slot that is new.
+//
+// It is a module of its own because the interpreter refuses a foreign
+// def at load time (E3009): the package's test can require the layout
+// without pulling in the AppKit verbs.
+
+import "emo/ui"
+
+enum Kind { label, button, input, image, canvas, viewport }
+
+// A layout result: the size a node measures to, in points.
+struct Extent {
+  def init(w Float64, h Float64) {
+    self.w = w
+    self.h = h
+  }
+
+  def w() Float64 {
+    return self.w
+  }
+
+  def h() Float64 {
+    return self.h
+  }
+}
+
+// One leaf and where it landed. Container nodes produce no draw of
+// their own; the walk flattens them.
+struct Draw {
+  def init(x Float64, y Float64, w Float64, h Float64, kind Kind,
+           text String, event Int64, ops Array[ui.scene.Op]) {
+    self.x = x
+    self.y = y
+    self.w = w
+    self.h = h
+    self.kind = kind
+    self.text = text
+    self.event = event
+    self.ops = ops
+  }
+
+  def x() Float64 {
+    return self.x
+  }
+
+  def y() Float64 {
+    return self.y
+  }
+
+  def w() Float64 {
+    return self.w
+  }
+
+  def h() Float64 {
+    return self.h
+  }
+
+  def kind() Kind {
+    return self.kind
+  }
+
+  def text() String {
+    return self.text
+  }
+
+  def event() Int64 {
+    return self.event
+  }
+
+  def ops() Array[ui.scene.Op] {
+    return self.ops
+  }
+}
+
+// One leaf's frame and the slot the leaf fills. The slot is the diff's:
+// kept when the widget a backend holds for it goes on, and `from` naming
+// where it stood in the old frame — what a backend that keeps its
+// widgets needs to know, frame by frame.
+struct Frame {
+  def init(draw Draw, slot ui.Patch) {
+    self.draw = draw
+    self.slot = slot
+  }
+
+  def draw() Draw {
+    return self.draw
+  }
+
+  def slot() ui.Patch {
+    return self.slot
+  }
+}
+
+// The point sizes a leaf asks for: the system font's line height, a
+// control's height, and enough width for its text. AppKit would measure
+// a real string more precisely, but a rebuilt frame wants a stable
+// number, and the corpus compares structure, not typography.
+def line_of(n ui.Node) String {
+  if n.is(ui.Text) {
+    return n.body()
+  }
+  if n.is(ui.Button) {
+    return n.label()
+  }
+  if n.is(ui.TextInput) {
+    return n.value()
+  }
+  if n.is(ui.Image) {
+    return n.src()
+  }
+  return ""
+}
+
+// A canvas carries its drawing; every other leaf carries none.
+def ops_of(n ui.Node) Array[ui.scene.Op] {
+  if n.is(ui.Canvas) {
+    return n.ops()
+  }
+  return []
+}
+
+def kind_of(n ui.Node) Kind {
+  if n.is(ui.Canvas) {
+    return Kind.canvas
+  }
+  if n.is(ui.Button) {
+    return Kind.button
+  }
+  if n.is(ui.TextInput) {
+    return Kind.input
+  }
+  if n.is(ui.Image) {
+    return Kind.image
+  }
+  return Kind.label
+}
+
+def event_of(n ui.Node) Int64 {
+  if n.is(ui.Button) {
+    return n.event()
+  }
+  if n.is(ui.TextInput) {
+    return n.event()
+  }
+  return 0 - 1
+}
+
+// A fixed extent from the style's `(R, Float64)` slot, or -1.0 for auto.
+def fixed(slot (R, Float64)) Float64 {
+  case slot {
+    (R.ok, v) then { return v }
+    (R.error, _) then { return 0.0 - 1.0 }
+  }
+}
+
+// The effective insets (step 108): the per-edge value where set, the
+// uniform padding on all four edges where not. The two never mix.
+def pads_of(s ui.Style) ui.Insets {
+  case s.insets() {
+    (R.ok, i) then { return i }
+    (R.error, _) then {
+      return ui.insets(s.padding(), s.padding(), s.padding(), s.padding())
+    }
+  }
+}
+
+// One bound's half (step 108): a maximum caps, a minimum floors, the
+// maximum first so the minimum wins a crossing pair — which the style
+// refuses to carry.
+def capped(slot (R, Float64), v Float64) Float64 {
+  var out = v
+  case slot {
+    (R.ok, m) then {
+      if out > m {
+        out = m
+      }
+    }
+    (R.error, _) then { }
+  }
+  return out
+}
+
+def floored(slot (R, Float64), v Float64) Float64 {
+  var out = v
+  case slot {
+    (R.ok, m) then {
+      if out < m {
+        out = m
+      }
+    }
+    (R.error, _) then { }
+  }
+  return out
+}
+
+// The bounds and the aspect (step 108), applied to whatever the box
+// measured: each axis meets its own bounds, then a set aspect derives
+// the axis the style leaves unfixed — a fixed width derives the
+// height, a fixed height the width, neither fixed derives the height
+// from the clamped width — and the derived axis meets its bounds too.
+def fitted(s ui.Style, e Extent) Extent {
+  const cw = floored(s.min_width(), capped(s.max_width(), e.w()))
+  const ch = floored(s.min_height(), capped(s.max_height(), e.h()))
+  case s.aspect() {
+    (R.ok, r) then {
+      case s.width() {
+        (R.ok, _) then {
+          return Extent.new(w: cw,
+            h: floored(s.min_height(), capped(s.max_height(), cw / r)))
+        }
+        (R.error, _) then {
+          case s.height() {
+            (R.ok, _) then {
+              return Extent.new(
+                w: floored(s.min_width(), capped(s.max_width(), ch * r)),
+                h: ch)
+            }
+            (R.error, _) then {
+              return Extent.new(w: cw,
+                h: floored(s.min_height(), capped(s.max_height(), cw / r)))
+            }
+          }
+        }
+      }
+    }
+    (R.error, _) then { }
+  }
+  return Extent.new(w: cw, h: ch)
+}
+
+def intrinsic(n ui.Node) Extent {
+  if n.is(ui.Spacer) {
+    return Extent.new(w: 0.0, h: 0.0)
+  }
+  const chars = line_of(n).length().to_float64()
+  if n.is(ui.Button) {
+    return Extent.new(w: chars * 8.0 + 32.0, h: 30.0)
+  }
+  if n.is(ui.TextInput) {
+    return Extent.new(w: chars * 8.0 + 24.0, h: 24.0)
+  }
+  if n.is(ui.Image) {
+    return Extent.new(w: 80.0, h: 80.0)
+  }
+  return Extent.new(w: chars * 8.0, h: 20.0)
+}
+
+// A node's own size: the style's fixed width/height when set, the
+// intrinsic size otherwise. `avail_w` is the width the parent has to
+// offer (-1.0 when unbounded).
+def measure(n ui.Node, avail_w Float64) Extent {
+  const s = n.style()
+  const fw = fixed(s.width())
+  const fh = fixed(s.height())
+  if n.is(ui.Column) {
+    return fitted(s, measure_column(n, s, fw, fh, avail_w))
+  }
+  // A `Scroll` is a vertical box at a fixed viewport height: without a
+  // scroll offset it measures and places exactly like a column.
+  if n.is(ui.Scroll) {
+    return fitted(s, measure_column(n, s, fw, fh, avail_w))
+  }
+  if n.is(ui.Row) {
+    return fitted(s, measure_row(n, s, fw, fh))
+  }
+  if n.is(ui.Overlay) {
+    return fitted(s, measure_overlay(n, s, fw, fh, avail_w))
+  }
+  if n.is(ui.Split) {
+    return fitted(s, measure_split(n, s, fw, fh))
+  }
+  const e = intrinsic(n)
+  const w = if fw >= 0.0 { fw } else { e.w() }
+  const h = if fh >= 0.0 { fh } else { e.h() }
+  return fitted(s, Extent.new(w: w, h: h))
+}
+
+def measure_overlay(n ui.Node, s ui.Style, fw Float64, fh Float64,
+                    avail_w Float64) Extent {
+  const pads = pads_of(s)
+  const kids = n.children()
+  var maxw = 0.0
+  var maxh = 0.0
+  for var i = 0; i < kids.length(); i = i + 1 {
+    const e = measure(kids[i], avail_w - pads.left() - pads.right())
+    if e.w() > maxw {
+      maxw = e.w()
+    }
+    if e.h() > maxh {
+      maxh = e.h()
+    }
+  }
+  const w = if fw >= 0.0 { fw } else { maxw + pads.left() + pads.right() }
+  const h = if fh >= 0.0 { fh } else { maxh + pads.top() + pads.bottom() }
+  return Extent.new(w: w, h: h)
+}
+
+def measure_split(n ui.Node, s ui.Style, fw Float64, fh Float64) Extent {
+  const pads = pads_of(s)
+  const kids = n.children()
+  var aw = 0.0
+  var ah = 0.0
+  for var i = 0; i < kids.length(); i = i + 1 {
+    const e = measure(kids[i], 0.0 - 1.0)
+    if e.w() > aw {
+      aw = e.w()
+    }
+    if e.h() > ah {
+      ah = e.h()
+    }
+  }
+  const w = if fw >= 0.0 { fw } else { aw + pads.left() + pads.right() }
+  const h = if fh >= 0.0 { fh } else { ah + pads.top() + pads.bottom() }
+  return Extent.new(w: w, h: h)
+}
+
+def measure_column(n ui.Node, s ui.Style, fw Float64, fh Float64,
+                   avail_w Float64) Extent {
+  const pads = pads_of(s)
+  const gap = s.gap()
+  const kids = n.children()
+  var inner = 0.0 - 1.0
+  if avail_w >= 0.0 {
+    inner = avail_w - pads.left() - pads.right()
+  }
+  var maxw = 0.0
+  var total = 0.0
+  for var i = 0; i < kids.length(); i = i + 1 {
+    const e = measure(kids[i], inner)
+    if e.w() > maxw {
+      maxw = e.w()
+    }
+    total = total + e.h()
+  }
+  if kids.length() > 0 {
+    total = total + gap * (kids.length() - 1).to_float64()
+  }
+  const w = if fw >= 0.0 { fw } else { maxw + pads.left() + pads.right() }
+  const h = if fh >= 0.0 { fh } else { total + pads.top() + pads.bottom() }
+  return Extent.new(w: w, h: h)
+}
+
+def measure_row(n ui.Node, s ui.Style, fw Float64, fh Float64) Extent {
+  const pads = pads_of(s)
+  const gap = s.gap()
+  const kids = n.children()
+  var total = 0.0
+  var maxh = 0.0
+  for var i = 0; i < kids.length(); i = i + 1 {
+    const e = measure(kids[i], 0.0 - 1.0)
+    total = total + e.w()
+    if e.h() > maxh {
+      maxh = e.h()
+    }
+  }
+  if kids.length() > 0 {
+    total = total + gap * (kids.length() - 1).to_float64()
+  }
+  const w = if fw >= 0.0 { fw } else { total + pads.left() + pads.right() }
+  const h = if fh >= 0.0 { fh } else { maxh + pads.top() + pads.bottom() }
+  return Extent.new(w: w, h: h)
+}
+
+// Lay one slot into `(x, y, w, h)` from the window's top-left and append
+// its leaf's frame to `out`. The builder is threaded back as the return
+// value.
+def float_shift_f(s ui.Style, x Float64, y Float64) (Float64, Float64) {
+  case s.float() {
+    (R.ok, p) then {
+      const (fx, fy) = p
+      return (x + fx, y + fy)
+    }
+    (R.error, _) then { return (x, y) }
+  }
+}
+
+// A floated node shifts its whole subtree to its point (step 106).
+def place(p ui.Patch, x Float64, y Float64, w Float64, h Float64,
+          out ArrayBuilder) ArrayBuilder {
+  const (px, py) = float_shift_f(p.node().style(), x, y)
+  return place_plain(p, px, py, w, h, out)
+}
+
+def place_plain(p ui.Patch, x Float64, y Float64, w Float64, h Float64,
+                out ArrayBuilder) ArrayBuilder {
+  const n = p.node()
+  if n.is(ui.Column) {
+    return place_column(p, x, y, w, h, out)
+  }
+  if n.is(ui.Scroll) {
+    // A viewport: its content shifts by the offset and is clipped to the
+    // frame, so a scrolled list does not paint over its siblings (step 101).
+    return place_viewport(p, x, y, w, h, out)
+  }
+  if n.is(ui.Row) {
+    return place_row(p, x, y, w, h, out)
+  }
+  if n.is(ui.Overlay) {
+    return place_overlay(p, x, y, w, h, out)
+  }
+  if n.is(ui.Split) {
+    return place_split(p, x, y, w, h, out)
+  }
+  const text = line_of(n)
+  // A leaf takes a frame when it says something or carries an event: an
+  // empty label paints nothing, but a control that says nothing yet — a
+  // field whose value is "" — still exists to be clicked or typed into.
+  if text.length() > 0 || event_of(n) >= 0 || n.is(ui.Canvas) {
+    out.push(Frame.new(draw: Draw.new(x: x, y: y, w: w, h: h,
+      kind: kind_of(n), text: text, event: event_of(n), ops: ops_of(n)),
+      slot: p))
+  }
+  return out
+}
+
+// A column's children stack downward inside its padding, one gap apart.
+// A child with `grow` takes an equal share of the height left over; the
+// last one takes the remainder so the box stays flush.
+def place_overlay(p ui.Patch, x Float64, y Float64, w Float64, h Float64,
+                  out ArrayBuilder) ArrayBuilder {
+  const s = p.node().style()
+  const pads = pads_of(s)
+  const kids = p.kids()
+  for var i = 0; i < kids.length(); i = i + 1 {
+    place(kids[i], x + pads.left(), y + pads.top(),
+      w - pads.left() - pads.right(), h - pads.top() - pads.bottom(), out)
+  }
+  return out
+}
+
+def place_split(p ui.Patch, x Float64, y Float64, w Float64, h Float64,
+                out ArrayBuilder) ArrayBuilder {
+  const n = p.node()
+  if n.is(ui.Split) {
+    const s = n.style()
+    const pads = pads_of(s)
+    const kids = p.kids()
+    if kids.length() >= 2 {
+      const ix = x + pads.left()
+      const iy = y + pads.top()
+      const iw = w - pads.left() - pads.right()
+      const ih = h - pads.top() - pads.bottom()
+      if n.axis() == ui.SplitAxis.horizontal {
+        const first_w = iw * n.ratio()
+        place(kids[0], ix, iy, first_w, ih, out)
+        place(kids[1], ix + first_w, iy, iw - first_w, ih, out)
+      } else {
+        const first_h = ih * n.ratio()
+        place(kids[0], ix, iy, iw, first_h, out)
+        place(kids[1], ix, iy + first_h, iw, ih - first_h, out)
+      }
+    }
+  }
+  return out
+}
+
+def place_viewport(p ui.Patch, x Float64, y Float64, w Float64, h Float64,
+                   out ArrayBuilder) ArrayBuilder {
+  const n = p.node()
+  if n.is(ui.Scroll) {
+    // The viewport's own frame (step 104): a backend hit-tests it for the
+    // wheel and delivers the pointer on the viewport's tag. It carries no
+    // widget of its own, so `layout` (the golden form) drops it.
+    if n.event() >= 0 {
+      out.push(Frame.new(draw: Draw.new(x: x, y: y, w: w, h: h,
+        kind: Kind.viewport, text: "", event: n.event(), ops: []), slot: p))
+    }
+    var dx = 0.0
+    var dy = 0.0
+    case n.offset() {
+      (R.ok, d) then {
+        const (ox, oy) = d
+        dx = ox
+        dy = oy
+      }
+      (R.error, _) then { }
+    }
+    const inner = place_column(p, x - dx, y - dy, w, h, ArrayBuilder.new())
+    const fs = inner.to_array()
+    for var i = 0; i < fs.length(); i = i + 1 {
+      const fr = fs[i]
+      const d = fr.draw()
+      if d.y() + d.h() > y && d.y() < y + h && d.x() + d.w() > x
+        && d.x() < x + w {
+        out.push(fr)
+      }
+    }
+  }
+  return out
+}
+
+def place_column(p ui.Patch, x Float64, y Float64, w Float64, h Float64,
+                 out ArrayBuilder) ArrayBuilder {
+  const n = p.node()
+  const s = n.style()
+  const pads = pads_of(s)
+  const gap = s.gap()
+  const kids = p.kids()
+  const inner_w = w - pads.left() - pads.right()
+  const inner_h = h - pads.top() - pads.bottom()
+  var total = 0.0
+  for var i = 0; i < kids.length(); i = i + 1 {
+    total = total + measure(kids[i].node(), inner_w).h()
+  }
+  if kids.length() > 0 {
+    total = total + gap * (kids.length() - 1).to_float64()
+  }
+  var growers = 0
+  var last_grower = 0 - 1
+  for var i = 0; i < kids.length(); i = i + 1 {
+    if kids[i].node().style().grow() {
+      growers = growers + 1
+      last_grower = i
+    }
+  }
+  const leftover = inner_h - total
+  const share = if growers > 0 { leftover / growers.to_float64() } else { 0.0 }
+  const align = s.align()
+  var cursor = y + pads.top()
+  for var i = 0; i < kids.length(); i = i + 1 {
+    const e = measure(kids[i].node(), inner_w)
+    var ch = e.h()
+    if growers > 0 && kids[i].node().style().grow() {
+      ch = ch + share
+      if i == last_grower {
+        ch = ch + leftover - share * growers.to_float64()
+      }
+    }
+    var cw = e.w()
+    if align == ui.Align.stretch {
+      cw = inner_w
+    }
+    // The child's own bounds cap the placed frame (step 108): a
+    // grower's share and a stretch both stop at its maximum and floor
+    // at its minimum.
+    const cs = kids[i].node().style()
+    cw = floored(cs.min_width(), capped(cs.max_width(), cw))
+    ch = floored(cs.min_height(), capped(cs.max_height(), ch))
+    var cx = x + pads.left()
+    if align == ui.Align.center {
+      cx = x + pads.left() + (inner_w - cw) / 2.0
+    }
+    if align == ui.Align.end {
+      cx = x + pads.left() + (inner_w - cw)
+    }
+    place(kids[i], cx, cursor, cw, ch, out)
+    cursor = cursor + ch + gap
+  }
+  return out
+}
+
+// A row's children line up to the right inside its padding, one gap
+// apart, with `grow` and the leftover share working across the width
+// and `align` placing each child down the row's height.
+def place_row(p ui.Patch, x Float64, y Float64, w Float64, h Float64,
+              out ArrayBuilder) ArrayBuilder {
+  const n = p.node()
+  const s = n.style()
+  const pads = pads_of(s)
+  const gap = s.gap()
+  const kids = p.kids()
+  const inner_w = w - pads.left() - pads.right()
+  const inner_h = h - pads.top() - pads.bottom()
+  var total = 0.0
+  for var i = 0; i < kids.length(); i = i + 1 {
+    total = total + measure(kids[i].node(), 0.0 - 1.0).w()
+  }
+  if kids.length() > 0 {
+    total = total + gap * (kids.length() - 1).to_float64()
+  }
+  var growers = 0
+  var last_grower = 0 - 1
+  for var i = 0; i < kids.length(); i = i + 1 {
+    if kids[i].node().style().grow() {
+      growers = growers + 1
+      last_grower = i
+    }
+  }
+  const leftover = inner_w - total
+  const share = if growers > 0 { leftover / growers.to_float64() } else { 0.0 }
+  const align = s.align()
+  var cursor = x + pads.left()
+  for var i = 0; i < kids.length(); i = i + 1 {
+    const e = measure(kids[i].node(), 0.0 - 1.0)
+    var cw = e.w()
+    if growers > 0 && kids[i].node().style().grow() {
+      cw = cw + share
+      if i == last_grower {
+        cw = cw + leftover - share * growers.to_float64()
+      }
+    }
+    var ch = e.h()
+    if align == ui.Align.stretch {
+      ch = inner_h
+    }
+    // The child's own bounds cap the placed frame (step 108), the
+    // column's rule on the row's axis.
+    const cs = kids[i].node().style()
+    cw = floored(cs.min_width(), capped(cs.max_width(), cw))
+    ch = floored(cs.min_height(), capped(cs.max_height(), ch))
+    var cy = y + pads.top()
+    if align == ui.Align.center {
+      cy = y + pads.top() + (inner_h - ch) / 2.0
+    }
+    if align == ui.Align.end {
+      cy = y + pads.top() + (inner_h - ch)
+    }
+    place(kids[i], cursor, cy, cw, ch, out)
+    cursor = cursor + cw + gap
+  }
+  return out
+}
+
+// The frame as data for a diff: every leaf with its absolute frame, in
+// points from the window's top-left, beside the slot it fills. The pure
+// half of painting, the same for a first render and a kept one.
+def layout_of(p ui.Patch, width Float64, height Float64) Array[Frame] {
+  const out = ArrayBuilder.new()
+  place(p, 0.0, 0.0, width, height, out)
+  return out.to_array()
+}
+
+// The frame as data for a tree: every leaf with its absolute frame, in
+// points from the window's top-left. What a test reads instead of a
+// window.
+def layout(root ui.Node, width Float64, height Float64) Array[Draw] {
+  const frames = layout_of(ui.fresh(root), width, height)
+  const out = ArrayBuilder.new()
+  for var i = 0; i < frames.length(); i = i + 1 {
+    // A viewport's frame is hit-testing data, not a painted leaf.
+    if frames[i].draw().kind() != Kind.viewport {
+      out.push(frames[i].draw())
+    }
+  }
+  return out.to_array()
+}

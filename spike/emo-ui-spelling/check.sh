@@ -1,0 +1,98 @@
+#!/bin/sh
+# The checking results: what the A spelling catches, what it does not, and
+# which hosted targets can compile the core at all.
+#
+#   ./check.sh
+#
+# Every line states its expectation first and is compared against it, so a
+# compiler change that breaks one of these shows up as a FAIL here rather
+# than as a silently stale paragraph in the README. The three failures this
+# file once pinned are fixed — the two codegen defects and the Map refusal
+# — and the fixtures that isolated the codegen defects stay behind as the
+# regression that keeps them fixed.
+#
+# Usage: ./check.sh
+
+set -e
+cd "$(dirname "$0")"
+EMO=${EMO:-../../_build/default/src/emo_cli/emo.exe}
+case "$EMO" in /*) ;; *) EMO="$PWD/$EMO" ;; esac
+
+mkdir -p .emo-build/check
+OUT=$PWD/.emo-build/check/out
+fail=0
+
+# expect <want> <description> <got>
+expect() {
+  if [ "$1" = "$3" ]; then
+    printf 'ok   %s\n' "$2"
+  else
+    printf 'FAIL %s: expected [%s], got [%s]\n' "$2" "$1" "$3" >&2
+    fail=1
+  fi
+}
+
+# build <dir> <target> — status in $rc, log in $OUT.log. The subshell keeps
+# the `cd` from leaking; the `&&`/`||` keeps `set -e` from ending the run.
+build() {
+  ( cd "$1" && "$EMO" build main.emo --target "$2" -o "$OUT" ) >"$OUT.log" 2>&1
+}
+
+# --- the core and both spellings type-check -------------------------------
+
+"$EMO" check main.emo >/dev/null 2>&1 && rc=0 || rc=$?
+expect 0 "the core, both spellings and the debug backend type-check" "$rc"
+
+"$EMO" check naive_crash.emo >/dev/null 2>&1 && rc=0 || rc=$?
+expect 0 "the each_from idiom type-checks (which is the problem)" "$rc"
+
+# --- what the A spelling catches ------------------------------------------
+#
+# The package holds two files with the same mistake — a String in a child
+# slot. Both are diagnosed, each its own way: the homogeneous literal as a
+# whole argument, the mixed one as an array literal whose elements share no
+# type — an array literal names one element type since 2026-12-06, where
+# it used to degrade to Array[Unknown] and draw nothing. So the package
+# yields two diagnostics, one per file. (A package is checked whole:
+# `emo check <file>` loads every file beside it, not just the ones that
+# file reaches — which is why an unreferenced broken file is caught.)
+
+got=$(cd mismatch && "$EMO" check homogeneous.emo 2>&1 || true)
+n=$(printf '%s' "$got" | grep -c 'mismatch/homogeneous.emo' || true)
+codes=$(printf '%s\n' "$got" | grep -o 'error\[E[0-9]*\]' | sort -u | tr '\n' ' ')
+expect 1 "a homogeneous child literal is diagnosed" "$n"
+expect "error[E4004] " "the code is E4004" "$codes"
+
+n=$(printf '%s' "$got" | grep -c 'mismatch/mixed.emo' || true)
+expect 1 "the same mistake beside a real node is diagnosed too" "$n"
+
+# --- which targets can compile the core -----------------------------------
+#
+# The core is the whole spike root: both spellings, the debug backend, and
+# measure.emo — the one file that uses a Map. Every target builds it.
+
+for t in c wasm; do
+  build . "$t" && rc=0 || rc=$?
+  expect 0 "core --target $t" "$rc"
+done
+
+# --- the codegen defect stays fixed ---------------------------------------
+#
+# The fixture is the smallest program that reached its defect, so the
+# defect coming back turns the target's build red. Building is not enough
+# on its own: the formerly-broken target must also *run* to the value
+# `emo run` gives.
+
+defect() {
+  for t in c wasm; do
+    build "$1" "$t" && rc=0 || rc=$?
+    expect 0 "$1 --target $t builds" "$rc"
+  done
+  build "$1" "$2" && rc=0 || rc=$?
+  got=$("$OUT" 2>&1 || true)
+  expect "$3" "$1 --target $2 prints what emo run prints" "$got"
+}
+
+defect codegen/field_table c "2"
+
+exit $fail

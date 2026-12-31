@@ -1,12 +1,67 @@
 (executable
  (name emo_cli_test)
- (libraries alcotest emo_cli emo_support emo_eval emo_lexer emo_parser))
+ (libraries
+  alcotest
+  unix
+  threads
+  emo_test_support
+  emo_cli
+  emo_project
+  emo_support
+  emo_eval
+  emo_lexer
+  emo_parser
+  emo_ir
+  emo_check
+  emo_codegen))
+
+; Each suite runs as concurrent shards of one action (devtools/
+; sharded-test.sh): a child keeps the cases its EMO_TEST_SHARD=i/N
+; selects (Emo_test_support.sharded), and the example builds each case
+; makes in place isolate into a private copy under the child's scratch,
+; so shards share the sandbox tree without racing on .emo-build state.
+; Unset, EMO_TEST_SHARD runs the whole suite; ALCOTEST_VERBOSE=1 runs it
+; unsharded and streaming (just test-verbose).
 
 (rule
  (alias runtest)
  (deps
   (source_tree ../../examples)
+  (source_tree ../../stdlib)
+  (source_tree ../../test/emo_sched/fixtures)
+  (file ../../VERSION)
+  (:sharded %{workspace_root}/devtools/sharded-test.sh)
+  emo_cli_test.exe)
+ (action
+  (setenv
+   EMO_WAYLAND_EXAMPLES
+   1
+   (setenv
+    EMO_REGISTRY
+    ../../stdlib/registry
+    (run %{sharded} 16 %{exe:emo_cli_test.exe})))))
+
+; The wayland examples' seat rides @emo_os with the projects/ trees:
+; the three socket goldens run there directly, instead of the whole
+; suite a second time (the default shards run them too, since their
+; gate reads EMO_WAYLAND_EXAMPLES beside the cc_available skip).
+
+(rule
+ (alias emo_os)
+ (deps
+  (source_tree ../../examples)
+  (source_tree ../../stdlib)
+  (source_tree ../../test/emo_sched/fixtures)
   (file ../../VERSION)
   emo_cli_test.exe)
  (action
-  (run %{exe:emo_cli_test.exe})))
+  (setenv
+   EMO_WAYLAND_EXAMPLES
+   1
+   (setenv
+    EMO_REGISTRY
+    ../../stdlib/registry
+    (run %{exe:emo_cli_test.exe} test "^c_examples$" 31-33)))))
+
+; The bundled registry lives beside the compiler in an install; tests
+; resolve it from the sandbox's stdlib copy instead.

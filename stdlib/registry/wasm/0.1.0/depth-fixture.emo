@@ -1,0 +1,63 @@
+// The call-stack fixture: the call stack is the machine's own. A
+// non-tail recursion 4000 frames deep, and one behind twelve nested
+// blocks 400 deep, both run to the end where the interpreter's own
+// recursion once ended them — on `c` at 3328 plain frames and at 272
+// nested, with a segmentation fault. The public surface is the step-72
+// one: load, instantiate, call, and read the result back.
+
+const hex = "0061736d0100000001060160017e017e0303020000070f0204646f776e0000046465657000010a51021500200050047e420005200042017d100042017c0b0b3900027e027e027e027e027e027e027e027e027e027e027e027e200050047e420005200042017d100142017c0b0b0b0b0b0b0b0b0b0b0b0b0b0b"
+
+def show_i64(label String, r (R, Array[(Int64, Int64)])) Int64 {
+  case r {
+    (R.error, why) then {
+      println(label + " " + why)
+      return 1
+    }
+    (R.ok, results) then {
+      case wasm.as_i64(results[0]) {
+        (R.error, why) then {
+          println(label + " " + why)
+          return 1
+        }
+        (R.ok, v) then {
+          println(label + " " + v.to_string())
+          return 0
+        }
+      }
+    }
+  }
+}
+
+def exercise(module Int64) Int64 {
+  var failed = 0
+  case wasm.instantiate(module, []) {
+    (R.error, why) then {
+      println("inst " + why)
+      return 1
+    }
+    (R.ok, inst) then {
+      println("inst true")
+      failed = failed + show_i64("deep4000", wasm.call(inst, "down", [wasm.i64(4000)]))
+      failed = failed + show_i64("nested400", wasm.call(inst, "deep", [wasm.i64(400)]))
+    }
+  }
+  return failed
+}
+
+def run() Int64 {
+  var failed = 0
+  case wasm.load(internal.corpus.decode_hex(hex)) {
+    (R.error, why) then {
+      println("load " + why)
+      failed = failed + 1
+    }
+    (R.ok, module) then {
+      println("load true")
+      failed = failed + exercise(module)
+    }
+  }
+  println("failed " + failed.to_string())
+  return failed
+}
+
+run()

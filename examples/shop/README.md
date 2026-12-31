@@ -7,8 +7,10 @@ import, no export, no registration.
 emo run main.emo
 ```
 
-Run it from this directory: the working directory is the project root,
-and every `.emo` file becomes the module at its path.
+Run it from this directory: the working directory is the project root —
+nothing above it is ever searched — and every `.emo` file under it becomes
+the module at its path. This directory's `package.emo` is what makes it a
+project; from anywhere else `emo run main.emo` stops with E5010.
 
 What to notice:
 
@@ -21,7 +23,7 @@ What to notice:
 - **`internal/` is subtree-private, enforced by the compiler.** Every
   module in this tree may use `internal.discounts`; a reference from
   any other project is a compile error. Try it: add
-  `print(internal.discounts.seasonal(3))` to another example's program
+  `println(internal.discounts.seasonal(3))` to another example's program
   and run `emo check` on it.
 - **The dependency graph is the references.** `main.emo` depends on
   `checkout` and `pricing`; `pricing` depends on `internal.discounts` —

@@ -3,19 +3,27 @@ module Token = struct
     | Def
     | Const
     | Var
+    | Emo
     | Class
+    | Struct
     | Interface
     | Enum
     | If
     | Else
+    | For
+    | While
+    | Break
+    | Continue
     | Case
     | When
     | Receive
+    | Then
     | Return
     | Raise
     | Self
     | Do
-    | Require
+    | Import
+    | Default
 
   type op =
     | LParen
@@ -26,6 +34,7 @@ module Token = struct
     | RBracket
     | Comma
     | Colon
+    | Semi
     | Dot
     | Arrow
     | Send
@@ -43,12 +52,20 @@ module Token = struct
     | Percent
     | AndAnd
     | OrOr
+    | Amp
+    | Pipe
+    | Caret
+    | LtLt
+    | GtGt
+    | Tilde
     | Not
+    | Question
 
   type kind =
-    | Int of int
+    | Int64 of int64
+    | Byte of int
     | Float of float
-    | Char of char
+    | Char of int
     | String_chunk of string
     | String_end
     | Interp_open
@@ -59,7 +76,14 @@ module Token = struct
     | Upper_ident of string
     | Keyword of keyword
     | Op of op
+    | Directive of directive_raw
     | Eof
+
+  and directive_raw = {
+    d_sigil : char;
+        (* '#' — the role namespace; '@' — the application namespace *)
+    d_name : string;
+  }
 
   type t = {
     kind : kind;
@@ -80,6 +104,10 @@ module Stream : sig
   val advance : t -> Token.t
   val at_eof : t -> bool
   val newline_before : t -> bool
+  val position : t -> int
+  (* how many tokens the cursor has moved past: with [to_list], the
+         tokens one parse consumed lie between two positions *)
+
   val to_list : t -> Token.t list
 end = struct
   type t = { toks : Token.t array; mutable cursor : int }
@@ -96,6 +124,7 @@ end = struct
   let peek_ahead s k = s.toks.(clamp s (s.cursor + k))
   let at_eof s = (peek s).Token.kind = Token.Eof
   let newline_before s = (peek s).Token.newline_before
+  let position s = s.cursor
   let to_list s = Array.to_list s.toks
 end
 
@@ -106,7 +135,8 @@ let error code span ?hint message =
          { severity = Error; code = Some code; message; span; hint })
 
 type frame =
-  | String_frame of Emo_support.Span.t (* the opening quote *)
+  | String_frame of Emo_support.Span.t * char
+    (* the opening quote and the delimiter that closes it *)
   | Interp_frame of
       Emo_support.Span.t (* the ${ that opened the interpolation *)
   | Block_frame
@@ -121,19 +151,27 @@ let keyword_of_string = function
   | "def" -> Some Token.Def
   | "const" -> Some Token.Const
   | "var" -> Some Token.Var
+  | "struct" -> Some Token.Struct
   | "class" -> Some Token.Class
+  | "emo" -> Some Token.Emo
   | "interface" -> Some Token.Interface
   | "enum" -> Some Token.Enum
   | "if" -> Some Token.If
   | "else" -> Some Token.Else
+  | "for" -> Some Token.For
+  | "while" -> Some Token.While
+  | "break" -> Some Token.Break
+  | "continue" -> Some Token.Continue
   | "case" -> Some Token.Case
   | "when" -> Some Token.When
   | "receive" -> Some Token.Receive
+  | "then" -> Some Token.Then
   | "return" -> Some Token.Return
   | "raise" -> Some Token.Raise
   | "self" -> Some Token.Self
   | "do" -> Some Token.Do
-  | "require" -> Some Token.Require
+  | "import" -> Some Token.Import
+  | "default" -> Some Token.Default
   | _ -> None
 
 let escape_char = function
@@ -144,6 +182,14 @@ let escape_char = function
   | '\'' -> Some '\''
   | '"' -> Some '"'
   | _ -> None
+
+let escape_in quote = function
+  | '`' when quote = '`' -> Some '`'
+  | e -> escape_char e
+
+let escape_hint quote =
+  if quote = '`' then "supported escapes are \\n \\r \\t \\\\ \\' \\\" and \\`"
+  else "supported escapes are \\n \\r \\t \\\\ \\' and \\\""
 
 let lex ~file ~source =
   let len = String.length source in
@@ -171,7 +217,6 @@ let lex ~file ~source =
   in
   let toks = ref [] in
   let newline_pending = ref false in
-  let prev_was_lparen = ref false in
   let emit kind start_line start_col start_off =
     toks :=
       {
@@ -180,12 +225,11 @@ let lex ~file ~source =
         newline_before = !newline_pending;
       }
       :: !toks;
-    newline_pending := false;
-    prev_was_lparen := kind = Token.Op Token.LParen
+    newline_pending := false
   in
   let frames = ref [] in
   let current_string_span () =
-    match !frames with String_frame span :: _ -> span | _ -> assert false
+    match !frames with String_frame (span, _) :: _ -> span | _ -> assert false
   in
   let ws_before = ref false in
   let skip_trivia () =
@@ -203,22 +247,119 @@ let lex ~file ~source =
             newline_pending := true;
             bump ();
             go ()
-        | '/' when char_at 1 = Some '/' ->
+        | '/' when char_at 1 = Some '/' -> (
             skipped := true;
-            let rec line () =
-              if eof () then ()
-              else if cur () = '\n' then go ()
-              else (
-                bump ();
-                line ())
+            (* A comment whose first token is `#` or `@` is a directive —
+               the reserved namespace the compiler checks (docs/macros.md).
+               Every other comment is prose and stays inert. *)
+            let d_line, d_col, d_off = (!line, !col, !offset) in
+            let rec spaces k =
+              match char_at k with
+              | Some (' ' | '\t') -> spaces (k + 1)
+              | _ -> k
             in
-            line ()
+            let k0 = spaces 2 in
+            match char_at k0 with
+            | Some ('#' | '@') as sigil ->
+                (* A directive may not share its line with other code: the
+                   placement rules (own line, directly above the declaration)
+                   are what make attachment unambiguous. *)
+                (match !toks with
+                | prev :: _ when prev.Token.span.Emo_support.Span.line = d_line
+                  ->
+                    error "E2030"
+                      (span_from d_line d_col d_off)
+                      "a directive must be on its own line"
+                | _ -> ());
+                bump ();
+                bump ();
+                let spaces_before_sigil = k0 - 2 in
+                for _ = 1 to spaces_before_sigil do
+                  bump ()
+                done;
+                bump ();
+                (* the sigil *)
+                let buf = Buffer.create 8 in
+                let rec name_chars () =
+                  if eof () then ()
+                  else if is_ident_letter (cur ()) then (
+                    Buffer.add_char buf (cur ());
+                    bump ();
+                    name_chars ())
+                  else if cur () = '.' then
+                    if
+                      (* a dotted application name (`@mod.macro`) — the dot
+                       must sit between two name segments *)
+                      Buffer.length buf > 0
+                      &&
+                      match char_at 1 with
+                      | Some c -> is_ident_letter c
+                      | None -> false
+                    then (
+                      Buffer.add_char buf '.';
+                      bump ();
+                      name_chars ())
+                    else ()
+                  else ()
+                in
+                name_chars ();
+                let name = Buffer.contents buf in
+                if name = "" then
+                  error "E2033"
+                    (span_from d_line d_col d_off)
+                    "a directive needs a name after its sigil"
+                else ();
+                emit
+                  (Token.Directive
+                     { Token.d_sigil = Option.get sigil; d_name = name })
+                  d_line d_col d_off;
+                if (not (eof ())) && cur () = '(' then
+                  (* The application's argument list lexes as ordinary
+                     tokens right after the directive — the parser consumes
+                     it there, and the spans it produces are the file's own. *)
+                  ()
+                else
+                  (* Only whitespace may follow on the directive's own line. *)
+                  let rec tail_ws () =
+                    if eof () then ()
+                    else
+                      match cur () with
+                      | ' ' | '\t' | '\r' ->
+                          bump ();
+                          tail_ws ()
+                      | '\n' -> go ()
+                      | '(' ->
+                          error "E2034"
+                            (span_from d_line d_col d_off)
+                            "a directive's arguments must touch its name — \
+                             write `@name(...)`"
+                      | _ ->
+                          error "E2033"
+                            (span_from d_line d_col d_off)
+                            "a directive takes only its name and optional \
+                             (arguments)"
+                  in
+                  tail_ws ()
+            | _ ->
+                let rec line () =
+                  if eof () then ()
+                  else if cur () = '\n' then go ()
+                  else (
+                    bump ();
+                    line ())
+                in
+                line ())
         | _ -> ()
     in
     go ();
     ws_before := !skipped || !offset = 0
   in
   let scan_chunk () =
+    let quote =
+      match !frames with
+      | String_frame (_, quote) :: _ -> quote
+      | _ -> assert false
+    in
     let start_line, start_col, start_off = (!line, !col, !offset) in
     let buf = Buffer.create 16 in
     let finish () =
@@ -232,7 +373,7 @@ let lex ~file ~source =
         error "E1002" (current_string_span ()) "unterminated string literal"
       else
         match cur () with
-        | '"' ->
+        | ch when ch = quote ->
             finish ();
             let l, c, o = (!line, !col, !offset) in
             bump ();
@@ -252,7 +393,7 @@ let lex ~file ~source =
         | '\\' -> (
             match char_at 1 with
             | Some e -> (
-                match escape_char e with
+                match escape_in quote e with
                 | Some ec ->
                     bump ();
                     bump ();
@@ -262,9 +403,7 @@ let lex ~file ~source =
                     error "E1004"
                       (Emo_support.Span.make ~file ~line:!line ~col:!col
                          ~start:!offset ~stop:(!offset + 2))
-                      "invalid escape sequence"
-                      ~hint:
-                        "supported escapes are \\n \\r \\t \\\\ \\' and \\\"")
+                      "invalid escape sequence" ~hint:(escape_hint quote))
             | None ->
                 error "E1002" (current_string_span ())
                   "unterminated string literal")
@@ -285,7 +424,7 @@ let lex ~file ~source =
       skip_trivia ();
       if eof () then (
         let rec unterminated = function
-          | String_frame span :: _ ->
+          | String_frame (span, _) :: _ ->
               Some (span, "unterminated string literal", "E1002")
           | Interp_frame span :: _ ->
               Some (span, "unterminated string interpolation", "E1003")
@@ -309,11 +448,7 @@ let lex ~file ~source =
           emit kind l c o
         in
         (match cur () with
-        | '(' ->
-            if !prev_was_lparen then
-              error "E1009" (here ()) "a `(` cannot directly follow another `(`"
-                ~hint:"bind the inner value to a name first";
-            single (Token.Op Token.LParen)
+        | '(' -> single (Token.Op Token.LParen)
         | ')' -> single (Token.Op Token.RParen)
         | '{' ->
             single (Token.Op Token.LBrace);
@@ -332,10 +467,20 @@ let lex ~file ~source =
         | ']' -> single (Token.Op Token.RBracket)
         | ',' -> single (Token.Op Token.Comma)
         | ':' -> single (Token.Op Token.Colon)
+        | ';' -> single (Token.Op Token.Semi)
         | '.' -> single (Token.Op Token.Dot)
         | '"' ->
-            frames := String_frame (here ()) :: !frames;
+            frames := String_frame (here (), '"') :: !frames;
             bump ()
+        | '`' ->
+            frames := String_frame (here (), '`') :: !frames;
+            bump ()
+        | '$' when char_at 1 = Some '{' ->
+            (* The quote's hole opener (docs/macros.md): `${` outside a
+               string is the quote's splice marker, lexed as the same
+               Interp_open the string form uses. No frame is pushed — the
+               quote parser consumes the hole's closing brace itself. *)
+            double Token.Interp_open
         | '-' ->
             if char_at 1 = Some '>' then double (Token.Op Token.Arrow)
             else single (Token.Op Token.Minus)
@@ -351,6 +496,7 @@ let lex ~file ~source =
                   "the send operator `<-` needs a space on each side"
                   ~hint:"write `a <- b`, never `a<-b`";
               double (Token.Op Token.Send))
+            else if char_at 1 = Some '<' then double (Token.Op Token.LtLt)
             else if char_at 1 = Some '=' then double (Token.Op Token.Le)
             else single (Token.Op Token.Lt)
         | '=' ->
@@ -360,48 +506,158 @@ let lex ~file ~source =
             if char_at 1 = Some '=' then double (Token.Op Token.Ne)
             else single (Token.Op Token.Not)
         | '>' ->
-            if char_at 1 = Some '=' then double (Token.Op Token.Ge)
+            if char_at 1 = Some '>' then double (Token.Op Token.GtGt)
+            else if char_at 1 = Some '=' then double (Token.Op Token.Ge)
             else single (Token.Op Token.Gt)
         | '&' ->
             if char_at 1 = Some '&' then double (Token.Op Token.AndAnd)
-            else
-              error "E1001" (here ()) "unexpected character `&`"
-                ~hint:"Emo uses `&&` for logical and"
+            else single (Token.Op Token.Amp)
         | '|' ->
             if char_at 1 = Some '|' then double (Token.Op Token.OrOr)
-            else
-              error "E1001" (here ()) "unexpected character `|`"
-                ~hint:"Emo uses `||` for logical or"
+            else single (Token.Op Token.Pipe)
+        | '^' -> single (Token.Op Token.Caret)
+        | '~' -> single (Token.Op Token.Tilde)
+        | '?' -> single (Token.Op Token.Question)
         | '+' -> single (Token.Op Token.Plus)
         | '*' -> single (Token.Op Token.Star)
         | '/' -> single (Token.Op Token.Slash)
         | '%' -> single (Token.Op Token.Percent)
         | dc when is_digit dc -> (
-            let rec digits () =
-              if (not (eof ())) && is_digit (cur ()) then (
-                bump ();
-                digits ())
+            let sl = l and sc = c and so = o in
+            let fail message = error "E1006" (span_from sl sc so) message in
+            (* A `_` is a digit separator: it may appear only between two
+               digits of the run — never leading, trailing, or doubled. *)
+            let scan_run pred =
+              let any = ref false in
+              let rec go () =
+                if (not (eof ())) && pred (cur ()) then (
+                  any := true;
+                  bump ();
+                  go ())
+                else if (not (eof ())) && cur () = '_' then (
+                  if not !any then
+                    error "E1006" (here ()) "a `_` must sit between two digits";
+                  match char_at 1 with
+                  | Some n when pred n ->
+                      bump ();
+                      bump ();
+                      go ()
+                  | _ ->
+                      error "E1006" (here ())
+                        "a `_` must sit between two digits")
+              in
+              go ();
+              !any
             in
-            digits ();
-            match char_at 0 with
-            | Some '.'
-              when match char_at 1 with Some d -> is_digit d | None -> false ->
-                bump ();
-                digits ();
-                emit
-                  (Token.Float
-                     (float_of_string (String.sub source o (!offset - o))))
-                  l c o
-            | _ -> (
-                if (not (eof ())) && cur () = '_' then
-                  error "E1006" (here ())
-                    "a number cannot be directly followed by `_`"
-                    ~hint:"digit separators are not supported";
-                match int_of_string_opt (String.sub source o (!offset - o)) with
-                | Some n -> emit (Token.Int n) l c o
+            let hex_digit ch =
+              is_digit ch || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F')
+            in
+            (* The radix prefixes: 0x/0X hex, 0b binary, 0o/0O octal. The
+               binary prefix is lowercase so `0B` stays the Byte literal
+               zero. *)
+            let radix =
+              if dc <> '0' then `Dec
+              else
+                match char_at 1 with
+                | Some ('x' | 'X') -> `Hex
+                | Some 'b' -> `Bin
+                | Some ('o' | 'O') -> `Oct
+                | _ -> `Dec
+            in
+            let result =
+              match radix with
+              | `Hex ->
+                  bump ();
+                  bump ();
+                  if not (scan_run hex_digit) then
+                    fail "a hexadecimal literal needs at least one digit";
+                  `Int
+              | `Bin ->
+                  bump ();
+                  bump ();
+                  if not (scan_run (fun ch -> ch = '0' || ch = '1')) then
+                    fail "a binary literal needs at least one digit";
+                  `Int
+              | `Oct ->
+                  bump ();
+                  bump ();
+                  if not (scan_run (fun ch -> ch >= '0' && ch <= '7')) then
+                    fail "an octal literal needs at least one digit";
+                  `Int
+              | `Dec ->
+                  ignore (scan_run is_digit);
+                  let has_dot =
+                    match char_at 0 with
+                    | Some '.'
+                      when match char_at 1 with
+                           | Some d -> is_digit d
+                           | None -> false ->
+                        bump ();
+                        ignore (scan_run is_digit);
+                        true
+                    | _ -> false
+                  in
+                  (* An exponent only when a digit follows (after an
+                     optional sign), so `1else` stays `1` then `else`. *)
+                  let exp_ahead =
+                    match char_at 0 with
+                    | Some ('e' | 'E') -> (
+                        match char_at 1 with
+                        | Some ('+' | '-') -> (
+                            match char_at 2 with
+                            | Some d -> is_digit d
+                            | None -> false)
+                        | Some d -> is_digit d
+                        | None -> false)
+                    | _ -> false
+                  in
+                  let has_exp =
+                    if exp_ahead then (
+                      bump ();
+                      (match char_at 0 with
+                      | Some ('+' | '-') -> bump ()
+                      | _ -> ());
+                      ignore (scan_run is_digit);
+                      true)
+                    else false
+                  in
+                  if
+                    (not has_dot) && (not has_exp)
+                    && (not (eof ()))
+                    && cur () = 'B'
+                  then
+                    let digits = String.sub source so (!offset - so) in
+                    match int_of_string_opt digits with
+                    | Some n when n >= 0 && n <= 255 ->
+                        bump ();
+                        `Byte n
+                    | _ ->
+                        error "E1006" (span_from sl sc so)
+                          "byte literal out of range (0-255)"
+                  else if has_dot || has_exp then `Float
+                  else `Int
+            in
+            let text = String.sub source so (!offset - so) in
+            match result with
+            | `Byte n -> emit (Token.Byte n) sl sc so
+            | `Float -> (
+                (* a literal past binary64's range has no value — so no target
+                   builds one *)
+                match float_of_string_opt text with
+                | Some f when Float.is_finite f -> emit (Token.Float f) sl sc so
+                | _ ->
+                    error "E1006" (span_from sl sc so)
+                      "float literal out of range for Float64")
+            | `Int -> (
+                if (not (eof ())) && cur () = 'L' then
+                  error "E1006" (span_from sl sc so)
+                    "Int64 literals need no suffix"
+                    ~hint:"write the digits bare; the default is Int64";
+                match Int64.of_string_opt text with
+                | Some n -> emit (Token.Int64 n) sl sc so
                 | None ->
-                    error "E1006" (span_from l c o)
-                      "integer literal out of range"))
+                    error "E1006" (span_from sl sc so)
+                      "integer literal out of range for Int64"))
         | '\'' ->
             let qline, qcol, qoff = (l, c, o) in
             let quoted_span =
@@ -424,7 +680,7 @@ let lex ~file ~source =
                     | Some ec ->
                         bump ();
                         bump ();
-                        ec
+                        Char.code ec
                     | None ->
                         error "E1004" quoted_span "invalid escape sequence"
                           ~hint:
@@ -434,14 +690,22 @@ let lex ~file ~source =
                     error "E1005"
                       (span_from qline qcol qoff)
                       "unterminated character literal"
-              else (
-                if cur () = '\n' then
-                  error "E1005"
-                    (span_from qline qcol qoff)
-                    "unterminated character literal";
-                let ch = cur () in
-                bump ();
-                ch)
+              else if cur () = '\n' then
+                error "E1005"
+                  (span_from qline qcol qoff)
+                  "unterminated character literal"
+              else
+                match Emo_support.Utf8.decode_at source !offset with
+                | Some (cp, width) ->
+                    for _ = 1 to width do
+                      bump ()
+                    done;
+                    cp
+                | None ->
+                    error "E1005"
+                      (span_from qline qcol qoff)
+                      "invalid UTF-8 in character literal"
+                      ~hint:"a character literal holds one Unicode scalar value"
             in
             if eof () || cur () <> '\'' then
               error "E1005"
@@ -479,10 +743,10 @@ let lex ~file ~source =
             ident_tail ();
             emit (Token.Upper_ident (String.sub source o (!offset - o))) l c o
         | c ->
-            if c = '@' || c = '$' || c = ';' || c = '#' then
+            if c = '@' || c = '$' || c = '#' then
               error "E1001" (here ())
                 (Printf.sprintf "unexpected character `%c`" c)
-                ~hint:"`@`, `$`, `;` and `#` have no meaning in Emo"
+                ~hint:"`@`, `$` and `#` have no meaning in Emo"
             else
               error "E1001" (here ())
                 (Printf.sprintf "unexpected character `%c`" c));

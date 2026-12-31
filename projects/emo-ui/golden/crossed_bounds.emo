@@ -1,0 +1,13 @@
+// The bounds' refusal (step 108): a minimum above the style's own
+// maximum is a contradiction, and the copy refuses it where it is
+// written instead of clamping silently. The gate pins the exit status
+// and the message, on the interpreter and on the `c` target.
+//
+//   emo run crossed_bounds.emo   -> exits 1
+
+def main() {
+  println(ui.debug.brief(ui.style().with_max_width(100.0).with_min_width(
+    200.0)))
+}
+
+main()

@@ -1,16 +1,28 @@
-// The step 12 acceptance: an HTTP server and client round-trip on
+// The step 13 acceptance: an HTTP server and client round-trip on
 // localhost, in one program, entirely direct style — the scheduler
 // switches processes underneath while the code reads like blocking calls.
-require "http"
-require "net"
+import "httpd"
+import "http"
+import "net"
 
-const listener = net.listen("127.0.0.1", 0)
+const (R.ok, listener) = net.listen("127.0.0.1", 0)
 
-// One process per connection, inside the library's serve helper.
-do http.serve_requests(listener) -> (req HttpRequest) {
-  return http.response(200, [], "hello from emo")
+// One process per connection, inside httpd's serve helper.
+const server = httpd.serve(listener) -> (req httpd.Request) {
+  return httpd.response(200, [], "hello from emo")
 }
 
-const resp = http.get("http://127.0.0.1:" + listener.port().to_string() + "/hello")
-print(resp.body)
-print(resp.status)
+case http.get("http://127.0.0.1:" + listener.port().to_string() + "/hello", {}) {
+  (R.error, why) then { println("request failed: ${why}") }
+  (R.ok, resp)   then {
+    println(resp.body)
+    println(resp.status)
+  }
+}
+
+// A request that can never leave: the host does not resolve, and the
+// failure comes back as a value.
+case http.get("http://256.256.256.256:1/hello", {}) {
+  (R.error, why) then { println("request failed: ${why}") }
+  (R.ok, resp)   then { println("unexpected ok") }
+}

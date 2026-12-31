@@ -1,0 +1,40 @@
+Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  Row pad=0.0 gap=4.0 align=start grow=false w=auto h=auto
+    Button "[x]" #1 pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+    Text "on" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  Row pad=0.0 gap=4.0 align=start grow=false w=auto h=auto
+    Button "[ ]" #2 pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+    Text "off" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  Row pad=0.0 gap=2.0 align=start grow=false w=auto h=auto
+    Button "one" #0 pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+    Button "two" #1 pad=0.0 gap=0.0 align=start grow=false w=auto h=auto fill=4292730333
+  Row pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+    Spacer pad=0.0 gap=0.0 align=start grow=true w=auto h=auto fill=4291611852 border=1.0 border_color=4287137928
+    Canvas #3 ops=1 pad=0.0 gap=0.0 align=start grow=false w=8.0 h=8.0
+      Rect 0.0 0.0 8.0 8.0 #4280834760
+  Spacer pad=0.0 gap=0.0 align=start grow=false w=auto h=1.0 fill=4291611852
+  Overlay pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+    Button "pick" #4 pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+    Column pad=0.0 gap=2.0 align=start grow=false w=auto h=auto fill=4294967295 border=1.0 border_color=4290493371
+      Text "first" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+      Text "second" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+  Overlay pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+    Text "hover" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+    Text "tip" pad=2.0 gap=0.0 align=start grow=false w=auto h=auto fill=4294967232 border=1.0 border_color=4287137928
+  Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+    Row pad=0.0 gap=8.0 align=start grow=false w=auto h=auto
+      Text "a" pad=0.0 gap=0.0 align=start grow=true w=auto h=auto weight=bold
+      Text "b" pad=0.0 gap=0.0 align=start grow=true w=auto h=auto weight=bold
+    Column pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+      Spacer pad=0.0 gap=0.0 align=start grow=false w=auto h=1.0 fill=4291611852
+    Row pad=0.0 gap=8.0 align=start grow=false w=auto h=auto
+      Text "1" pad=0.0 gap=0.0 align=start grow=true w=auto h=auto
+      Text "2" pad=0.0 gap=0.0 align=start grow=true w=auto h=auto
+  Overlay pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+    Spacer pad=0.0 gap=0.0 align=start grow=true w=auto h=auto fill=96
+    Column pad=12.0 gap=8.0 align=start grow=false w=auto h=auto fill=4294967295 border=1.0 border_color=4284900966
+      Text "Sure?" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto weight=bold
+      Text "body" pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+      Row pad=0.0 gap=6.0 align=start grow=false w=auto h=auto
+        Button "ok" #5 pad=0.0 gap=0.0 align=start grow=false w=auto h=auto
+

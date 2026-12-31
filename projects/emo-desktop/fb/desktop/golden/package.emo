@@ -1,0 +1,14 @@
+package {
+  name = "emo_desktop_golden"
+  version = "0.1.0"
+  targets = ["c", "wasm"]
+
+  deps {
+    "crypto" = "0.1.0"
+    "emo/ui_fb" = "0.1.0"
+    "emo/ui_fb_canvas" = "0.1.0"
+    "emo/ui_fb_frame" = "0.1.0"
+    "emo_desktop" = "0.1.0"
+    "hex" = "0.1.0"
+  }
+}

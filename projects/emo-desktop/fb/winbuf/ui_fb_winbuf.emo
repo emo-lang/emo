@@ -1,0 +1,1663 @@
+import "syscall"
+import "emo/ui"
+import "emo/ui_fb"
+import "emo/ui_fb_win"
+import "emo_desktop"
+
+// The window buffer's metal side (emo-desktop A11.1): the package an
+// application program requires to run as its own image — the raw shim
+// between the fb core and a `win_new` buffer, the merged stream's seat
+// (the byte table and, since A33.1, its raw mode), and the few line
+// helpers a session speaks through the console verb. The boot image
+// carries its own copy of
+// every def here (the shell and the desk pass predate the package);
+// the apps' images are the package's consumers, and the corpus's
+// digests are what keep the two from drifting — both print
+// `frame <digest>` for the same paint, the number the hosted twin's
+// file pins.
+//
+// A pixel is a 32-bit word at the identity the grant mapped — `poke32`
+// the store, `peek32` the load, no verb and no copy between the core
+// and the buffer's memory. The pixel loops live in the typed defs
+// below the structs, not in their methods: on this target a method's
+// body is the dynamic convention — every computed Int64 a boxed cell
+// in the arena, and the value kinds carry no claims for the pool to
+// reclaim — so a loop over a frame's pixels inside a method is the
+// heap gone before the first row ends. A fully typed top-level def
+// computes in raw registers and allocates nothing; the method hands it
+// the words once per rectangle, which is a dozen times a frame, and
+// once per glyph, which is a hundred.
+
+// The session's scratch, in the image's own writable segment: the
+// lines the helpers below build ride it through the write verb.
+const buf = 0x87200000
+
+// One byte into the scratch buffer; the cursor comes back.
+def byte_at(pos Int64, b Int64) Int64 {
+  poke8(buf + pos, b.to_byte())
+  return pos + 1
+}
+
+// The decimal digits of n, poked at the cursor; the cursor comes back.
+def num_at(n Int64, pos Int64) Int64 {
+  var p = pos
+  if n >= 10 {
+    p = num_at(n / 10, p)
+  }
+  poke8(buf + p, (48 + (n % 10)).to_byte())
+  return p + 1
+}
+
+// A line through the console service, from the scratch buffer. The
+// one ride that cannot refuse is the mark: a '?' from this image's
+// own writable segment, sent when a line the gate should have carried
+// comes back refused — the loud wrongness of it is the point.
+def mark() Void {
+  poke8(buf, 63B)
+  case syscall.write(buf, 1) {
+    (R.error, _) then {}
+    (R.ok, _) then {}
+  }
+}
+
+def line(len Int64) Void {
+  case syscall.write(buf, len) {
+    (R.error, _) then { mark() }
+    (R.ok, _) then {}
+  }
+}
+
+// The frame's digest line, `frame <n>`: the corpus's own line, the
+// number the hosted twin prints for the same paint and the
+// screendump's fold over the window's rectangle answers.
+def frame_line(d Int64) Void {
+  var p = byte_at(0, 102) // f
+  p = byte_at(p, 114) // r
+  p = byte_at(p, 97) // a
+  p = byte_at(p, 109) // m
+  p = byte_at(p, 101) // e
+  p = byte_at(p, 32)
+  p = num_at(d, p)
+  p = byte_at(p, 10)
+  line(p)
+}
+
+// The merged stream's event words, decoded in typed defs — a method's
+// body is the dynamic convention on this target, so the struct's `next`
+// hands each event down whole (the shell's own discipline).
+def ev_type(e Int64) Int64 {
+  return (e >> 48) & 65535
+}
+
+def ev_code(e Int64) Int64 {
+  return (e >> 32) & 65535
+}
+
+def ev_value(e Int64) Int64 {
+  return e & 4294967295
+}
+
+// The stream's out-of-band words, the seat's to surface (emo-desktop
+// M38): a child's exit (0x4558, the desktop's own marker) and a
+// watched pipe's ready (0x5052, "PR") are no key's and no byte's —
+// the seat hands the event word down as the tag whole, a word no key
+// byte can collide with. The desktop loop reads the same words in its
+// own walk; an app with neither children nor pipes never sees one.
+// The resize (emo-desktop M39, T20.1) joins them: the surface's own
+// new size (0x5253, "RS") — the grant in the code field, the new size
+// packed w above h in the value — the owner's read hears it whatever
+// window holds the focus.
+const ev_exit_word = 0x4558
+const ev_pipe_word = 0x5052
+const ev_resize_word = 0x5253
+
+// The wheel's event struct (T-47): the relative axis events, whose
+// REL_WHEEL code (8) the focused terminal's grid reads as its
+// scrollback — handed down whole like the pipe's and exit's words.
+const ev_wheel_word = 2
+const ev_rel_wheel = 8
+
+// The keyboard's half in bytes (emo-desktop A11.2; the editing
+// vocabulary with A33.1): the golden's hand is the monitor's sendkey,
+// whose events ride the merged stream as the keyboard's device
+// reports — the key's input code, a press and a release — and the
+// applications speak the core's key vocabulary (`emo/ui`). The stream
+// stays raw (the input beat's own assertion reads a device report
+// whole); the translation lives here, in the seat the apps share. The
+// layout is the US one: the letters' irregular row is one literal of
+// code-then-byte pairs, the digits' a contiguous run, punctuation
+// beside them, and Shift reaches the upper level. A Ctrl chord is its
+// ASCII control byte (`Ctrl+Q` 17, `Ctrl+S` 19) — the same byte the
+// serial line produces — and the keys with no byte are the core's
+// numbers above 255. Shift and Ctrl themselves are state the seat
+// tracks, never bytes.
+const key_pairs = [30, 97, 31, 115, 32, 100, 33, 102, 34, 103, 35, 104,
+  36, 106, 37, 107, 38, 108, 44, 122, 45, 120, 46, 99, 47, 118, 48, 98,
+  49, 110, 50, 109, 24, 111, 25, 112, 16, 113, 17, 119, 18, 101, 19,
+  114, 20, 116, 21, 121, 22, 117, 23, 105]
+
+// Shift's upper level on the digits' row: `1` to `9` as their symbols.
+const shifted_digits = [33, 64, 35, 36, 37, 94, 38, 42, 40]
+
+def is_ctrl_key(code Int64) Bool {
+  return code == 29 || code == 97
+}
+
+def is_shift_key(code Int64) Bool {
+  return code == 42 || code == 54
+}
+
+def key_byte(code Int64, shift Bool, ctrl Bool) Int64 {
+  var i = 0
+  while i < 52 {
+    if key_pairs[i] == code {
+      const lower = key_pairs[i + 1]
+      if ctrl {
+        return lower - 96
+      }
+      if shift {
+        return lower - 32
+      }
+      return lower
+    }
+    i = i + 2
+  }
+  if ctrl {
+    return -1
+  }
+  if code >= 2 && code <= 10 {
+    if shift {
+      return shifted_digits[code - 2]
+    }
+    return 47 + code
+  }
+  if code == 11 {
+    if shift {
+      return 41
+    }
+    return 48
+  }
+  if code == 12 {
+    if shift {
+      return 95
+    }
+    return 45
+  }
+  if code == 13 {
+    if shift {
+      return 43
+    }
+    return 61
+  }
+  if code == 26 {
+    if shift {
+      return 123
+    }
+    return 91
+  }
+  if code == 27 {
+    if shift {
+      return 125
+    }
+    return 93
+  }
+  if code == 39 {
+    if shift {
+      return 58
+    }
+    return 59
+  }
+  if code == 40 {
+    if shift {
+      return 34
+    }
+    return 39
+  }
+  if code == 41 {
+    if shift {
+      return 126
+    }
+    return 96
+  }
+  if code == 43 {
+    if shift {
+      return 124
+    }
+    return 92
+  }
+  if code == 51 {
+    if shift {
+      return 60
+    }
+    return 44
+  }
+  if code == 52 {
+    if shift {
+      return 62
+    }
+    return 46
+  }
+  if code == 53 {
+    if shift {
+      return 63
+    }
+    return 47
+  }
+  if code == 57 {
+    return 32
+  }
+  if code == 15 {
+    return ui.key_tab()
+  }
+  if code == 14 {
+    return ui.key_backspace()
+  }
+  if code == 28 {
+    return ui.key_enter()
+  }
+  if code == 111 {
+    return ui.key_delete()
+  }
+  // the movements answer their extension keys under Shift (A35): the
+  // application tells an extending move from a collapsing one without
+  // seeing the modifier itself
+  if code == 105 {
+    if shift {
+      return ui.key_shift_left()
+    }
+    return ui.key_left()
+  }
+  if code == 106 {
+    if shift {
+      return ui.key_shift_right()
+    }
+    return ui.key_right()
+  }
+  if code == 103 {
+    if shift {
+      return ui.key_shift_up()
+    }
+    return ui.key_up()
+  }
+  if code == 108 {
+    if shift {
+      return ui.key_shift_down()
+    }
+    return ui.key_down()
+  }
+  if code == 102 {
+    if shift {
+      return ui.key_shift_home()
+    }
+    return ui.key_home()
+  }
+  if code == 107 {
+    if shift {
+      return ui.key_shift_end()
+    }
+    return ui.key_end()
+  }
+  return -1
+}
+
+// ---- the window's own menu (emo-desktop A16.2, D13) ----
+//
+// The one-button bar's door: the seat opens the window's menu — a
+// popup surface hung from the window by the roles' own binding — at
+// the button's side, and the press-at's coordinates are how the three
+// items answer. The menu is the seat's, once, here: every app that
+// constructs the seat wears it, and no app writes a line of it. The
+// items are the window manager's verbs the app's own grant may call —
+// Maximize (the scale's whole multiple that fills the work area, the
+// move beside it, the pair again to restore), Minimize (the hidden
+// entry, the dock's tile the way back), Quit (the session's own end,
+// the sink and the close the app already speaks). The kernel folds the
+// menu when the window loses the focus — a click away from it — so no
+// menu outlives its reader's attention.
+
+// The menu's own numbers: the labels by their item, the restore's
+// word when the window rides the scale's multiple now.
+def menu_label(i Int64, maximized Bool) String {
+  if i == 0 {
+    if maximized {
+      return "Restore"
+    }
+    return "Maximize"
+  }
+  if i == 1 {
+    return "Minimize"
+  }
+  return "Quit"
+}
+
+def menu_items() Int64 {
+  return 3
+}
+
+// The item's height: the interface face's line with a pad's pair
+// around it; the menu's width the widest label's advance with the
+// inner pad's pair beside.
+def menu_item_h(f ui_fb.raster.Strike) Int64 {
+  return f.line_height() + 8
+}
+
+def menu_width(f ui_fb.raster.Strike) Int64 {
+  var w = ui_fb.text_width(f, menu_label(0, false))
+  if ui_fb.text_width(f, menu_label(1, false)) > w {
+    w = ui_fb.text_width(f, menu_label(1, false))
+  }
+  if ui_fb.text_width(f, menu_label(2, false)) > w {
+    w = ui_fb.text_width(f, menu_label(2, false))
+  }
+  if ui_fb.text_width(f, menu_label(0, true)) > w {
+    w = ui_fb.text_width(f, menu_label(0, true))
+  }
+  return w + 24
+}
+
+def menu_height(f ui_fb.raster.Strike) Int64 {
+  return menu_items() * menu_item_h(f) + 8
+}
+
+// The menu's seat by the window's side: the button's own x held in
+// from the bar's edge, the height the bar's own — the parent-relative
+// coordinates the binding speaks.
+def menu_x() Int64 {
+  return 4
+}
+
+def menu_y() Int64 {
+  return ui_fb_win.bar_height()
+}
+
+// The menu's colors: the bar's own paper and its hairline, the ink
+// the title wears.
+def menu_paper() Int64 {
+  return 0xFFF4F4F6
+}
+
+def menu_line() Int64 {
+  return 0xFFC8C8CC
+}
+
+def menu_ink() Int64 {
+  return 0xFF282830
+}
+
+// The seat's mutable state, cells in the image's writable segment past
+// the lines' scratch (the shell's own discipline — a struct's fields
+// are its init's alone): the window's grant and seat, the mode, the
+// scale's state and the seat it came from, the open menu's grants,
+// the pointer's maxima. The menu's life is these words' to move.
+const seat_grant = buf + 2048
+const seat_wx = buf + 2056
+const seat_wy = buf + 2064
+const seat_mw = buf + 2072
+const seat_mh = buf + 2080
+const seat_scale = buf + 2088
+const seat_savedx = buf + 2096
+const seat_savedy = buf + 2104
+const seat_maxx = buf + 2112
+const seat_maxy = buf + 2120
+const seat_menug = buf + 2128
+const seat_menub = buf + 2136
+// the drag's own words (emo-desktop A16.5): whether the hand holds
+// the bar (0 idle, 1 armed — the press down, no move yet), and the
+// offset the window keeps to the pointer — screen-space, the scale
+// never in it, the window moving one with the hand.
+const seat_drag = buf + 2144
+const seat_dragx = buf + 2152
+const seat_dragy = buf + 2160
+// the keyboard's level (A33.1): the modifiers' current state, 0 up —
+// the reports set and clear them, and every other key translates at
+// the level they hold.
+const seat_shift = buf + 2168
+const seat_ctrl = buf + 2176
+// the resize's own words (emo-desktop M39, A39.2): the armed edge (0
+// idle; 1 left, 2 right, 3 top, 4 bottom — a press on the window's
+// edge band the arm, the move-at's steps the verb's, the release the
+// disarm), the pinned edge's coordinate the width's or the height's
+// other end, and the live geometry the steps' and the snap's keep
+// true — the struct's fields the init's alone, the cells the resize's
+// truth (the verb's answer the new base's, the app's surface the
+// cells' to re-take).
+const seat_rz = buf + 2184
+const seat_rz_x = buf + 2192
+const seat_rz_y = buf + 2200
+const seat_ww = buf + 2208
+const seat_hh = buf + 2216
+const seat_wbase = buf + 2224
+// the snap's words (M39, A39.2): whether the window stands snapped to
+// a half (the bar's next press the restore's), the geometry it came
+// from, and the preview's surface — the half's translucent card, the
+// app's own panel, shown while the drag holds the threshold, closed
+// when it leaves or the button lifts.
+const seat_snap = buf + 2232
+const seat_snap_w = buf + 2240
+const seat_snap_h = buf + 2248
+const seat_snap_x = buf + 2256
+const seat_snap_y = buf + 2264
+const seat_pv_g = buf + 2272
+const seat_pv_b = buf + 2280
+const seat_pv_side = buf + 2288
+// the double press's arm (M39, A39.2): the bar's press sets it, the
+// move-at's steps clear it (the hand moved — the window's closed),
+// and the bar's press that finds it set is the menu's Maximize
+// toggle's second trigger.
+const seat_dc = buf + 2296
+// the maximize's own state (M39, A39.2): the toggle's branch read the
+// scale, and the maximize the work area's height cannot double — a
+// window 960 wide at the mode's 1920 — keeps the scale at one, the
+// second toggle maximizing again and the restore never spoken. The
+// flag the state's truth: the maximize sets it beside the scale, the
+// restore clears it, the branch and the menu's label read it.
+const seat_maxed = buf + 2304
+
+// The menu's surface up and painted: the popup declared by its role,
+// bound to the window, moved to the button's side (the
+// parent-relative coordinates the binding speaks), the paper and the
+// hairline and the items inked, and the commit raw — no frame line,
+// the menu's frames the compositor's comp line's to pin.
+def seat_menu_open(f ui_fb.raster.Strike, surf Win) Void {
+  var g = 0
+  var b = 0
+  case syscall.win_new(menu_width(f), menu_height(f)) {
+    (R.error, _) then { mark() }
+    (R.ok, ans) then {
+      g = ans & 4294967295
+      b = (ans >> 32) << 12
+    }
+  }
+  if g != 0 {
+    poke64(seat_menug, g)
+    poke64(seat_menub, b)
+    case syscall.win_role(g, 1) {
+      (R.error, _) then { mark() }
+      (R.ok, _) then {}
+    }
+    case syscall.win_parent(g, peek64(seat_grant)) {
+      (R.error, _) then { mark() }
+      (R.ok, _) then {}
+    }
+    case syscall.win_move(g, menu_x(), menu_y()) {
+      (R.error, _) then { mark() }
+      (R.ok, _) then {}
+    }
+    const ms = win(g, b, menu_width(f), menu_height(f))
+    ms.fill(0, 0, menu_width(f), menu_height(f), menu_paper())
+    ms.fill(0, 0, menu_width(f), 1, menu_line())
+    ms.fill(0, menu_height(f) - 1, menu_width(f), 1, menu_line())
+    ms.fill(0, 0, 1, menu_height(f), menu_line())
+    ms.fill(menu_width(f) - 1, 0, 1, menu_height(f), menu_line())
+    var i = 0
+    while i < menu_items() {
+      ui_fb.text(f, menu_label(i, peek64(seat_maxed) == 1), 12,
+        4 + (i * menu_item_h(f)) + 4, menu_ink(), ms)
+      i = i + 1
+    }
+    case syscall.present(g, 0, 0, menu_width(f), menu_height(f)) {
+      (R.error, _) then { mark() }
+      (R.ok, _) then {}
+    }
+  }
+}
+
+// The menu's surface gone: the grant closed, the cell cleared. The
+// pixels the popup leaves behind are the next composition's — the
+// caller that means the menu's absence on the display presents the
+// window (the commit's own prune takes the closed popup's entry and
+// its rect into the same walk), and the kernel's own compositions
+// (the minimize, the fold behind a focus's move) carry it the rest
+// of the time.
+def seat_menu_close() Void {
+  const g = peek64(seat_menug)
+  if g != 0 {
+    case syscall.win_close(g) {
+      (R.error, _) then { mark() }
+      (R.ok, _) then {}
+    }
+    poke64(seat_menug, 0)
+  }
+}
+
+// The maximize's pair and its mirror (emo-desktop A16.4): the
+// window's own scale to the largest whole multiple the work area
+// holds — the mode over the header's and the dock's strips, the
+// smaller of the two fits — and the move to its center, the even x
+// the blit's word pairs keep; the pair again at scale 1 and the seat
+// the window knew. The repaint rides the present the pair ends on:
+// the commit's prune takes the menu's own closed popup in the same
+// walk.
+def seat_toggle_max(surf Win) Void {
+  const w = peek64(seat_ww)
+  const h = peek64(seat_hh)
+  const workh = peek64(seat_mh) - emo_desktop.header_height() -
+    emo_desktop.strip_height()
+  if peek64(seat_maxed) == 0 {
+    var s = peek64(seat_mw) / w
+    const sh = workh / h
+    if sh < s {
+      s = sh
+    }
+    if s < 1 {
+      s = 1
+    }
+    var nx = (peek64(seat_mw) - (w * s)) / 2
+    nx = nx - (nx & 1)
+    const ny = emo_desktop.header_height() + ((workh - (h * s)) / 2)
+    poke64(seat_savedx, peek64(seat_wx))
+    poke64(seat_savedy, peek64(seat_wy))
+    case syscall.win_scale(peek64(seat_grant), s) {
+      (R.error, _) then { mark() }
+      (R.ok, _) then {}
+    }
+    case syscall.win_move(peek64(seat_grant), nx, ny) {
+      (R.error, _) then { mark() }
+      (R.ok, _) then {}
+    }
+    poke64(seat_scale, s)
+    poke64(seat_wx, nx)
+    poke64(seat_wy, ny)
+    poke64(seat_maxed, 1)
+    // the toggle's own word (emo-desktop M39, A39.2): the wire's proof
+    // the beats await — the maximize's scale named
+    println("seat max ${s}")
+  } else {
+    println("seat reset")
+    case syscall.win_scale(peek64(seat_grant), 1) {
+      (R.error, _) then { mark() }
+      (R.ok, _) then {}
+    }
+    case syscall.win_move(peek64(seat_grant), peek64(seat_savedx),
+      peek64(seat_savedy)) {
+      (R.error, _) then { mark() }
+      (R.ok, _) then {}
+    }
+    poke64(seat_scale, 1)
+    poke64(seat_maxed, 0)
+    poke64(seat_wx, peek64(seat_savedx))
+    poke64(seat_wy, peek64(seat_savedy))
+  }
+  seat_present()
+}
+
+// The press-at's verdict (emo-desktop A16.2): the raw word's halves
+// scaled by the axes' maxima the seat read at its mounting, the
+// menu's own coordinates first — an item's press the item's action,
+// the menu's pads and the world outside the menu's dismissal — then
+// the button's rectangle, the window's own coordinates divided by the
+// scale the walk carries the window at. The answer is 0 the loop goes
+// on, -2 the session ends (the menu's own Quit).
+def seat_press(f ui_fb.raster.Strike, raw Int64, surf Win) Int64 {
+  const sx = (((raw >> 16) & 65535) * peek64(seat_mw)) / (peek64(seat_maxx) + 1)
+  const sy = ((raw & 65535) * peek64(seat_mh)) / (peek64(seat_maxy) + 1)
+  if peek64(seat_menug) != 0 {
+    const mx = sx - (peek64(seat_wx) + menu_x())
+    const my = sy - (peek64(seat_wy) + menu_y())
+    if mx >= 0 && mx < menu_width(f) && my >= 0 && my < menu_height(f) {
+      const item = (my - 4) / menu_item_h(f)
+      if item >= 0 && item < menu_items() {
+        seat_menu_close()
+        if item == 0 {
+          seat_toggle_max(surf)
+        }
+        if item == 1 {
+          case syscall.win_minimize(peek64(seat_grant)) {
+            (R.error, _) then { mark() }
+            (R.ok, _) then {}
+          }
+        }
+        if item == 2 {
+          return 0 - 2
+        }
+        return 0
+      }
+    }
+    seat_menu_close()
+    surf.present()
+    return 0
+  }
+  var lx = sx - peek64(seat_wx)
+  var ly = sy - peek64(seat_wy)
+  if peek64(seat_scale) > 1 {
+    lx = lx / peek64(seat_scale)
+    ly = ly / peek64(seat_scale)
+  }
+  if lx >= ui_fb_win.button_x() &&
+     lx < ui_fb_win.button_x() + ui_fb_win.button_w() &&
+     ly >= ui_fb_win.button_y() &&
+     ly < ui_fb_win.button_y() + ui_fb_win.button_h() {
+    seat_menu_open(f, surf)
+    return 0
+  }
+  // The edge's bands (emo-desktop M39, A39.2): a press inside the
+  // window's left, right or bottom band arms the resize — the pinned
+  // edge's coordinate the arm saves, the move-at's steps the verb's,
+  // the release the disarm. The edges are the bar-drag's senior: the
+  // bar's own two ends resize, the top is the bar's.
+  if ly >= 0 && ly < peek64(seat_hh) {
+    if lx >= 0 && lx < seat_edge_band() {
+      poke64(seat_rz_x, peek64(seat_wx) + peek64(seat_ww))
+      poke64(seat_rz, 1)
+      return 0
+    }
+    if lx >= peek64(seat_ww) - seat_edge_band() && lx < peek64(seat_ww) {
+      poke64(seat_rz_x, peek64(seat_wx))
+      poke64(seat_rz, 2)
+      return 0
+    }
+  }
+  if lx >= 0 && lx < peek64(seat_ww) &&
+     ly >= peek64(seat_hh) - seat_edge_band() && ly < peek64(seat_hh) {
+    poke64(seat_rz_y, peek64(seat_wy))
+    poke64(seat_rz, 4)
+    return 0
+  }
+  // the bar's own hand (emo-desktop A16.5): a press beside the button
+  // arms the drag — the offset the window keeps to the pointer until
+  // the release, screen-space (the scale never in it), the steps the
+  // move-at's push. The maximized window drags as the block it is:
+  // the offset the scaled rect keeps, the scale unchanged. The double
+  // press's arm (M39, A39.2) rides first: the press that finds it set
+  // — the last bar press's, no move-at between — is the menu's
+  // Maximize toggle's second trigger; and a snapped window's bar
+  // press restores the pre-snap size and seat, the tag the app's loop
+  // re-lays from, before the drag arms on the restored window.
+  if lx >= 0 && lx < peek64(seat_ww) && ly >= 0 &&
+     ly < ui_fb_win.bar_height() {
+    if peek64(seat_dc) == 1 {
+      poke64(seat_dc, 0)
+      seat_toggle_max(surf)
+      return 0
+    }
+    poke64(seat_dc, 1)
+    if peek64(seat_snap) == 1 {
+      return seat_snap_restore()
+    }
+    poke64(seat_dragx, sx - peek64(seat_wx))
+    poke64(seat_dragy, sy - peek64(seat_wy))
+    poke64(seat_drag, 1)
+  }
+  return 0
+}
+
+// One drag step (emo-desktop A16.5): the move-at's place scaled by
+// the axes' maxima, the window's new origin the pointer's less the
+// armed offset, the even x the blit's word pairs keep — the move the
+// seat's own call (the grant's owner, the coordinates it keeps true
+// for the menu and the maximize beside), the present the live frame.
+// The mode's edge is the drag's own clamp: a refused move leaves the
+// last seat standing, the steps walking the hand back in.
+def seat_drag_step(raw Int64, surf Win) Void {
+  if peek64(seat_drag) != 0 {
+    const sx = (((raw >> 16) & 65535) * peek64(seat_mw)) / (peek64(seat_maxx) + 1)
+    const sy = ((raw & 65535) * peek64(seat_mh)) / (peek64(seat_maxy) + 1)
+    var nx = sx - peek64(seat_dragx)
+    var ny = sy - peek64(seat_dragy)
+    if nx < 0 {
+      nx = 0
+    }
+    if ny < 0 {
+      ny = 0
+    }
+    nx = nx - (nx & 1)
+    case syscall.win_move(peek64(seat_grant), nx, ny) {
+      (R.error, _) then {}
+      (R.ok, _) then {
+        poke64(seat_wx, nx)
+        poke64(seat_wy, ny)
+        poke64(seat_drag, 2)
+        seat_present()
+        seat_snap_eye(sx)
+      }
+    }
+  }
+}
+
+// The window's present from the cells (emo-desktop M39, A39.2): the
+// resize's steps and the snap keep the live geometry here — the
+// struct's fields the init's alone, the surf object the mounting's —
+// so the seat's own presents read the cells, the frame's digest and
+// the commit the cells' base and sizes name.
+def seat_present() Void {
+  frame_line(round_digest(peek64(seat_wbase), peek64(seat_ww),
+    peek64(seat_hh)))
+  case syscall.present(peek64(seat_grant), 0, 0, peek64(seat_ww),
+    peek64(seat_hh)) {
+    (R.error, _) then { mark() }
+    (R.ok, _) then {}
+  }
+}
+
+// The resize's minimums (emo-desktop M39, A39.2): the bar's strip and
+// a content the seat's own arithmetic holds — the design's floor, the
+// drag's clamps and the snap's restore read them.
+def seat_min_w() Int64 {
+  return 240
+}
+
+def seat_min_h() Int64 {
+  return ui_fb_win.bar_height() + 80
+}
+
+// The edge's band width (M39, A39.2): the pixels inside the window's
+// edge a press arms the resize in — the left and the right the whole
+// height's (the bar's own two ends included, the edge the bar-drag's
+// senior), the bottom the full width's; the top is the bar's.
+def seat_edge_band() Int64 {
+  return 8
+}
+
+// One resize step (M39, A39.2): the move-at's place scaled by the
+// axes' maxima, the free edge the pointer's, the pinned edge the arm
+// saved, the verb the run swap's own — the answer's base the cells'
+// truth, the move beside it when the free edge is a left or a top —
+// and the tag the app's loop re-lays from: the 0x5253 word, the code
+// the grant, the value the new size packed w above h. A step the
+// clamps hold still is no tag: the loop keeps waiting.
+def seat_resize_step(raw Int64) Int64 {
+  const sx = (((raw >> 16) & 65535) * peek64(seat_mw)) / (peek64(seat_maxx) + 1)
+  const sy = ((raw & 65535) * peek64(seat_mh)) / (peek64(seat_maxy) + 1)
+  const edge = peek64(seat_rz)
+  var nw = peek64(seat_ww)
+  var nh = peek64(seat_hh)
+  var nx = peek64(seat_wx)
+  var ny = peek64(seat_wy)
+  if edge == 1 {
+    nx = sx
+    if nx < 0 {
+      nx = 0
+    }
+    if nx > peek64(seat_rz_x) - seat_min_w() {
+      nx = peek64(seat_rz_x) - seat_min_w()
+    }
+    nx = nx - (nx & 1)
+    nw = peek64(seat_rz_x) - nx
+  }
+  if edge == 2 {
+    nw = sx - peek64(seat_rz_x)
+    if nw < seat_min_w() {
+      nw = seat_min_w()
+    }
+    if nw > peek64(seat_mw) - peek64(seat_rz_x) {
+      nw = peek64(seat_mw) - peek64(seat_rz_x)
+    }
+  }
+  if edge == 4 {
+    nh = sy - peek64(seat_rz_y)
+    if nh < seat_min_h() {
+      nh = seat_min_h()
+    }
+    if nh > peek64(seat_mh) - peek64(seat_rz_y) {
+      nh = peek64(seat_mh) - peek64(seat_rz_y)
+    }
+  }
+  if nw == peek64(seat_ww) && nh == peek64(seat_hh) &&
+     nx == peek64(seat_wx) && ny == peek64(seat_wy) {
+    return 0 - 1
+  }
+  case syscall.win_resize(peek64(seat_grant), nw, nh) {
+    (R.error, _) then { return 0 - 1 }
+    (R.ok, ans) then {
+      poke64(seat_wbase, (ans >> 32) << 12)
+    }
+  }
+  if nx != peek64(seat_wx) || ny != peek64(seat_wy) {
+    case syscall.win_move(peek64(seat_grant), nx, ny) {
+      (R.error, _) then { mark() }
+      (R.ok, _) then {}
+    }
+    poke64(seat_wx, nx)
+    poke64(seat_wy, ny)
+  }
+  poke64(seat_ww, nw)
+  poke64(seat_hh, nh)
+  return (0x5253 << 48) | (peek64(seat_grant) << 32) |
+    ((nw & 65535) << 16) | (nh & 65535)
+}
+
+// The snap preview's card (M39, A39.2): the half's translucent slab
+// on the app's own panel — the ARGB format the alpha rides, the
+// rounded card the shapes' arithmetic lays, no text, no pretend. The
+// panel is the walk's topmost: the card sits inside the work area,
+// the header's and the dock's strips never under it.
+def seat_snap_preview_show(side Int64) Void {
+  if peek64(seat_pv_side) != side {
+    seat_snap_preview_close()
+    const half = peek64(seat_mw) / 2
+    const top = emo_desktop.header_height()
+    const workh = peek64(seat_mh) - top - emo_desktop.strip_height()
+    var g = 0
+    var b = 0
+    case syscall.win_new(half, workh) {
+      (R.error, _) then { mark() }
+      (R.ok, ans) then {
+        g = ans & 4294967295
+        b = (ans >> 32) << 12
+      }
+    }
+    if g != 0 {
+      case syscall.win_role(g, 3) {
+        (R.error, _) then {}
+        (R.ok, _) then {}
+      }
+      case syscall.win_format(g, 1) {
+        (R.error, _) then {}
+        (R.ok, _) then {}
+      }
+      var px = 0
+      if side == 2 {
+        px = half
+      }
+      case syscall.win_move(g, px, top) {
+        (R.error, _) then {}
+        (R.ok, _) then {}
+      }
+      const pw = half - 16
+      const ph = workh - 16
+      carve_rounded(b, pack(half, workh), pack(8, 8), pack(pw, ph), 12,
+        0x50303038, 0x50262630)
+      case syscall.present(g, 0, 0, half, workh) {
+        (R.error, _) then { mark() }
+        (R.ok, _) then {}
+      }
+      poke64(seat_pv_g, g)
+      poke64(seat_pv_b, b)
+      poke64(seat_pv_side, side)
+    }
+  }
+}
+
+// The preview's surface gone (M39, A39.2): the grant closed, the
+// cells cleared — the threshold's leave, the button's lift, the
+// snap's own apply.
+def seat_snap_preview_close() Void {
+  const g = peek64(seat_pv_g)
+  if g != 0 {
+    case syscall.win_close(g) {
+      (R.error, _) then { mark() }
+      (R.ok, _) then {}
+    }
+    poke64(seat_pv_g, 0)
+    poke64(seat_pv_b, 0)
+    poke64(seat_pv_side, 0)
+  }
+}
+
+// The drag's threshold eye (M39, A39.2): the pointer's scaled x
+// against the mode's two edges — inside the band, the half's card
+// stands; outside, it goes. The preview's side answers, 0 when the
+// world is between the thresholds.
+def seat_snap_eye(sx Int64) Void {
+  const band = 8
+  if sx <= band {
+    seat_snap_preview_show(1)
+  } else {
+    if sx >= peek64(seat_mw) - band {
+      seat_snap_preview_show(2)
+    } else {
+      if peek64(seat_pv_side) != 0 {
+        seat_snap_preview_close()
+      }
+    }
+  }
+}
+
+// The snap's own apply (M39, A39.2): the preview's card gone, the
+// window the half's rect — the resize the run swap's own, the move
+// beside it, the pre-snap geometry the cells save for the restore —
+// and the tag the app's loop re-lays from, the same 0x5253 word the
+// resize's steps speak.
+def seat_snap_apply() Int64 {
+  const side = peek64(seat_pv_side)
+  seat_snap_preview_close()
+  if side == 0 {
+    return 0 - 1
+  }
+  const half = peek64(seat_mw) / 2
+  const top = emo_desktop.header_height()
+  const workh = peek64(seat_mh) - top - emo_desktop.strip_height()
+  poke64(seat_snap, 1)
+  poke64(seat_snap_w, peek64(seat_ww))
+  poke64(seat_snap_h, peek64(seat_hh))
+  poke64(seat_snap_x, peek64(seat_wx))
+  poke64(seat_snap_y, peek64(seat_wy))
+  case syscall.win_resize(peek64(seat_grant), half, workh) {
+    (R.error, _) then { return 0 - 1 }
+    (R.ok, ans) then {
+      poke64(seat_wbase, (ans >> 32) << 12)
+    }
+  }
+  var nx = 0
+  if side == 2 {
+    nx = half
+  }
+  case syscall.win_move(peek64(seat_grant), nx, top) {
+    (R.error, _) then { mark() }
+    (R.ok, _) then {}
+  }
+  poke64(seat_wx, nx)
+  poke64(seat_wy, top)
+  poke64(seat_ww, half)
+  poke64(seat_hh, workh)
+  return (0x5253 << 48) | (peek64(seat_grant) << 32) |
+    ((half & 65535) << 16) | (workh & 65535)
+}
+
+// The snap's restore (M39, A39.2): the bar's press on a snapped
+// window — the pre-snap size and seat the resize's and the move's
+// own, the cells the truth's, the tag the app's loop re-lays from —
+// and the drag arms on the restored window as the M16 drag's.
+def seat_snap_restore() Int64 {
+  poke64(seat_snap, 0)
+  case syscall.win_resize(peek64(seat_grant), peek64(seat_snap_w),
+    peek64(seat_snap_h)) {
+    (R.error, _) then { return 0 - 1 }
+    (R.ok, ans) then {
+      poke64(seat_wbase, (ans >> 32) << 12)
+    }
+  }
+  case syscall.win_move(peek64(seat_grant), peek64(seat_snap_x),
+    peek64(seat_snap_y)) {
+    (R.error, _) then { mark() }
+    (R.ok, _) then {}
+  }
+  poke64(seat_wx, peek64(seat_snap_x))
+  poke64(seat_wy, peek64(seat_snap_y))
+  poke64(seat_ww, peek64(seat_snap_w))
+  poke64(seat_hh, peek64(seat_snap_h))
+  return (0x5253 << 48) | (peek64(seat_grant) << 32) |
+    ((peek64(seat_snap_w) & 65535) << 16) | (peek64(seat_snap_h) & 65535)
+}
+
+// The input's seat. Two modes, one discipline:
+//
+// - The table seat (`keys`): one tag per byte, the tag its index in
+//   the table names — the table the app's own registration order keeps
+//   (`a` first, `b` second, and so on, the same tags the golden's
+//   script names). Every other byte is dropped, never guessed at.
+//
+// - The raw seat (`keys_raw`): the translated key itself is the tag,
+//   no table and no index — the editor's shape, whose messages are the
+//   key vocabulary (A33.1). A byte the seat's translation refuses is
+//   still dropped.
+//
+// Both modes end the session on `Ctrl+Q` (`emo/ui`'s `key_quit`),
+// however the byte arrives — from the serial line or from the device's
+// reports. The stream's device reports come too: the keyboard's press
+// is the key it names (the translation above, at the modifiers' level),
+// and the press-at (emo-desktop A16.2) the window's own word — the
+// bar's button and the open menu's items the seat judges by it, the
+// pointer's other reports riding past as they always have.
+struct Keys {
+  def init(bytes Array[Int64], surf Win, f ui_fb.raster.Strike, x Int64,
+           y Int64, mw Int64, mh Int64) {
+    self.bytes = bytes
+    // the mode is the table's own shape: an empty table is the raw
+    // seat — there is no index to name, so the key is the tag. A table
+    // seat is never empty (a seat that drops every key is no seat).
+    self.raw = bytes.length() == 0
+    self.surf = surf
+    self.strike = f
+    poke64(seat_grant, surf.grant)
+    poke64(seat_wx, x)
+    poke64(seat_wy, y)
+    poke64(seat_mw, mw)
+    poke64(seat_mh, mh)
+    poke64(seat_scale, 1)
+    poke64(seat_maxed, 0)
+    poke64(seat_menug, 0)
+    poke64(seat_menub, 0)
+    poke64(seat_drag, 0)
+    poke64(seat_dragx, 0)
+    poke64(seat_dragy, 0)
+    poke64(seat_savedx, x)
+    poke64(seat_savedy, y)
+    poke64(seat_maxx, 1)
+    poke64(seat_maxy, 1)
+    poke64(seat_shift, 0)
+    poke64(seat_ctrl, 0)
+    poke64(seat_rz, 0)
+    poke64(seat_rz_x, 0)
+    poke64(seat_rz_y, 0)
+    poke64(seat_ww, surf.width())
+    poke64(seat_hh, surf.height())
+    poke64(seat_wbase, surf.base())
+    poke64(seat_snap, 0)
+    poke64(seat_snap_w, 0)
+    poke64(seat_snap_h, 0)
+    poke64(seat_snap_x, 0)
+    poke64(seat_snap_y, 0)
+    poke64(seat_pv_g, 0)
+    poke64(seat_pv_b, 0)
+    poke64(seat_pv_side, 0)
+    poke64(seat_dc, 0)
+    case syscall.input_info(0) {
+      (R.error, _) then {}
+      (R.ok, m) then {
+        poke64(seat_maxx, m >> 32)
+        poke64(seat_maxy, m & 4294967295)
+      }
+    }
+  }
+
+  def next() (R, Int64) {
+    var tag = 0 - 1
+    while tag < 0 {
+      const ev = syscall.input_read()
+      var b = 0 - 1
+      if ev_type(ev) == 17741 {
+        b = ev_value(ev)
+      } else {
+        if ev_type(ev) == 4 {
+          // the press-at's verdict (A16.2): the seat's answer — the
+          // quit's negative, the resize's and the snap's restore's tag
+          // the app's loop re-lays from (M39, A39.2)
+          const pr = seat_press(self.strike, ev_value(ev), self.surf)
+          if pr < 0 {
+            return (R.error, 0)
+          }
+          if pr > 0 {
+            tag = pr
+          }
+        } else {
+          if ev_type(ev) == 5 {
+            // the move-at's step (A16.5, M39 A39.2): the hand moved —
+            // the double press's window closed — and the seat's arm
+            // splits the step: the resize's armed, the verb's steps
+            // the tag the app's loop re-lays from; the bar's, the
+            // drag's own
+            poke64(seat_dc, 0)
+            if peek64(seat_rz) != 0 {
+              tag = seat_resize_step(ev_value(ev))
+            } else {
+              seat_drag_step(ev_value(ev), self.surf)
+            }
+          } else {
+            if ev_type(ev) == 1 {
+              const code = ev_code(ev)
+              const down = ev_value(ev) == 1
+              if is_shift_key(code) {
+                poke64(seat_shift, down_bool(down))
+              } else {
+                if is_ctrl_key(code) {
+                  poke64(seat_ctrl, down_bool(down))
+                } else {
+                  if down {
+                    b = key_byte(code, peek64(seat_shift) != 0,
+                      peek64(seat_ctrl) != 0)
+                  } else {
+                    // the release disarms the hand (emo-desktop A16.5)
+                    // and the resize's (M39, A39.2) — the drag's steps
+                    // stop, the window standing where the last step set
+                    // it; the snap's release applies when the preview
+                    // stands, the tag the app's loop re-lays from
+                    poke64(seat_drag, 0)
+                    poke64(seat_rz, 0)
+                    if peek64(seat_pv_side) != 0 {
+                      tag = seat_snap_apply()
+                    }
+                  }
+                }
+              }
+            } else {
+              // the out-of-band words ride past as their whole selves
+              // (emo-desktop M38): a child's exit and a watched pipe's
+              // ready are the tag, the app's update its reader — and
+              // the surface's own resize (M39) the third: the new
+              // size's word, the re-lay's trigger
+              if ev_type(ev) == ev_exit_word || ev_type(ev) == ev_pipe_word ||
+                 ev_type(ev) == ev_resize_word ||
+                 (ev_type(ev) == ev_wheel_word &&
+                  (ev_code(ev) == ev_rel_wheel || ev_code(ev) == 6)) {
+                tag = ev
+              }
+            }
+          }
+        }
+      }
+      if b == ui.key_quit() {
+        seat_menu_close()
+        return (R.error, 0)
+      }
+      if self.raw {
+        if b >= 0 {
+          tag = b
+        }
+      } else {
+        var i = 0
+        while tag < 0 && b >= 0 && i < self.bytes.length() {
+          if self.bytes[i] == b {
+            tag = i
+          }
+          i = i + 1
+        }
+      }
+    }
+    return (R.ok, tag)
+  }
+}
+
+// A key's press state as its cell's word.
+def down_bool(down Bool) Int64 {
+  if down {
+    return 1
+  }
+  return 0
+}
+
+// The buffer's raw pixel lanes: the carve's own shapes over a smaller
+// rectangle, the same typed loops the boot image's surface runs.
+def carve_at(base Int64, width Int64, x Int64, y Int64) Int64 {
+  return peek32(base + (y * width + x) * 4)
+}
+
+def carve_fill(base Int64, width Int64, x Int64, y Int64, w Int64,
+               h Int64, word Int64) Void {
+  var row = y
+  while row < y + h {
+    var col = x
+    while col < x + w {
+      poke32(base + (row * width + col) * 4, word)
+      col = col + 1
+    }
+    row = row + 1
+  }
+}
+
+def carve_blend(base Int64, width Int64, x Int64, y Int64, w Int64,
+                h Int64, color Int64) Void {
+  var row = y
+  while row < y + h {
+    var col = x
+    while col < x + w {
+      var i = base + (row * width + col) * 4
+      poke32(i, ui_fb.over(color, peek32(i)))
+      col = col + 1
+    }
+    row = row + 1
+  }
+}
+
+// A label's glyphs along one line from `(x, y)`, one typed call a
+// label (emo-desktop M38): the bytes' glyphs inked at their own
+// advances through `carve_ink`, the walk's `ink_text` door. The
+// per-glyph interface calls it replaces were the session's arena — the
+// dynamic dispatch's boxes a glyph's call was born in, hundreds a
+// frame — and this def is the typed kind that allocates nothing.
+def carve_text(base Int64, dims Int64, x Int64, y Int64,
+               f ui_fb.raster.Strike, bs Bytes, color Int64) Void {
+  var pen = x
+  var i = 0
+  while i < bs.length() {
+    const g = f.glyph_of_cp(ui_fb.raster.utf8_cp(bs, i))
+    carve_ink(base, dims, pen, y, f, g, color)
+    pen = pen + f.advance(g)
+    i = i + ui_fb.raster.utf8_len(bs, i)
+  }
+}
+
+// One glyph of a strike at the pen `(x, y)` (emo-desktop A14.2): the
+// coverage walked out of the strike's slot words — eight bytes a word,
+// the ink's row-major pixels — each covered pixel inside the buffer
+// composited in the color's channels, the same pixels at the same
+// coverage the hosted canvas inks. The buffer's extent rides packed
+// (`pack`).
+def carve_ink(base Int64, dims Int64, x Int64, y Int64, f ui_fb.raster.Strike,
+              glyph Int64, color Int64) Void {
+  const width = high(dims)
+  const height = low(dims)
+  const meta_b = f.meta_b(glyph)
+  const w = (meta_b >> 8) & 255
+  const h = meta_b & 255
+  const x0 = x + ((meta_b >> 24) & 255) - 128
+  const y0 = y + ((meta_b >> 16) & 255) - 128
+  const words = f.slots_array()
+  const slot = f.meta_a(glyph) & 0xFFFFFF
+  var m = 0
+  while m < w * h {
+    const c = (words[slot + m / 8] >> (8 * (m % 8))) & 255
+    const px = x0 + m % w
+    const py = y0 + m / w
+    if c > 0 && px >= 0 && px < width && py >= 0 && py < height {
+      carve_blend_at(base + (py * width + px) * 4, ui_fb.inked(color, c))
+    }
+    m = m + 1
+  }
+}
+
+// The frame's digest off the buffer's own words — the fold
+// `d = (d * 31 + word) mod 2^32` over every pixel in row-major order,
+// in a typed loop over `peek32` rather than through the surface's
+// `at`: a method call per pixel would box its answer into the arena
+// hundreds of times. The hosted twin folds through the canvas; the
+// screendump's Python folds the display's bytes; the three agree on
+// one number or on none (run.sh).
+def carve_digest(base Int64, width Int64, height Int64) Int64 {
+  var d = 0
+  var y = 0
+  while y < height {
+    var x = 0
+    while x < width {
+      d = (d * 31 + peek32(base + ((y * width) + x) * 4)) & 4294967295
+      x = x + 1
+    }
+    y = y + 1
+  }
+  return d
+}
+
+// The round fold (EmoOS T9.2): `carve_digest` with the four corner
+// squares of `radius` set aside — the corners the walk's mask leaves to
+// whatever is beneath the toplevel, so a window's `frame` line is the
+// digest of the pixels the window itself can show, the same fold the
+// hosted twins print and `run.sh` takes over a screendump's rectangle.
+// The radius is the walk's own design constant (10).
+def round_digest(base Int64, width Int64, height Int64) Int64 {
+  const rad = 10
+  var d = 0
+  var y = 0
+  while y < height {
+    var x = 0
+    while x < width {
+      if (x >= rad) && (x < width - rad) || (y >= rad) && (y < height - rad) {
+        d = (d * 31 + peek32(base + ((y * width) + x) * 4)) & 4294967295
+      }
+      x = x + 1
+    }
+    y = y + 1
+  }
+  return d
+}
+
+// ---- the shapes on the carve (emo-desktop A14.1) ----
+//
+// The canvas's walks over raw words: each row walked in from both ends
+// while its pixels are partly covered, the whole pixels between one
+// span — the arithmetic per pixel `ui_fb`'s shapes section, so the
+// carve and the hosted canvas cover every pixel alike. A shape is more
+// words than a call carries (eight at most on this target), so the
+// buffer's extent, the shape's corner and its extent ride two to a word
+// (`pack`); the clip is the loops' own integers, never `ui_fb.clip`'s
+// instance.
+
+// Two coordinates in one word, the first above the second; a negative
+// coordinate survives the trip.
+def pack(a Int64, b Int64) Int64 {
+  return a * 4294967296 + (b & 4294967295)
+}
+
+def high(p Int64) Int64 {
+  return (p - (p & 4294967295)) / 4294967296
+}
+
+def low(p Int64) Int64 {
+  const lo = p & 4294967295
+  if lo >= 2147483648 {
+    return lo - 4294967296
+  }
+  return lo
+}
+
+// The word at address `i` composited through `ui_fb.over` — nothing
+// read or written when the color covers nothing. The ground's own
+// alpha byte is kept (emo-desktop M30, A30.1): the RGB channels
+// `over`'s, the top byte the ground's own — the canvas's own
+// `blend_at` rule verbatim (`over`'s answer is the RGB alone, its top
+// byte clear), so the ink the hosted canvas lays and the ink the
+// carve lays are the same words.
+def carve_blend_at(i Int64, color Int64) Void {
+  if ((color >> 24) & 255) > 0 {
+    poke32(i, ui_fb.over(color, peek32(i)) | (peek32(i) & 0xFF000000))
+  }
+}
+
+// Columns `from` to `to` of the row at address `line` in one color:
+// stored when it is opaque, composited when it is not.
+def carve_span(line Int64, from Int64, to Int64, color Int64) Void {
+  var col = from
+  if ((color >> 24) & 255) >= 255 {
+    const word = color & 0xFFFFFF
+    while col <= to {
+      poke32(line + col * 4, word)
+      col = col + 1
+    }
+  } else {
+    while col <= to {
+      carve_blend_at(line + col * 4, color)
+      col = col + 1
+    }
+  }
+}
+
+// The first visible column or row of a span that starts at `at`.
+def clip_from(at Int64) Int64 {
+  if at < 0 {
+    return 0
+  }
+  return at
+}
+
+// The column or row past a span's last visible one: its end, held to
+// the buffer's `limit`.
+def clip_to(end Int64, limit Int64) Int64 {
+  if end > limit {
+    return limit
+  }
+  return end
+}
+
+// A rounded rectangle graded from `top` to `bottom`, the canvas's
+// `rounded` over the carve.
+def carve_rounded(base Int64, dims Int64, xy Int64, wh Int64, radius Int64,
+                  top Int64, bottom Int64) Void {
+  const width = high(dims)
+  const x = high(xy)
+  const y = low(xy)
+  const w = high(wh)
+  const h = low(wh)
+  const rad = ui_fb.radius_in(radius, w, h)
+  const x1 = clip_to(x + w, width)
+  const y1 = clip_to(y + h, low(dims))
+  var row = clip_from(y)
+  while row < y1 {
+    const color = ui_fb.grade(top, bottom, row - y, h)
+    const line = base + row * width * 4
+    var k = clip_from(x)
+    var j = x1 - 1
+    if ((color >> 24) & 255) == 0 {
+      k = j + 1
+    }
+    while k <= j {
+      const c = ui_fb.fill_cover(ui_fb.shape_sd(k, row, x, y, w, h, rad))
+      if c >= 255 {
+        break
+      }
+      carve_blend_at(line + k * 4, ui_fb.cover(color, c))
+      k = k + 1
+    }
+    while j >= k {
+      const c = ui_fb.fill_cover(ui_fb.shape_sd(j, row, x, y, w, h, rad))
+      if c >= 255 {
+        break
+      }
+      carve_blend_at(line + j * 4, ui_fb.cover(color, c))
+      j = j - 1
+    }
+    carve_span(line, k, j, color)
+    row = row + 1
+  }
+}
+
+// The ring `stroke` pixels deep inside a rounded rectangle's edge, the
+// canvas's `stroke` over the carve.
+def carve_stroke(base Int64, dims Int64, xy Int64, wh Int64, radius Int64,
+                 stroke Int64, color Int64) Void {
+  const width = high(dims)
+  const x = high(xy)
+  const y = low(xy)
+  const w = high(wh)
+  const h = low(wh)
+  const rad = ui_fb.radius_in(radius, w, h)
+  var x1 = clip_to(x + w, width)
+  if stroke <= 0 {
+    x1 = 0
+  }
+  const y1 = clip_to(y + h, low(dims))
+  var row = clip_from(y)
+  while row < y1 {
+    const line = base + row * width * 4
+    var k = clip_from(x)
+    var j = x1 - 1
+    while k <= j {
+      const sd = ui_fb.shape_sd(k, row, x, y, w, h, rad)
+      const c = ui_fb.stroke_cover(sd, stroke)
+      if c == 0 && sd < 0 {
+        break
+      }
+      carve_blend_at(line + k * 4, ui_fb.cover(color, c))
+      k = k + 1
+    }
+    while j >= k {
+      const sd = ui_fb.shape_sd(j, row, x, y, w, h, rad)
+      const c = ui_fb.stroke_cover(sd, stroke)
+      if c == 0 && sd < 0 {
+        break
+      }
+      carve_blend_at(line + j * 4, ui_fb.cover(color, c))
+      j = j - 1
+    }
+    row = row + 1
+  }
+}
+
+// A rounded rectangle whose edge fades over `soft` pixels, the canvas's
+// `shadow` over the carve.
+def carve_shadow(base Int64, dims Int64, xy Int64, wh Int64, radius Int64,
+                 soft Int64, color Int64) Void {
+  const width = high(dims)
+  const x = high(xy)
+  const y = low(xy)
+  const w = high(wh)
+  const h = low(wh)
+  const rad = ui_fb.radius_in(radius, w, h)
+  const pad = ui_fb.shadow_pad(soft)
+  var x1 = clip_to(x + w + pad, width)
+  if w <= 0 || h <= 0 {
+    x1 = 0
+  }
+  const y1 = clip_to(y + h + pad, low(dims))
+  var row = clip_from(y - pad)
+  while row < y1 {
+    const line = base + row * width * 4
+    var k = clip_from(x - pad)
+    var j = x1 - 1
+    while k <= j {
+      const c = ui_fb.shadow_cover(ui_fb.shape_sd(k, row, x, y, w, h, rad),
+        soft)
+      if c >= 255 {
+        break
+      }
+      carve_blend_at(line + k * 4, ui_fb.cover(color, c))
+      k = k + 1
+    }
+    while j >= k {
+      const c = ui_fb.shadow_cover(ui_fb.shape_sd(j, row, x, y, w, h, rad),
+        soft)
+      if c >= 255 {
+        break
+      }
+      carve_blend_at(line + j * 4, ui_fb.cover(color, c))
+      j = j - 1
+    }
+    carve_span(line, k, j, color)
+    row = row + 1
+  }
+}
+
+// A window's buffer as the fb core's `Surface`: the run `win_new`
+// handed, mapped into this pass's own table at the identity of its
+// physical addresses, and the grant the buffer is named by ever after.
+// `present` is the window's commit: the frame's digest off the
+// buffer's own words on the wire first (`frame <n>`, the corpus's
+// line), then the grant's present — the gate checks the owner and the
+// rect, the compositor composites the whole stack with this frame in
+// it and flushes — and the compositor's own line is the answer's echo;
+// the app says nothing after.
+struct Win {
+  def init(grant Int64, base Int64, width Int64, height Int64) {
+    self.grant = grant
+    self.base = base
+    self.width = width
+    self.height = height
+  }
+
+  def width() Int64 {
+    return self.width
+  }
+
+  def height() Int64 {
+    return self.height
+  }
+
+  def base() Int64 {
+    return self.base
+  }
+
+  def at(x Int64, y Int64) Int64 {
+    if x < 0 || x >= self.width || y < 0 || y >= self.height {
+      return 0
+    }
+    return carve_at(self.base, self.width, x, y)
+  }
+
+  def fill(x Int64, y Int64, w Int64, h Int64, color Int64) {
+    const r = ui_fb.clip(x, y, w, h, self.width, self.height)
+    carve_fill(self.base, self.width, r.x(), r.y(), r.w(), r.h(),
+      color & 0xFFFFFF)
+  }
+
+  def blend(x Int64, y Int64, w Int64, h Int64, color Int64) {
+    const r = ui_fb.clip(x, y, w, h, self.width, self.height)
+    carve_blend(self.base, self.width, r.x(), r.y(), r.w(), r.h(), color)
+  }
+
+  def ink(x Int64, y Int64, f ui_fb.raster.Strike, glyph Int64, color Int64) {
+    carve_ink(self.base, pack(self.width, self.height), x, y, f, glyph,
+      color)
+  }
+
+  def ink_text(x Int64, y Int64, f ui_fb.raster.Strike, bs Bytes,
+               color Int64) {
+    carve_text(self.base, pack(self.width, self.height), x, y, f, bs,
+      color)
+  }
+
+  def rounded(x Int64, y Int64, w Int64, h Int64, radius Int64, top Int64,
+              bottom Int64) {
+    carve_rounded(self.base, pack(self.width, self.height), pack(x, y),
+      pack(w, h), radius, top, bottom)
+  }
+
+  def stroke(x Int64, y Int64, w Int64, h Int64, radius Int64, width Int64,
+             color Int64) {
+    carve_stroke(self.base, pack(self.width, self.height), pack(x, y),
+      pack(w, h), radius, width, color)
+  }
+
+  def shadow(x Int64, y Int64, w Int64, h Int64, radius Int64, soft Int64,
+             color Int64) {
+    carve_shadow(self.base, pack(self.width, self.height), pack(x, y),
+      pack(w, h), radius, soft, color)
+  }
+
+  def store(x Int64, y Int64, word Int64) {
+    if x >= 0 && x < self.width && y >= 0 && y < self.height {
+      poke32(self.base + (y * self.width + x) * 4, word)
+    }
+  }
+
+  def present() {
+    frame_line(round_digest(self.base, self.width, self.height))
+    case syscall.present(self.grant, 0, 0, self.width, self.height) {
+      (R.error, _) then { mark() }
+      (R.ok, _) then {}
+    }
+  }
+
+  // The window's open (emo-desktop A15.2): the rise into place — the
+  // frames between the first frame the caller painted a quarter of the
+  // window low and the loop's mount at the final seat, the offset the
+  // motion vocabulary's `ease_out` walks (emo-desktop M32, A32.1), the
+  // last move landing the final seat unpainted — the caller's next
+  // present closes the rise. The pacing is the present's own: the
+  // reply lands only after the composition has walked and flushed, the
+  // frame budget the damage rectangle measured.
+  def rise(x Int64, y Int64) {
+    const steps = 8
+    var r = self.height / 4
+    var i = 1
+    while i < steps - 1 {
+      var off = emo_desktop.ease_out(r, i, steps)
+      case syscall.win_move(self.grant, x, y + off) {
+        (R.error, _) then { mark() }
+        (R.ok, _) then {}
+      }
+      self.present()
+      i = i + 1
+    }
+    case syscall.win_move(self.grant, x, y) {
+      (R.error, _) then { mark() }
+      (R.ok, _) then {}
+    }
+  }
+
+  // The window's close (emo-desktop A15.2): the mirror — the offset
+  // the motion vocabulary's `ease_in` walks, every frame on the wire,
+  // the window a quarter of itself low when the caller closes it and
+  // the desktop's next composition takes its rect for the wallpaper's.
+  def sink(x Int64, y Int64) {
+    const steps = 8
+    var r = self.height / 4
+    var i = 2
+    while i <= steps {
+      var off = emo_desktop.ease_in(r, i, steps)
+      case syscall.win_move(self.grant, x, y + off) {
+        (R.error, _) then { mark() }
+        (R.ok, _) then {}
+      }
+      self.present()
+      i = i + 1
+    }
+  }
+}
+
+// The window's resize (emo-desktop M39, A39.1): the verb's answer the
+// new surface's own — the struct's fields are its init's alone, so the
+// resize's answer is a new window over the same grant (the surface's
+// identity the grant's, the buffer's base and sizes the answer's, the
+// declared shape the row's keeps). The fresh run goes out blank: the
+// caller re-lays and repaints, its first present the new size's own.
+// The resize event (0x5253) rides the stream to this surface's
+// owner's next read — the event the authoritative new size's news,
+// the re-lay's trigger — and a seat the resize's owner re-mounts, the
+// bar's hit and the menu's geometry the new size's own.
+def win_resized(old Win, w Int64, h Int64) (R, Win) {
+  case syscall.win_resize(old.grant, w, h) {
+    (R.error, why) then {
+      return (R.error, why)
+    }
+    (R.ok, ans) then {
+      // the cells' truth (emo-desktop M39, A39.2): the verb's answer
+      // the seat's live geometry's — the event the app's loop re-lays
+      // from reads the cells, the old base's memory the sizes' past
+      poke64(seat_wbase, (ans >> 32) << 12)
+      poke64(seat_ww, w)
+      poke64(seat_hh, h)
+      return (R.ok, win(old.grant, (ans >> 32) << 12, w, h))
+    }
+  }
+}
+
+// The constructors, as defs: a riscv64 program names no other module's
+// struct in value position (the emitter's type-reference rule), so a
+// consumer takes the surface and the seat from these two — the canvas
+// factory's own shape. The seat takes the window's surface and its
+// final seat (the rise's landing) beside the mode: the press-at's
+// coordinates are the window's own by them (emo-desktop A16.2).
+def win(grant Int64, base Int64, width Int64, height Int64) Win {
+  return Win.new(grant: grant, base: base, width: width, height: height)
+}
+
+def keys(bytes Array[Int64], surf Win, f ui_fb.raster.Strike, x Int64,
+         y Int64, mw Int64, mh Int64) Keys {
+  return Keys.new(bytes: bytes, surf: surf, f: f, x: x, y: y, mw: mw,
+    mh: mh)
+}
+
+// The raw seat (A33.1): the translated key is the tag. The byte table
+// is empty, and the seat reads that shape as the mode.
+def keys_raw(surf Win, f ui_fb.raster.Strike, x Int64, y Int64, mw Int64,
+             mh Int64) Keys {
+  return Keys.new(bytes: [], surf: surf, f: f, x: x, y: y, mw: mw, mh: mh)
+}

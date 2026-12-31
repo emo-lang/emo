@@ -1,0 +1,9 @@
+package {
+  name = "emo/ui_text_corpus"
+  version = "0.1.0"
+  targets = ["c", "wasm"]
+
+  deps {
+    "emo/ui" = "0.1.0"
+  }
+}

@@ -1,0 +1,9 @@
+package {
+  name = "emo/ui_fb"
+  version = "0.1.0"
+  targets = ["c", "wasm", "riscv64"]
+
+  deps {
+    "emo/ui" = "0.1.0"
+  }
+}

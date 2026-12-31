@@ -1,0 +1,84 @@
+def yesno(b Bool) String {
+  if b {
+    return "yes"
+  }
+  return "no"
+}
+
+def ensure_dir(path String) {
+  case emo.os_mkdir(path) {
+    (R.ok, _) then {}
+    (R.error, _) then {}
+  }
+}
+
+def drop_dir(path String) {
+  case emo.os_rmdir(path) {
+    (R.ok, _) then {}
+    (R.error, _) then {}
+  }
+}
+
+def chdir(path String) Bool {
+  case emo.os_chdir(path) {
+    (R.ok, _) then { return true }
+    (R.error, _) then { return false }
+  }
+}
+
+def is_at(r (Bool, String), want String) Bool {
+  return r[0] && r[1] == want
+}
+
+const orig = emo.os_getcwd()
+ensure_dir(".emo-deps-cache")
+ensure_dir(".emo-deps-cache/grant-path")
+const root = orig + "/.emo-deps-cache/grant-path"
+
+// A root mount whose host cwd is inside it: relative guest paths join
+// the guest cwd ("/"), not the host cwd.
+internal.wasi.set_preopens([("/", root)])
+var failed = 0
+if !chdir(root) {
+  failed = failed + 1
+}
+if !is_at(internal.wasi.guest_resolve("a.svg"), root + "/a.svg") {
+  failed = failed + 1
+}
+println("root " + yesno(failed == 0))
+
+// A redirect to a guest subroot: relative paths join /data.
+internal.wasi.set_preopens([("/data", root)])
+var redirected = 0
+if !is_at(internal.wasi.guest_resolve("a.svg"), root + "/a.svg") {
+  redirected = redirected + 1
+}
+if !is_at(internal.wasi.guest_resolve("/data/a.svg"), root + "/a.svg") {
+  redirected = redirected + 1
+}
+if !chdir(orig) {
+  redirected = redirected + 1
+}
+if internal.wasi.guest_resolve("a.svg")[0] {
+  redirected = redirected + 1
+}
+if internal.wasi.guest_resolve("/data/a.svg")[1] != root + "/a.svg" {
+  redirected = redirected + 1
+}
+println("redirect " + yesno(redirected == 0))
+
+// A same-place mount keeps the original behaviour.
+internal.wasi.set_preopens([(".", ".")])
+var same = 0
+if !is_at(internal.wasi.guest_resolve("a.svg"), orig + "/a.svg") {
+  same = same + 1
+}
+println("same " + yesno(same == 0))
+
+internal.wasi.set_preopens([])
+drop_dir(".emo-deps-cache/grant-path")
+if failed + redirected + same == 0 {
+  println("failed 0")
+} else {
+  println("failed " + (failed + redirected + same).to_string())
+}

@@ -1,0 +1,56 @@
+def expect_config_error(src String, needle String) {
+  case schema.load_source(src) {
+    (R.ok, _) then { expect_fail("expected an error containing \"${needle}\"") }
+    (R.error, why) then { expect_true(why.index_of(needle) >= 0) }
+  }
+}
+
+def test_config_const_interpolation_and_methods() {
+  const dollar = "$"
+  const src = "const base = \"backup\"\nconst when = \"every \" + \"day\" + \" at 03:00\"\nconst j = job(name: \"" + dollar + "{base}-nightly\", schedule: when, run: \"echo \" + base.upper(), env: { \"TAG\": base })\njobs(timezone: \"UTC\", entries: [j])"
+  case schema.load_source(src) {
+    (R.ok, cfg) then {
+      const entries = cfg.entries()
+      expect_equal(1, entries.length())
+      const j = entries[0]
+      expect_equal("backup-nightly", j.name())
+      expect_equal("echo BACKUP", j.run())
+      expect_equal("every day at 03:00", explain.describe(j.schedule()))
+      expect_equal(1, j.env().length())
+      expect_equal("TAG", j.env()[0][0])
+      expect_equal("backup", j.env()[0][1])
+    }
+    (R.error, why) then { expect_fail("unexpected error: ${why}") }
+  }
+}
+
+def test_config_array_and_number_interpolation() {
+  const dollar = "$"
+  const src = "const parts = \"a,b,c\".split(\",\")\nconst joined = parts.join(\"|\")\njobs(entries: [job(name: \"" + dollar + "{1 + 2}-x\", description: joined, schedule: \"every 5 minutes\", run: \"true\", env: { \"K\": \"x\".upper() })])"
+  case schema.load_source(src) {
+    (R.ok, cfg) then {
+      const j = cfg.entries()[0]
+      expect_equal("3-x", j.name())
+      expect_equal("a|b|c", j.description())
+      expect_equal("X", j.env()[0][1])
+    }
+    (R.error, why) then { expect_fail("unexpected error: ${why}") }
+  }
+}
+
+def test_config_syntax_errors() {
+  expect_config_error("jobs(entries: [job(name: \"x\", run: \"a\", schedule: \"every 5 minutes\",)])", "trailing comma in argument list")
+  expect_config_error("jobs(entries: [job(name: \"x\", run: \"a\", schedule: \"every 5 minutes\"),])", "trailing comma in array literal")
+  expect_config_error("jobs(entries: [job(name: \"x\", run: \"a\", schedule: \"every 5 minutes\", env: { \"A\": \"1\", \"A\": \"2\" })])", "duplicate map key")
+  expect_config_error("jobs(entries: [job(name: \"x\", \"pos\", run: \"a\", schedule: \"every 5 minutes\")])", "positional argument after a named argument")
+  expect_config_error("jobs(entries: [job(name: \"x\", name: \"y\", run: \"a\", schedule: \"every 5 minutes\")])", "duplicate argument")
+  expect_config_error("jobs(entries: [job(name: \"x\", run: \"a\", schedule: nope)])", "unknown name `nope`")
+  expect_config_error("jobs(entries: [job(name: \"x\", run: \"a\", schedule: nope(\"x\"))])", "unknown constructor `nope`")
+  expect_config_error("jobs(entries: [job(name: \"x\", run: \"a\", schedule: \"oops)])", "unterminated string literal")
+  expect_config_error("jobs(entries: [job(name: \"x\", run: \"a\\q\", schedule: \"every 5 minutes\")])", "unknown escape")
+  expect_config_error("jobs(entries: [job(name: \"x\", run: \"x\".nope(), schedule: \"every 5 minutes\")])", "no method `nope`")
+  expect_config_error("jobs(entries: [job(name: \"x\", run: \"a\", schedule: \"every 5 minutes\", description: \"x\" + (1 / 0))])", "division by zero")
+  expect_config_error("const a = 1\nconst a = 2\na", "duplicate const `a`")
+  expect_config_error("jobs(entries: [job(name: \"x\", schedule: \"every 5 minutes\")])", "missing argument `run`")
+  expect_config_error("const a = 1 jobs(entries: [])", "expected a new line after the const binding")
+}

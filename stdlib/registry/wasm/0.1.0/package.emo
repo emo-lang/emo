@@ -1,0 +1,10 @@
+package {
+  name = "wasm"
+  version = "0.1.0"
+  targets = ["c"]
+
+  deps {
+    "rand" = "0.1.0"
+    "time" = "0.1.0"
+  }
+}

@@ -1,6 +1,19 @@
+.commandcode/
 .emo-build/
+examples/*/main
+projects/*/*/main
+projects/*/*/*/*/main
+examples/*/*.tmp
 *.emo-bin
 *.emo-bin-nospec
+*.c-bin
+*.elf
+projects/emo-os/c/musl-port/.build/
+projects/emo-os/c/musl-port/sysroot/
+projects/emo-os/c/dash-port/.build/
+
+# Benchmark baselines
+benchmarks/baselines/build/
 
 # macOS
 .DS_Store
@@ -17,6 +30,10 @@
 
 # Logs
 *.log
+*.log.trace
+
+# Release packaging output
+/dist/
 
 # OCaml / dune (Emo compiler)
 _build/
@@ -36,3 +53,85 @@ node_modules/
 
 # Website deploy worktree
 gh-pages-worktree/
+
+__pycache__
+
+.zcode
+
+# EmoOS T7.1: the block device backing image run.sh creates
+projects/emo-os/.blk.img
+
+# emo-playground: the per-run directories the server creates and sweeps
+projects/emo-playground/runs/
+
+# EmoOS T8.8: the screendump the golden's eyes read back; emo-desktop
+# A7.2: the first frame's, taken at the screen pass's present; A8.3:
+# the counter's last frame, taken at the loop's fourth; A9.2: the
+# client era's, the reborn window over the dead owner's background;
+# A12.1: the desktop era's — the two-up beat, the trio, and the
+# empty dock after the quits; A13: the entered folder
+projects/emo-os/.screen.ppm
+projects/emo-os/.frame.ppm
+projects/emo-os/.counter.ppm
+projects/emo-os/.term.ppm
+projects/emo-os/.termr.ppm
+projects/emo-os/.desk1.ppm
+projects/emo-os/.desk2.ppm
+projects/emo-os/.desk3.ppm
+projects/emo-os/.client.ppm
+projects/emo-os/.duo1.ppm
+projects/emo-os/.trio.ppm
+projects/emo-os/.reopen.ppm
+projects/emo-os/.deskout.ppm
+projects/emo-os/.folder.ppm
+projects/emo-os/.card.ppm
+projects/emo-os/.panel.ppm
+projects/emo-os/.dnd.ppm
+projects/emo-os/.supp.ppm
+projects/emo-os/.cal.ppm
+projects/emo-os/.calshut.ppm
+projects/emo-os/.launch1.ppm
+projects/emo-os/.launch2.ppm
+projects/emo-os/.launch3.ppm
+projects/emo-os/.launch4.ppm
+projects/emo-os/.lock1.ppm
+projects/emo-os/.lock2.ppm
+projects/emo-os/.deskw1.ppm
+projects/emo-os/.deskw2.ppm
+projects/emo-os/.deskw3.ppm
+projects/emo-os/.deskw4.ppm
+projects/emo-os/.deskp1.ppm
+projects/emo-os/.deskp2.ppm
+projects/emo-os/.deskp3.ppm
+# emo-desktop M36: the chord's, desk one quiet under a focused window
+projects/emo-os/.chord.ppm
+projects/emo-os/.ride.log
+projects/emo-os/.blk.img.gdb
+*.wasm-art
+*.wasm-art.wasm
+*.wasm-art.wat
+
+# The wasm artifact a --target wasm build writes beside the entry (the
+# examples were probed under --wasi), and the .wat it used to write
+examples/*/*.wasm
+examples/*/*.wat
+examples/*/.emo-build.wasm
+examples/*/.emo-build.wat
+# the file demos' own runtime outputs (the demo writes and removes them)
+examples/*/emo-file-demo.txt
+examples/*/emo-os-demo.d/
+
+# dune's compile_commands export and intermediate core dumps left by
+# smoke runs
+compile_commands.json
+*.core
+
+# the wallpaper's art (emo-desktop M31): generated, the build embeds it
+projects/emo-os/wallpaper.rle
+projects/emo-os/.cnt.ppm
+# emo-desktop M38: the terminal's screendump, taken at the session's
+# quiet, and the debug run's copy beside it
+projects/emo-os/.term.ppm
+projects/emo-os/.termout.ppm
+
+scratch/

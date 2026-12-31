@@ -1,0 +1,3 @@
+focus b
+focus a
+frames 3

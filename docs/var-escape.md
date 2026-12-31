@@ -2,7 +2,7 @@
 
 Emo's Syntax section states: `var` bindings are block-scoped, and
 capturing one in a closure that can outlive its block is a compile
-error. This document records how the compiler (step 08, `emo_check`)
+error. This document records how the compiler (step 09, `emo_check`)
 decides when a capture is an error.
 
 ## The rule as implemented
@@ -21,11 +21,11 @@ inside an arrow block whose definition depth is greater than the
 depth of the block that introduced the `var`:
 
 ```emo
-def probe(flag Bool) Int {
+def probe(flag Bool) Int64 {
   if flag {
     var x = 1
     if flag {
-      const g = -> {
+      const g = then {
         return x      // error[E4012]: the var `x` cannot be captured ...
       }
       return g()
@@ -41,7 +41,7 @@ This is the conservative-but-simple approximation the plan called for,
 not a borrow checker:
 
 - A `var` and an arrow block in the *same* block are accepted
-  (`var x = 1` next to `const g = -> { return x }`), even though `g`
+  (`var x = 1` next to `const g = then { return x }`), even though `g`
   could in principle be returned. The checker does not track whether
   the block value escapes.
 - A `var` captured from the same depth as the arrow block is likewise
@@ -51,11 +51,13 @@ The rule as implemented is therefore narrower than the README's
 worst-case reading: it rejects exactly the captures where the `var`'s
 block provably encloses the arrow block's definition — the shape where
 the closure outlives the variable by construction. Everything else is
-left to runtime discipline (`Box` is the intended carrier for
-long-lived mutable state).
+left to runtime discipline (a `const` bound to a `Box` or a `class`
+instance is the intended way to hold long-lived mutable state).
 
-## Why `Box` is unaffected
+## Why `Box` and `class` are unaffected
 
-`Box` values are immutable references; capturing a `const` bound to a
-`Box` in any closure is always sound, which is why the README points
-at `Box` as the way for closures to hold long-lived mutable state.
+`Box` values and `class` instances are both reached through immutable
+reference bindings; capturing a `const` bound to either in any closure
+is always sound. A `Box` suits one shared slot such as a closure's
+counter; a `class` carries mutable state spread across several fields
+or linked to other objects.

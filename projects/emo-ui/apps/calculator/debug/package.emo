@@ -1,0 +1,10 @@
+package {
+  name = "emo/ui_calculator_debug"
+  version = "0.1.0"
+  targets = ["c", "wasm"]
+
+  deps {
+    "emo/ui" = "0.1.0"
+    "emo/ui_calculator" = "0.1.0"
+  }
+}

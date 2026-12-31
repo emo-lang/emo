@@ -1,0 +1,86 @@
+// The Array's sort: a new array in ascending order, the receiver
+// untouched — the value rule `append` lives by. The six comparable
+// scalar element types answer: Int64, Float64, String, Byte, Char,
+// Bool. Strings answer byte order, which is code point order. A
+// Float64 NaN sorts after every number, two NaNs equal — the total
+// order every target's compare agrees on (the golden itself sticks to
+// the printable floats: NaN's own *spelling* is not yet uniform
+// across the five float formatters). Every target answers
+// byte-for-byte, as the interpreter does.
+//
+//   emo run main.emo
+
+const ints = [5, -3, 5, 0, 17, -3, 8]
+println(ints.sort())
+println(ints)
+println([9, 8, 7, 6, 5, 4, 3, 2, 1].sort())
+println([1, 2, 3].sort())
+println([42].sort())
+
+def nothing(xs Array[Int64]) Array[Int64] {
+  return xs.sort()
+}
+println(nothing([]))
+
+const floats = [2.5, -1.0, 2.5, 0.0, -7.25]
+println(floats.sort())
+println(floats)
+
+const words = ["pear", "Apple", "fig", "pear"]
+println(words.sort())
+println(words)
+println(["日本", "ご", "日本語", "a", "😀"].sort())
+println(["a", "ab", "aa", "a"].sort())
+
+println([200B, 3B, 200B, 0B].sort())
+println(['z', 'A', 'm', '0'].sort())
+println([true, false, true, false].sort())
+
+// map, select, and reduce: fresh answers, the receiver untouched.
+const nums = [1, 2, 3, 4, 5]
+println(nums.map() -> (n Int64) { return n * n })
+println(nums.map() -> (n Int64) { return "v${n}" })
+println(nums)
+println(nums.select() -> (n Int64) { return n % 2 == 1 })
+println(nums.select() -> (n Int64) { return n > 100 })
+println(nums.reduce(0) -> (acc Int64, n Int64) { return acc + n })
+println(nums.reduce(1, -> (acc Int64, n Int64) { return acc * n }))
+println(nums.map(-> (n Int64) { return n * 10 }).select() -> (n Int64) { return n > 25 })
+
+def square(n Int64) Int64 {
+  return n * n
+}
+
+def add(acc Int64, n Int64) Int64 {
+  return acc + n
+}
+
+def running_sum(xs Array[Int64]) Array[Int64] {
+  var base = 0
+  const step = -> (n Int64) {
+    base = base + n
+    return base
+  }
+  return xs.map(step)
+}
+
+println(nums.map(square))
+println(nums.reduce(10, add))
+println(running_sum([1, 2, 3]))
+println(["pear", "fig", "apple"].map() -> (s String) { return s.length() })
+println(["a", "b", "c"].reduce("", -> (acc String, s String) { return acc + s }))
+println([1, 2, 3].select(f: -> (n Int64) { return n >= 2 }))
+println([1, 2, 3].reduce(initial: 5, f: add))
+
+const empty Array[Int64] = []
+println(empty.map() -> (n Int64) { return n + 1 })
+println(empty.select() -> (n Int64) { return n > 0 })
+println(empty.reduce(42) -> (acc Int64, n Int64) { return acc + n })
+
+println(["pear", "fig", "apple"].join(", "))
+println(["a", "b", "c"].join(""))
+println(["single"].join("-"))
+const no_words Array[String] = []
+println(no_words.join(","))
+println(["a", "b", "c"].join(sep: "|"))
+println(["a", "b"].append("c").join("+"))

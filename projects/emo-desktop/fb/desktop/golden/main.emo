@@ -1,0 +1,515 @@
+import "crypto"
+import "emo/ui_fb"
+import "emo/ui_fb_canvas"
+import "emo/ui_fb_frame"
+import "emo_desktop"
+import "hex"
+
+// The dock's hosted twin (emo-desktop A10.2, A12.1): the strip painted
+// onto a canvas the dock buffer's own size (1920x40 — the metal's dock
+// is a win buffer of that size, its digest the one the screendump's
+// rect fold meets), the states the desktop lives in the order they
+// arrive — no app focused, alpha's tile lit, beta's — then the
+// residency's states the launcher adds: both tiles dark, the first
+// running, both — and the press policy's probes beside: above the
+// strip is no dock's business, a tile names its app. The interpreter's
+// bytes are `expected.txt`, and every hosted target prints the same.
+//
+//   emo run main.emo
+
+
+  const holder = ArrayBuilder.new()
+  case ui_fb.raster.strike(ui_fb.raster.inter(), 16) {
+    (R.error, why) then { println("the interface strike refused: ${why}") }
+    (R.ok, s) then { holder.push(s) }
+  }
+  const f = holder.get(0)
+
+def main() {
+  const strip = ui_fb_canvas.canvas(1920, 40)
+  // the desk era's three: no app focused, alpha's tile lit, beta's
+  emo_desktop.paint(strip, f, 1920, 1040, ["a", "b"], -1, 0,
+    wall_rle.runs())
+  println("frame ${ui_fb_frame.digest(strip)}")
+  emo_desktop.paint(strip, f, 1920, 1040, ["a", "b"], 0, 0,
+    wall_rle.runs())
+  println("frame ${ui_fb_frame.digest(strip)}")
+  emo_desktop.paint(strip, f, 1920, 1040, ["a", "b"], 1, 0,
+    wall_rle.runs())
+  println("frame ${ui_fb_frame.digest(strip)}")
+  // The tile's place (emo-desktop M32, A32.2): the one-tile repaints
+  // the window shell's focus walks through, the strip's whole digest
+  // each — the walk-in's bytes the lit paint's own (the second frame's
+  // digest again), the walk-out's the quiet paint's (the first's), the
+  // second walk-in's the third's — the erase the shelf's own rounded,
+  // the grades the tile's. The walk's states the corpus pins by their
+  // own digests; the second walk-in's the strip the screendump's
+  // rounded-corner fold meets (the window shell's second focus
+  // leaves).
+  emo_desktop.paint_tile(strip, 0, emo_desktop.icon_of("a"), false, 0,
+    true, false, emo_desktop.strip_dims(1920, 2))
+  println("tile ${ui_fb_frame.digest(strip)}")
+  emo_desktop.paint_tile(strip, 0, emo_desktop.icon_of("a"), false, 0,
+    false, false, emo_desktop.strip_dims(1920, 2))
+  println("tile ${ui_fb_frame.digest(strip)}")
+  emo_desktop.paint_tile(strip, 1, emo_desktop.icon_of("b"), false, 0,
+    true, false, emo_desktop.strip_dims(1920, 2))
+  println("tile ${ui_fb_frame.digest(strip)}")
+  println("tiler ${ui_fb_frame.round_digest(strip, 10)}")
+  // the desktop era's residency, the launcher's five tiles: the
+  // launcher's own first (emo-desktop M28, A28.1 — the `s` tile the
+  // panel's door, the app tiles one slot right, the residency's bits
+  // shifted with them), the masks the era lives in its order — the
+  // empty strip, the counter's tile, two, all three, then the quits'
+  // way back down (the counter out, the browser out), the session's
+  // end every dot out again, and the terminal's own dot after them
+  // (the fourth app tile, T-49)
+  emo_desktop.paint(strip, f, 1920, 1040, ["s", "c", "f", "e", "t"], -1, 0,
+    wall_rle.runs())
+  println("frame ${ui_fb_frame.digest(strip)}")
+  emo_desktop.paint(strip, f, 1920, 1040, ["s", "c", "f", "e", "t"], -1, 0,
+    wall_rle.runs())
+  var ry4 = 0
+  while ry4 < 40 {
+    var rf4 = 0
+    var rx4 = 0
+    while rx4 < 1920 {
+      rf4 = (rf4 * 31 + (strip.at(rx4, ry4) & 16777215)) % 4294967296
+      rx4 = rx4 + 1
+    }
+    if ry4 == 0 || ry4 == 4 || ry4 == 11 || ry4 == 26 || ry4 == 30 {
+      println("ROWF4 " + "${ry4}" + " " + "${rf4}")
+    }
+    ry4 = ry4 + 1
+  }
+  emo_desktop.paint(strip, f, 1920, 1040, ["s", "c", "f", "e", "t"], -1, 2,
+    wall_rle.runs())
+  println("frame ${ui_fb_frame.digest(strip)}")
+  // The desk era's tile (emo-desktop M32, A32.2): the hover's states
+  // the desk loop's pointer walks — the walk's own repaint erases the
+  // tile's travel by repainting the shelf's roundeds whole, so the
+  // chain walks from the quiet strip the desk loop boots with (the
+  // frame above repainted bare, the dot the erase took): the seat
+  // restored, the lifted hovered seat (the tile's top row riding the
+  // shelf's edge row), the focused seat beside. The hover's strip the
+  // fold's number pins beside.
+  emo_desktop.paint(strip, f, 1920, 1040, ["s", "c", "f", "e", "t"], -1, 0,
+    wall_rle.runs())
+  emo_desktop.paint_tile(strip, 1, emo_desktop.icon_of("counter.elf"),
+    false, 0, false, false, emo_desktop.strip_dims(1920, 5))
+  println("tile ${ui_fb_frame.digest(strip)}")
+  emo_desktop.paint_tile(strip, 1, emo_desktop.icon_of("counter.elf"),
+    false, emo_desktop.tile_lift(), false, true, emo_desktop.strip_dims(1920, 5))
+  println("tile ${ui_fb_frame.digest(strip)}")
+  println("tiler ${ui_fb_frame.round_digest(strip, 10)}")
+  emo_desktop.paint_tile(strip, 1, emo_desktop.icon_of("counter.elf"),
+    false, 0, true, false, emo_desktop.strip_dims(1920, 5))
+  println("tile ${ui_fb_frame.digest(strip)}")
+  var sg = 0
+  while sg < 8 {
+    var sf = 0
+    var sx2 = sg * 30
+    while sx2 < sg * 30 + 30 {
+      sf = (sf * 31 + (strip.at(sx2, 30) & 16777215)) % 4294967296
+      sx2 = sx2 + 1
+    }
+    println("SEG0 " + "${sg}" + " " + "${sf}")
+    sg = sg + 1
+  }
+  var seg = 0
+  while seg < 8 {
+    var sf = 0
+    var sx2 = seg * 240
+    while sx2 < seg * 240 + 240 {
+      sf = (sf * 31 + (strip.at(sx2, 30) & 16777215)) % 4294967296
+      sx2 = sx2 + 1
+    }
+    println("SEG30 " + "${seg}" + " " + "${sf}")
+    seg = seg + 1
+  }
+  var bp = "B30 "
+  var bx = 60
+  while bx < 91 {
+    bp = bp + "${strip.at(bx, 30) & 16777215} "
+    bx = bx + 1
+  }
+  println(bp)
+  var fp = "GFULL "
+  var fx = emo_desktop.tile_x(1, 1920, 5) + 7
+  while fx < emo_desktop.tile_x(1, 1920, 5) + 17 {
+    fp = fp + "${strip.at(fx, 30)} "
+    fx = fx + 1
+  }
+  println(fp)
+  var gp = "G30 "
+  var gx = emo_desktop.tile_x(1, 1920, 5) + 12
+  while gx < emo_desktop.tile_x(1, 1920, 5) + 25 {
+    gp = gp + "${strip.at(gx, 30) & 16777215} "
+    gx = gx + 1
+  }
+  println(gp)
+  println("PROBE ${strip.at(emo_desktop.tile_x(1, 1920, 5) + 14, 30)} ${strip.at(emo_desktop.tile_x(1, 1920, 5) + 15, 31)} ${strip.at(emo_desktop.tile_x(1, 1920, 5) + 7, 11)} ${strip.at(emo_desktop.tile_x(1, 1920, 5) + 14, 24)} ${strip.at(emo_desktop.tile_x(1, 1920, 5) + 20, 12)}")
+  var ry3 = 0
+  while ry3 < 40 {
+    var rf = 0
+    var rx3 = 0
+    while rx3 < 1920 {
+      rf = (rf * 31 + (strip.at(rx3, ry3) & 16777215)) % 4294967296
+      rx3 = rx3 + 1
+    }
+    if ry3 == 0 || ry3 == 4 || ry3 == 11 || ry3 == 26 || ry3 == 30 {
+      println("ROWF " + "${ry3}" + " " + "${rf}")
+    }
+    ry3 = ry3 + 1
+  }
+  emo_desktop.paint(strip, f, 1920, 1040, ["s", "c", "f", "e", "t"], -1, 6,
+    wall_rle.runs())
+  println("frame ${ui_fb_frame.digest(strip)}")
+  emo_desktop.paint(strip, f, 1920, 1040, ["s", "c", "f", "e", "t"], -1, 14,
+    wall_rle.runs())
+  println("frame ${ui_fb_frame.digest(strip)}")
+  emo_desktop.paint(strip, f, 1920, 1040, ["s", "c", "f", "e", "t"], -1, 12,
+    wall_rle.runs())
+  println("frame ${ui_fb_frame.digest(strip)}")
+  emo_desktop.paint(strip, f, 1920, 1040, ["s", "c", "f", "e", "t"], -1, 8,
+    wall_rle.runs())
+  println("frame ${ui_fb_frame.digest(strip)}")
+  emo_desktop.paint(strip, f, 1920, 1040, ["s", "c", "f", "e", "t"], -1, 0,
+    wall_rle.runs())
+  println("frame ${ui_fb_frame.digest(strip)}")
+  // the terminal's own dot: the fourth app tile running alone after
+  // the three quit (T-49)
+  emo_desktop.paint(strip, f, 1920, 1040, ["s", "c", "f", "e", "t"], -1, 16,
+    wall_rle.runs())
+  println("frame ${ui_fb_frame.digest(strip)}")
+  println("tile ${emo_desktop.press(100, 200, 1920, 1080, 2)}")
+  println("tile ${emo_desktop.press(24, 1060, 1920, 1080, 5)}")
+  println("tile ${emo_desktop.press(64, 1060, 1920, 1080, 5)}")
+  println("tile ${emo_desktop.press(110, 1060, 1920, 1080, 5)}")
+  println("tile ${emo_desktop.press(150, 1060, 1920, 1080, 5)}")
+  println("tile ${emo_desktop.press(880, 1060, 1920, 1080, 5)}")
+  println("tile ${emo_desktop.press(920, 1060, 1920, 1080, 5)}")
+  println("tile ${emo_desktop.press(1040, 1060, 1920, 1080, 5)}")
+  // the shapes file's own probes (emo-desktop M31, A31.3): the marks
+  // the five apps' first bytes map, the papers' own the rest
+  println("icon ${emo_desktop.icon_of("counter.elf")}")
+  println("icon ${emo_desktop.icon_of("files.elf")}")
+  println("icon ${emo_desktop.icon_of("editor.elf")}")
+  println("icon ${emo_desktop.icon_of("spin.elf")}")
+  println("icon ${emo_desktop.icon_of("terminal.elf")}")
+  println("icon ${emo_desktop.icon_of("boot.txt")}")
+
+  // The motion's vocabulary (emo-desktop M32, A32.1): the easing's
+  // frames pinned — the rise's decay and the sink's gather at the
+  // quarter the window's own shape covers (the amplitude 64, eight
+  // steps), the spring's approach and its dip past the seat with the
+  // overshoot a sixth of the amplitude, and a second amplitude's rows
+  // the truncation's honesty rides on — every offset the move adds to
+  // the final seat, the present's reply pacing the frame (D12).
+  var mo = 0
+  while mo < 9 {
+    println("easeo ${mo} ${emo_desktop.ease_out(64, mo, 8)}")
+    println("easei ${mo} ${emo_desktop.ease_in(64, mo, 8)}")
+    println("spring ${mo} ${emo_desktop.spring(64, mo, 8)}")
+    mo = mo + 1
+  }
+  var mp = 0
+  while mp < 9 {
+    println("spring ${mp} ${emo_desktop.spring(100, mp, 8)}")
+    mp = mp + 1
+  }
+
+  // The desktop's own canvas (emo-desktop A13): the wallpaper whole on
+  // a quarter-mode canvas, twice (M31, A31.1) — the fixture's formula
+  // first (the procedural art the package retired, living in the
+  // golden's fixture now), then the same canvas from the volume's RLE
+  // runs decoded (`wall_rle.runs()`, the tool's render walking the
+  // surface run by run); the two digests one number is the tool's
+  // fidelity, the bytes the metal's boot decode meets. Then the header
+  // bar with two apps running and with none, the icons' four states on
+  // a canvas two cells tall, a name drawn byte by byte the way the
+  // shell draws the volume's, and beside them the square root's
+  // probes, the layout's cell origins, and the hit test's verdicts.
+  const wall = ui_fb_canvas.canvas(256, 192)
+  wall_rle.wallpaper_formula(wall, 256, 192)
+  println("wall ${ui_fb_frame.digest(wall)}")
+  emo_desktop.wallpaper_decode(wall, 256, 192, wall_rle.quarter_runs())
+  println("wall decoded ${ui_fb_frame.digest(wall)}")
+  const bar = ui_fb_canvas.canvas(256, 24)
+  // the clock's epochs (emo-desktop M26, A26.1): the bar reads the
+  // seconds the caller hands it — 2026-03-29 09:05 UTC with two apps
+  // running, 2026-07-31 23:41 with none — the digits' own pins. The
+  // desks are the pager's word (emo-desktop M27, A27.2): the first two
+  // bars the quiet word (desk 0 active, nothing occupied), then the
+  // occupancy's ink (desk 1 live under desk 0's accent), the accent's
+  // move (desk 2 active, desks 0 and 2 occupied — every cell states
+  // its fact), and every desk live under desk 3's accent.
+  emo_desktop.paint_header(bar, f, 256, (1920 << 32) | 1080, 2, 1774775100, 0,
+    wall_rle.runs())
+  println("bar ${ui_fb_frame.digest(bar)}")
+  emo_desktop.paint_header(bar, f, 256, (1920 << 32) | 1080, 0, 1785541260, 0,
+    wall_rle.runs())
+  println("bar ${ui_fb_frame.digest(bar)}")
+  emo_desktop.paint_header(bar, f, 256, (1920 << 32) | 1080, 1, 1774775100, 256,
+    wall_rle.runs())
+  println("bar ${ui_fb_frame.digest(bar)}")
+  emo_desktop.paint_header(bar, f, 256, (1920 << 32) | 1080, 1, 1774775100, 1282,
+    wall_rle.runs())
+  println("bar ${ui_fb_frame.digest(bar)}")
+  emo_desktop.paint_header(bar, f, 256, (1920 << 32) | 1080, 2, 1785541260, 3843,
+    wall_rle.runs())
+  println("bar ${ui_fb_frame.digest(bar)}")
+  // The workspace's slide (emo-desktop M32, A32.3, D13): the bar at
+  // the walk's annotated words — desk 1's show from the quiet word's
+  // desk 0 (the annotation the from cell, the frame, the steps in the
+  // word's free half), the accent easing cell one's way to cell two's
+  // across eight steps, the eighth frame the settle's own bytes (the
+  // static paint's equal, the walk's landing).
+  var wt = 1
+  while wt <= 8 {
+    emo_desktop.paint_header(bar, f, 256, (1920 << 32) | 1080, 0,
+      1774775100, 1 | (wt << 16) | (8 << 20), wall_rle.runs())
+    println("barw ${wt} ${ui_fb_frame.digest(bar)}")
+    wt = wt + 1
+  }
+  // the settled bar the slide leaves — the fold's number beside
+  println("barr ${ui_fb_frame.round_digest(bar, 10)}")
+  // the failure's fall (emo-desktop M31, A31.2): the same bar over the
+  // gray art — the palette's walk refuses it, and the wordmark wears
+  // the cyan constant the failure keeps, the bytes pinned beside the
+  // accent's own
+  emo_desktop.paint_header(bar, f, 256, (1920 << 32) | 1080, 0, 1785541260, 0,
+    wall_rle.gray_runs())
+  println("bar gray ${ui_fb_frame.digest(bar)}")
+  // the pager's own probes: the cells' origins pinned, a press in each
+  // cell names its desk, the gaps and the world outside the bar name
+  // none
+  var pi = 0
+  while pi < emo_desktop.pager_count() {
+    const pc = emo_desktop.pager_cell(f, pi)
+    println("pager ${pc >> 32} ${pc & 4294967295}")
+    pi = pi + 1
+  }
+  const c0 = emo_desktop.pager_cell(f, 0)
+  const c3 = emo_desktop.pager_cell(f, 3)
+  const mid = emo_desktop.pager_size() / 2
+  println("pager ${emo_desktop.pager_hit(f, (c0 >> 32) + mid, 11)}")
+  println("pager ${emo_desktop.pager_hit(f, (c3 >> 32) + mid, 11)}")
+  println("pager ${emo_desktop.pager_hit(f, (c0 >> 32) + emo_desktop.pager_size() + 3, 11)}")
+  println("pager ${emo_desktop.pager_hit(f, (c0 >> 32) + mid, 30)}")
+  println("pager ${emo_desktop.pager_hit(f, 40, 11)}")
+  // the calendar panel's five: a Sunday-start month whose today is
+  // the 29th, a 31-day month whose today is the 31st at 23:41, a
+  // month opening on a Thursday with the day's clock 00:07, the leap
+  // day 2028-02-29 06:30, and the year's boundary 2027-01-01 00:00 —
+  // the grid's first row, the last cell, the single digits, the 29th
+  // of a short month and the year's turn each pinned. A canvas a
+  // state: the ground's alpha blends over whatever the canvas holds.
+  const cal1 = ui_fb_canvas.canvas(emo_desktop.cal_w(), emo_desktop.cal_h())
+  emo_desktop.paint_calendar(cal1, f, 1774775100)
+  println("cal ${ui_fb_frame.digest(cal1)}")
+  const cal2 = ui_fb_canvas.canvas(emo_desktop.cal_w(), emo_desktop.cal_h())
+  emo_desktop.paint_calendar(cal2, f, 1785541260)
+  println("cal ${ui_fb_frame.digest(cal2)}")
+  const cal3 = ui_fb_canvas.canvas(emo_desktop.cal_w(), emo_desktop.cal_h())
+  emo_desktop.paint_calendar(cal3, f, 1767226020)
+  println("cal ${ui_fb_frame.digest(cal3)}")
+  const cal4 = ui_fb_canvas.canvas(emo_desktop.cal_w(), emo_desktop.cal_h())
+  emo_desktop.paint_calendar(cal4, f, 1835418600)
+  println("cal ${ui_fb_frame.digest(cal4)}")
+  const cal5 = ui_fb_canvas.canvas(emo_desktop.cal_w(), emo_desktop.cal_h())
+  emo_desktop.paint_calendar(cal5, f, 1798761600)
+  println("cal ${ui_fb_frame.digest(cal5)}")
+  const icons = ui_fb_canvas.canvas(384, 256)
+  emo_desktop.paint_icon_doc(icons, 280, 32, false)
+  emo_desktop.paint_icon_folder(icons, 280, 108, false)
+  emo_desktop.paint_icon_doc(icons, 184, 32, true)
+  emo_desktop.paint_icon_folder(icons, 184, 108, true)
+  println("icon ${ui_fb_frame.digest(icons)}")
+  // the name's bytes: `boot.txt` under the first cell — the byte walk
+  // the shell reads the volume's names through, each byte's pen moved
+  // on by the last one's advance — then one byte the font has no
+  // drawing of for the missing glyph
+  const name = [98, 111, 111, 116, 46, 116, 120, 116] // boot.txt
+  var k = 0
+  var pen = 288
+  while k < name.length() {
+    pen = pen + emo_desktop.text_byte(icons, f, pen, 90, name[k], 0xF8F8F0)
+    k = k + 1
+  }
+  emo_desktop.text_byte(icons, f, pen, 90, 7, 0xF8F8F0)
+  println("icon ${ui_fb_frame.digest(icons)}")
+  println("isqrt ${emo_desktop.isqrt(0)}")
+  println("isqrt ${emo_desktop.isqrt(1)}")
+  println("isqrt ${emo_desktop.isqrt(15)}")
+  println("isqrt ${emo_desktop.isqrt(16)}")
+  println("isqrt ${emo_desktop.isqrt(9801)}")
+  println("cell ${emo_desktop.icon_cell(0, 1920, 1080)}")
+  println("cell ${emo_desktop.icon_cell(8, 1920, 1080)}")
+  println("cell ${emo_desktop.icon_cell(9, 1920, 1080)}")
+  println("hit ${emo_desktop.icon_hit(1850, 40, 2, 1920, 1080)}")
+  println("hit ${emo_desktop.icon_hit(1750, 107, 2, 1920, 1080)}")
+  println("hit ${emo_desktop.icon_hit(1816, 108, 2, 1920, 1080)}")
+  println("hit ${emo_desktop.icon_hit(100, 400, 2, 1920, 1080)}")
+  // The launcher (emo-desktop M28, A28.1): the slab at its own size —
+  // the catalog whole with the bare line, the narrowed face with its
+  // one survivor selected, the blank face a line nothing matches — a
+  // canvas a state, the ground's alpha blending over whatever the
+  // canvas holds. The filter's verdicts and the hit test's beside, the
+  // geometry's pins with them: the panel centered above the dock, the
+  // search line no row's, a press past the survivors' count no row
+  // either.
+  // The machine's catalog (EmoOS plan B, T0): the four hosted apps and
+  // the C door's first program, the order the volume's install writes.
+  const apps = ["counter.elf", "files.elf", "editor.elf", "spin.elf",
+    "chello.elf", "terminal.elf"]
+  // The face's bytes composited over the wallpaper's own (emo-desktop
+  // M30, A30.1): the buffer the paint's straight-alpha truth, the
+  // wallpaper the ground the metal's carve holds, the compose the
+  // package's source-over per pixel — the digest the display's bytes,
+  // the round fold beside it (the walk's mask leaves the corners the
+  // wallpaper's own). Four states: the catalog whole with the bare
+  // line, the narrowed face with its one survivor selected, the blank
+  // face a line nothing matches, the narrowed-again face with three
+  // survivors and the third selected.
+  const lw = emo_desktop.launch_w(1920)
+  const lh = emo_desktop.launch_h()
+  // the wallpaper's replica at the display's own size (emo-desktop
+  // M30, A30.1): the formula is position-dependent on the full mode —
+  // the panel's pixels sample the display's coordinates (M31, A31.2:
+  // the replica the volume's own runs decoded — the retirement's
+  // full-mode proof, the bytes the launch composites pin)
+  const lwall = ui_fb_canvas.canvas(1920, 1080)
+  emo_desktop.wallpaper_decode(lwall, 1920, 1080, wall_rle.runs())
+  const l1 = ui_fb_canvas.canvas(lw, lh)
+  const l2 = ui_fb_canvas.canvas(lw, lh)
+  const l3 = ui_fb_canvas.canvas(lw, lh)
+  const l4 = ui_fb_canvas.canvas(lw, lh)
+  // the slabs' straight words stored whole (emo-desktop M30, A30.1):
+  // the def's words the alpha truth, the store never touching them
+  var words = emo_desktop.rounded_straight(lw, lh,
+    emo_desktop.launch_ground_top(), emo_desktop.launch_ground_bottom())
+  var wi = 0
+  while wi < words.length() {
+    l1.store(wi % lw, wi / lw, words[wi])
+    l2.store(wi % lw, wi / lw, words[wi])
+    l3.store(wi % lw, wi / lw, words[wi])
+    l4.store(wi % lw, wi / lw, words[wi])
+    wi = wi + 1
+  }
+  emo_desktop.paint_launcher(l1, f, "", apps, 6, -1)
+  emo_desktop.paint_launcher(l2, f, "ed", ["editor.elf"], 1, 0)
+  emo_desktop.paint_launcher(l3, f, "zz", apps, 0, -1)
+  emo_desktop.paint_launcher(l4, f, "e", apps, 6, 2)
+  const lout = ui_fb_canvas.canvas(lw, lh)
+  var lstate = 0
+  while lstate < 4 {
+    var buf = l1
+    if lstate == 1 {
+      buf = l2
+    }
+    if lstate == 2 {
+      buf = l3
+    }
+    if lstate == 3 {
+      buf = l4
+    }
+    const lwallx = emo_desktop.launch_x(1920)
+    const lwally = emo_desktop.launch_y(1080)
+    var ly = 0
+    while ly < lh {
+      var lx = 0
+      while lx < lw {
+        lout.fill(lx, ly, 1, 1, ui_fb.over_word(buf.at(lx, ly),
+          lwall.at(lwallx + lx, lwally + ly)))
+        lx = lx + 1
+      }
+      ly = ly + 1
+    }
+    println("launch ${ui_fb_frame.digest(lout)}")
+    println("launchr ${ui_fb_frame.round_digest(lout, 10)}")
+    lstate = lstate + 1
+  }
+  println("lgeom ${emo_desktop.launch_x(1920)} ${emo_desktop.launch_y(1080)} ${emo_desktop.launch_h()}")
+  println("app ${emo_desktop.is_app_name("counter.elf")}")
+  println("app ${emo_desktop.is_app_name("boot.txt")}")
+  println("app ${emo_desktop.is_app_name(".elf")}")
+  println("app ${emo_desktop.is_app_name("elf")}")
+  println("match ${emo_desktop.line_matches("ed", "editor.elf")}")
+  println("match ${emo_desktop.line_matches("ounter", "counter.elf")}")
+  println("match ${emo_desktop.line_matches("zz", "files.elf")}")
+  println("match ${emo_desktop.line_matches("", "spin.elf")}")
+  println("lhit ${emo_desktop.launch_hit(1920, 1080, 960, 836, 4)}")
+  println("lhit ${emo_desktop.launch_hit(1920, 1080, 960, 908, 4)}")
+  println("lhit ${emo_desktop.launch_hit(1920, 1080, 960, 792, 4)}")
+  println("lhit ${emo_desktop.launch_hit(1920, 1080, 960, 1028, 4)}")
+  println("lhit ${emo_desktop.launch_hit(1920, 1080, 600, 836, 4)}")
+  println("lhit ${emo_desktop.launch_hit(1920, 1080, 960, 900, 1)}")
+  // The lock (emo-desktop M28, A28.2): the account file's own
+  // arithmetic — the digest the file carries is the hash package's,
+  // 32 raw bytes — and the compare's verdicts pinned beside: the same bytes
+  // match, the differing bytes do not. The face on its own canvas: the
+  // wallpaper's whole place under the heavy scrim, the wordmark
+  // centered, the blind caret under it — no echo's bytes anywhere.
+  const secret = crypto.sha2.sha256("noctalia".to_bytes())
+  println("sha ${hex.encode(secret)}")
+  println("sha ${secret.length()}")
+  println("cmp ${crypto.constant_time_compare(secret, secret)}")
+  println("cmp ${crypto.constant_time_compare(secret,
+    crypto.sha2.sha256("noctaliA".to_bytes()))}")
+  const lock = ui_fb_canvas.canvas(480, 270)
+  emo_desktop.paint_lock(lock, f)
+  println("lock ${ui_fb_frame.digest(lock)}")
+  // The photo wallpapers' format (the picker's era): the v2 art's
+  // fixture decoded onto a canvas twice the source's span — the
+  // palette's colors each index names, one fill a 2x2 block — the
+  // chrome's material row replayed beside it at a narrower canvas, the
+  // accent's walk and the thumbnail's sampling pinned with them. The
+  // wframe lines are the picker's own: the dock's ten frames the
+  // machine's smoke reads, the picker's the file's.
+  const wpal = wall_rle.wall2_palette()
+  const wsrc = wall_rle.wall2_src()
+  const dwp = ui_fb_canvas.canvas(16, 12)
+  emo_desktop.wall2_decode(dwp, 16, 12, 2, wpal, wsrc)
+  println("wframe ${ui_fb_frame.digest(dwp)}")
+  const rwp = ui_fb_canvas.canvas(10, 1)
+  emo_desktop.wall2_material_row(rwp, 0, 4, (16 << 32) | 10, 2, 0, wpal,
+    wsrc)
+  println("wrow ${ui_fb_frame.digest(rwp)}")
+  println("wacc ${emo_desktop.wall2_accent(wpal, wsrc)}")
+  const twp = ui_fb_canvas.canvas(4, 3)
+  emo_desktop.wall2_thumb(twp, 0, 0, 4, 3, wpal, wsrc, (8 << 32) | 6)
+  println("wthumb ${ui_fb_frame.digest(twp)}")
+  // The wallpaper's faces (the picker's era): the right press's menu
+  // at its own size, the picker's slab with no selection and with the
+  // first cell chosen (the ring's border the pixels' inside leaves),
+  // the geometry's pins and the hit tests' verdicts beside.
+  const mww = emo_desktop.wmenu_w(f)
+  const mhh = emo_desktop.wmenu_h()
+  const mwp = ui_fb_canvas.canvas(mww, mhh)
+  emo_desktop.paint_wmenu(mwp, f, 0, 0)
+  println("wmenu ${ui_fb_frame.digest(mwp)}")
+  println("wmenu ${mww} ${mhh}")
+  println("whit ${emo_desktop.wmenu_hit(f, 100, 100, 102, 104)}")
+  println("whit ${emo_desktop.wmenu_hit(f, 100, 100, 300, 300)}")
+  const pww = emo_desktop.wpick_w(2)
+  const phh = emo_desktop.wpick_h()
+  println("wgeom ${pww} ${phh} ${emo_desktop.wpick_x(1920, 2)} ${emo_desktop.wpick_y(1080)}")
+  const p1w = ui_fb_canvas.canvas(pww, phh)
+  emo_desktop.wpick_paint_slab(p1w, f, 2, -1)
+  println("wpick ${ui_fb_frame.digest(p1w)}")
+  const p2w = ui_fb_canvas.canvas(pww, phh)
+  emo_desktop.wpick_paint_slab(p2w, f, 2, 0)
+  emo_desktop.wpick_paint_ring(p2w, 0, 2)
+  println("wpick ${ui_fb_frame.digest(p2w)}")
+  println("whit ${emo_desktop.wpick_thumb_hit(2, 20, 60)}")
+  println("whit ${emo_desktop.wpick_thumb_hit(2, 350, 60)}")
+  println("whit ${emo_desktop.wpick_thumb_hit(2, 20, 250)}")
+  println("whit ${emo_desktop.wpick_ok_hit(f, 2, 630, 245)}")
+  // The picker's arrow step (Q4): an empty selection enters at the key's
+  // own end (right first, left last), a step clamps to the row's ends,
+  // and an empty row stays unselected.
+  println("wmove ${emo_desktop.wpick_move(-1, 1, 2)} ${emo_desktop.wpick_move(-1, -1, 2)} ${emo_desktop.wpick_move(0, -1, 2)} ${emo_desktop.wpick_move(1, 1, 2)} ${emo_desktop.wpick_move(0, 1, 2)} ${emo_desktop.wpick_move(0, 1, 0)}")
+}
+
+main()

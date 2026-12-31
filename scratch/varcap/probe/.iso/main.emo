@@ -1,0 +1,12 @@
+var x = 1
+const get = -> { x }
+def ping(pid Pid) Void {
+  pid <- 1
+}
+do ping(self_pid())
+receive {
+  1 then {
+    x = x + 100
+    println(x)
+  }
+}

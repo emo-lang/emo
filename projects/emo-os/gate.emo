@@ -1,0 +1,2420 @@
+// The gate (T4.2/T4.4): every U-mode ecall lands here through the trap
+// shim — the verb in a7, six words in a0..a5, and one answer back in
+// a0: >= 0 the payload, < 0 a refusal whose reason is -a0. The checks
+// are the supervisor's: every pointer argument must lie inside the
+// caller's own loaded segments, with the permission the access needs —
+// the segment table the loader parked at stage time is what the checks
+// read. The gate runs inside the trap, on the caller's own stack, and
+// every def here is fully typed: nothing allocates.
+//
+// Since T4.4 the gate is also the router: the verbs the services own
+// come back as routes — negative past every refusal, the op encoded —
+// and the shim turns a route into the request (emo_gate_post) and the
+// park (the caller's trap frame IS its context, state 5) before the
+// switch. The exit is the one route that never answers: the caller's
+// death IS the transaction, so the shim ends its slot done (3) instead
+// of parking it — the reclamation the exit-table entry promises. The
+// service's answer lands in the parked frame's a0 slot and the resume
+// is the trap resume the frame already carries.
+//
+// Since T6.2 the write's buffer is copied at the gate (the send
+// snapshot's discipline): the trap that checks the range is the same
+// trap that copies the bytes into the kernel's staging page, and the
+// console service prints from that copy on the kernel's own table.
+// Before the per-process tables the service read the caller's buffer
+// through the window's alias; with each pass on its own table the
+// service's context no longer maps the caller's memory, and reading
+// through the caller's addresses after the check was a race anyway.
+// A write longer than the staging page carries is reason 4: the bound
+// is the supervisor's, stated in docs/syscalls.md.
+//
+// The contract lives in docs/syscalls.md; this module is its kernel
+// side. The verb set grows with the services; the numbering, the
+// answer convention, and the reason codes are frozen from here.
+
+// The handoff page (the kernel's link.ld gives the .emo_user section
+// this fixed address — a kernel address since T6.1, the physical one
+// plus koff). The segment count and table the loader parked; the
+// request cells the gate fills for the service it routes to; the
+// caller-pid cell the shim fills at every U-mode ecall. The cells are
+// per service — a console transaction and a process transaction can
+// sit parked at the same time (a spawned child's write beside its
+// parent's wait), so one pair of shared cells would let a later
+// dispatch clobber an earlier request's arguments before its service
+// consumes them. The spawned process's entry lives in the user image's
+// own cell (the user stub parks its emo_program there — the one
+// address no ELF header carries), at the fixed address the user
+// profile's linker script gives it. The pointer arguments the checks
+// judge are the user's own addresses, as the segment table records
+// them.
+const koff = -274877906944 // 0xFFFFFFC000000000: the high half's base
+const seg_count_addr = koff + 0x87002018
+const seg_table = koff + 0x87002020
+const handoff_caller = koff + 0x87002110
+// The process door's per-pid arguments (T1.4b2): the wait's target and
+// the exit's code have one cell each per pid, so a request staged
+// behind another cannot overwrite its argument before the service
+// reads it.
+const wait_for = koff + 0x8700a000
+const exit_for = wait_for + 2048
+const proc_bound = 256
+
+// The exec page (emo-desktop A11.1, link.ld's .emo_exec): the per-pid
+// image cells the checks and the build read, and the exec request's
+// staging — the busy cell, the name. The offsets answer exec.emo's own
+// layout (the records grew their private-page word in A11.2: 2048 +
+// 8×232 = 3904, the pending cell beside it). The image cells are the
+// dead-owners' discipline (one write per pid ever, at the spawn the
+// build consumed the record for); a zero cell names the boot image's
+// own table, every pass whose image cell is zero.
+const img_for = koff + 0x8700c000
+const img_bound = 256
+const exec_busy = koff + 0x8700c000 + 3912
+const exec_name = koff + 0x8700c000 + 3920
+const exec_nlen = koff + 0x8700c000 + 3944
+// The fork door (T1.4b2): the same busy cell as the execs, and the
+// context and resume entry the process service's pickup reads. The
+// cells sit past the exec's name buffer (4024..4048) and under the
+// screen pass's pair at 4072 — the first cut's 4024..4040 lay inside
+// the name buffer, so a plain exec's name copy left the use cell
+// non-zero and the next exec was taken for a fork.
+const fork_use_cell = koff + 0x8700c000 + 4048
+const fork_sp_cell = koff + 0x8700c000 + 4056
+const fork_entry_cell = koff + 0x8700c000 + 4064
+// The exec's arguments page (T1.4a): the args door's own staging.
+const execargs_page = koff + 0x8700f000 + 3208
+const execargs_name = execargs_page
+const execargs_nlen = execargs_page + 24
+const execargs_alen = execargs_page + 32
+const execargs_use = execargs_page + 40
+const execargs_elen = execargs_page + 48
+const execargs_args = execargs_page + 64
+const execargs_cap = 512
+const execargs_env = koff + 0x8700b900
+const execargs_env_cap = 256
+
+// The write's staging page (T6.2): the gate copies the caller's buffer
+// here, inside the same trap that checked it, and the console service
+// prints from the copy on the kernel's own table. The page's free tail
+// past the fixed cells is the staging area; a write longer than it is
+// refused (reason 4) before anything is copied.
+const stage_cap = 2048
+// The console's write slots (T8.15): four staging runs on the page
+// the linker gives them (0x87009000) — a pending length at the head,
+// the bytes after — one per parked writer, the pick refusing a fifth
+// (reason 5) as the fs's slots do. A free slot's length is -1; the
+// console's own init writes the sentinels. The slot's index does not
+// ride the route — the route is −1001 whole, the mailbox ops 15..21
+// the compositor's, the fs's op+16×slot shape colliding with them —
+// it sits in the per-pid cell the gate writes and the service reads
+// and clears: a process parks per ecall, so one cell per pid is the
+// whole of the race.
+const con_slots = koff + 0x87009000
+const con_slot_count = 4
+const con_slot_size = 2056
+const con_slot_for = koff + 0x8700b100
+
+// The filesystem's pages (T7.2, docs/fs.md): the service's pid cell —
+// zero while no instance is parked, and the gate stashes then — and
+// the four request slots the gate fills: busy, the caller's pid, the
+// name's length, the write's length or the read's and the list's
+// capacity, the caller's buffer, the name at 64, the bytes at 256. The
+// slot's index rides the route above the op (op + 16 × slot), so the
+// request word the service decodes names it.
+const fs_pid_cell = koff + 0x87005000
+const fs_slots = koff + 0x87005100
+const fs_slot_size = 2304
+const fs_slot_count = 4
+const name_max = 24
+
+// The desktop segment's cells (T8.4, T8.5): the display service's pid
+// cell the routes post by; the authorization table's first entry — the
+// screen carve's grant, the holder's pid the process service parked
+// when it handed the carve out; the five argument cells the desktop
+// verbs stage (the grant id, the damage rect, win_new's w and h); the
+// caller's space word the shim stages at every ecall and the dispatch
+// copies into the arguments (win_new's mapping target — the staging
+// cell and the arguments' slot are different words, or the copy would
+// be the no-op the first boot caught); the grant id the next win_new
+// answers; and the
+// window grants' rows — twelve words each (id, owner, base, blocks,
+// w, h, spare, ready, the damage rect's four), eight of them, zero =
+// a free row. All past the staging area's tail.
+const gpu_svc_cell = koff + 0x870029f8
+const screen_grant_cell = koff + 0x87002a00
+const gpu_args = koff + 0x87002a08
+const caller_space_cell = koff + 0x87002a40
+const grant_next_cell = koff + 0x87002a38
+const grant_table = koff + 0x87002b00
+const grant_rows = 8
+// The row grew with the negotiation's fields (T8.15, emo-desktop
+// A9.3): the buffer's format at +96 and its scale at +104, the gate's
+// to record when the verbs name them, beside the eight words T8.5
+// laid out (id, owner, base, blocks, w, h, ready, the damage rect).
+// The shape's word joined them (emo-desktop M30, A30.2) at +48, the
+// one free word the T8.5 layout left: the radius and the softness the
+// walk's mask and shadow wear, packed each one past its value
+// (radius's in the high half, the softness in the low), zero the
+// undeclared's — the row's stride never moved, the routing cells
+// downstream where A11.2 parked them.
+const grant_row = 112
+
+// The stack's export (emo-desktop M39's A39.3, EmoOS T20.2): verb 72
+// reads the compositor page's live stack directly — the entries the
+// walk paints, with the held parent word, the hidden flag and the
+// workspace the compositors keep beside them.
+const stack_page = koff + 0x87008000
+const stack_top_cell = stack_page + 8
+const stack_base = stack_page + 64
+const stack_entry = 40
+const stack_entries = 8
+const stack_hidden = stack_page + 3192
+const stack_workspace = stack_page + 3360
+const stack_record = 64
+const role_wallpaper = 4
+
+// The compositor's cells (T8.6): the pid cell the gate routes the
+// stack's verbs and the window present's composition by, and the five
+// argument cells those requests stage (the grant, the position, the
+// damage rect; T8.13: win_role's role beside the grant) — the
+// compositor's own, like every service's, because its transactions and
+// the display service's can sit parked at once. The cells sit past the
+// grant table's true end (eight rows of 112 bytes end at +0x2e80): a
+// staged request's words were the ghost rows the focus's judge read
+// before the move (emo-desktop A11.2).
+const comp_svc_cell = koff + 0x87002e80
+const comp_args = koff + 0x87002e90
+// The compositor's argument slots (emo-desktop A12.1): one seat per
+// in-flight verb, the grant word the claim (zero = free), five words
+// an envelope. The single comp_args cell staged every verb's arguments
+// at the same address, and two concurrent clients — the shell's dock
+// present and the launched app's win_move — raced it: the dispatch
+// read the other client's staged words and moved one window with the
+// other's grant. The slot's index rides the route (the filesystem's
+// request slot's own shape, −(1000 + op + 32·slot)), the seat freed
+// the dispatch reads it. Four seats, the desktop's four clients.
+const comp_slot_cell = koff + 0x87002eb8
+const comp_slots = koff + 0x87008000 + 2704
+const comp_slot_count = 4
+const comp_slot_bytes = 40
+// The clipboard (emo-desktop M34, EmoOS T15.1): the bytes on their own
+// page above the notification service's, the length on the
+// compositor's page at its free tail (+3528, past the shape pads) —
+// the state that outlives the compositor's instances keeps the
+// clipboard's claim with it. The gate copies in and out inside the
+// trap, through the caller's own table, the console's staging's
+// shape: no service between, and no interleaving — a trap does not
+// yield.
+const clip_page = koff + 0x87007000
+const clip_cap = 4096
+const comp_focus_cell = koff + 0x87008000 + 16
+const comp_clip_len = koff + 0x87008000 + 3528
+// The workspaces' bound (emo-desktop M27, EmoOS T13.2): the
+// vocabulary's own, the compositor's count's twin.
+const comp_desks = 4
+
+// One free seat, named in the handoff cell the trap's route word
+// carries; none, and the resource refusal — a client's own verbs
+// serialize on the gate's reply, so a seat is held only from the
+// staging to the compositor's dispatch.
+def comp_slot_take() Int64 {
+  var i = 0
+  while i < comp_slot_count {
+    if peek64(comp_slots + (i * comp_slot_bytes)) == 0 {
+      poke64(comp_slot_cell, i)
+      return i
+    }
+    i = i + 1
+  }
+  return -1
+}
+
+// The input service's argument cell (T8.13): input_info's index — the
+// one word the enumeration verb stages, past the pointer's cells.
+const input_args = koff + 0x87002ef8
+// The verb-12 asks' stash (T18.4-followup): a single-producer ring —
+// the gate pushes the ask here on the way to the route, the input
+// service's guard serves one per wake, the head cursor its own. The
+// route itself parks the caller WITHOUT a post: the mailbox word was
+// the ask's second copy, and a mailbox nobody drains while the shell
+// lane's guard spins filled it loud. The ring's cursors boot-zero;
+// a full ring is the resource refusal, the retry the caller's. On the
+// input ring's page past the chord's cells, never on the handoff page
+// (main.emo's twin carries the reason).
+const input_stash_cells = koff + 0x87001930
+const input_stash_depth = 16
+const input_stash_head = koff + 0x870019b0
+const input_stash_tail = koff + 0x870019b8
+
+// The era poll's cells (T18.4-followup): the exits' ring, the chord's
+// cell, the pointer's ring and cursors, the serial's lane and the
+// byte lane's hold — the addresses the era's own hand maps (main.emo's
+// consts' twins; the gate reads the same words the services do).
+const era_exit_ring_head = koff + 0x87002f50
+const era_exit_ring_tail = koff + 0x87002f58
+const era_exit_ring = koff + 0x87002f60
+const era_exit_ring_seats = 8
+const era_exit_ring_seat = 16
+const era_shortcut_cell = koff + 0x87001928
+const era_live_cell = koff + 0x870019c0
+const era_pointer_ring_prod = koff + 0x87001800
+const era_pointer_ring_cons = koff + 0x87001808
+const era_pointer_ring = koff + 0x87001810
+const era_in_prod = koff + 0x87001000
+const era_in_cons = koff + 0x87001008
+const era_in_ring = koff + 0x87001010
+const era_input_hold = koff + 0x87002f10
+const era_input_hold_seats = 4
+const era_input_hold_seat = 16
+const era_panel_cell = koff + 0x87008028
+
+// The surface roles (T8.13, emo-desktop A9.1 — the protocol's third
+// seam): the vocabulary win_role names a surface by. The gate bounds
+// the number to the vocabulary; which roles the compositor implements
+// is the compositor's answer — every one since T8.15 (A9.3): toplevel
+// free-standing, popup and subsurface parent-relative (verb 19 binds
+// the parent), panel the shell's topmost strip, wallpaper the
+// desktop's own canvas under every window (T8.27, emo-desktop A13).
+const role_count = 5
+
+// The refusal reasons, part of the ABI.
+const reason_unknown = 1
+const reason_range = 2
+const reason_permission = 3
+const reason_argument = 4
+const reason_resource = 5
+
+// The routes: -(1000 + op). The shim decodes the op, posts to the
+// service (1 the console's; 2 the input service's — T8.3 moved the
+// machine's input to one service, the console the machine's output; 0,
+// 3 and 4 the process service's; 6 to 9 the filesystem's, the request
+// slot's index riding above the op; 12 the input service's — the
+// desktop segment's first verb, the number frozen the day it landed),
+// and parks the caller. -103 is the root's exit: the machine ends at
+// the shim, no service involved. -104 is the heap's death: the
+// caller's own allocator reported its arena exhausted (the user
+// image's verb 5 — the runtime issues it, though nothing stops a
+// program from saying it of itself), and the shim ends the caller the
+// fault route ends a user program: the loud report, the slot done,
+// the machine continuing. The route's op is a mailbox number, not the
+// verb's: the window present's composition rides op 17 (a derivative
+// of verb 10, T8.6), so verb 17's role request rides op 19 and verb
+// 18's enumeration op 18 — the compositor's mailbox holds 15 to 17 and
+// the pointer's notice at 18 (T8.11), the input service's holds 2, 12
+// and 18 (T8.13); T8.15 grows it to 20 (the parent binding, verb 19's)
+// and 21 (the frame callback, verb 22's).
+const route_process_exit = -1000
+const route_console_write = -1001
+const route_input_byte = -1002
+const route_process_spawn = -1003
+const route_process_wait = -1004
+const route_process_exec = -1005
+const route_desktop_present = -1010
+const route_output_info = -1011
+const route_input_event = -1012
+const route_win_new = -1013
+const route_win_close = -1014
+const route_win_focus = -1015
+const route_win_move = -1016
+const route_comp_present = -1017
+const route_input_info = -1018
+const route_win_role = -1019
+const route_win_parent = -1020
+const route_win_frame = -1021
+const route_win_minimize = -1022
+const route_win_desk_open = -1023
+// The resize (emo-desktop M39, EmoOS T20.1): verb 70's request rides
+// op 25 — the seats' mod-32 decode the op's bound (the workspaces'
+// own note: 32 itself would decode as seat 1's op 0), and 24 is the
+// close's vanish post's.
+const route_win_resize = -1025
+// The workspaces (emo-desktop M27, EmoOS T13.2): the family additions-
+// only, the ops past the notification's shape test the trap's own
+// routing already hands the compositor. The query's op is 29, not 32 —
+// the request word packs the seat at thirty-two, so an op of 32 would
+// decode as seat 1's op 0 (the mod-32 the notify family's shape test
+// already lives with); 29 is the highest free op below the bound.
+const route_win_workspace = -1030
+const route_desk_show = -1031
+const route_desk_workspace = -1029
+// The notification family's routes (emo-desktop M25, EmoOS Step 11):
+// verb 27 raise, verb 28 take — the verb the slot-0 op (the input
+// service's own habit), the slot riding above it at thirty-two, the
+// filesystem's habit at sixteen. The shim's decode names the shape:
+// ops past 26 whose low five bits past twenty-seven are 0 or 1 are
+// the notification service's, the rest the compositor's.
+const route_notify_raise = -1027
+const route_notify_take = -1028
+// The desktop era's poll (T18.4-followup): verb 67, the era's own
+// events drained source by source. Empty across the sources is the
+// park — the caller on the device world, the ecall standing (no sepc
+// advance), the wakes re-running the verb at its own pc. The route is
+// the family's `-(1000 + op)`. Verb 66 was the serial lane's
+// hand-over (T18.4), retired with the shell's image (2026-12-04); a
+// verb's number is never reused.
+const route_era_park = -1067
+// The verb-12 ask's ring carrier (T18.4-followup): the guard posture's
+// stash push, the caller parked WITHOUT a post — the route's op (112,
+// the additions rule's next shape above the input's) names the trap's
+// no-post park, nothing posts, the ring is the ask's only carrier.
+const route_input_hold = -1112
+// The wall clock's own answer (emo-desktop M26, EmoOS T12.1): verb
+// 29 is the gate's, no service between — the board's RTC, two loads.
+const route_poweroff = -103
+const route_heap_gone = -104
+// The pipe family (EmoOS plan B, T1.5): the process service's second
+// arm — ops 40..44, the bind, read, write, dup and close, the process
+// service's because every one of them may wake a peer parked on the
+// pipe, and the reply that wakes it is a service's to give. The routes
+// are the family's `-(1000 + op)`, the op the service's record names.
+const route_pipe_bind = -1040
+const route_pipe_read = -1041
+const route_pipe_write = -1042
+const route_pipe_dup = -1043
+const route_pipe_close = -1044
+const route_pipe_watch = -1045
+// The arena's per-pid cell (T1.3): the process and exec services park
+// the child's packed base/end there; arena_info answers the caller's.
+const arena_for = koff + 0x8700d800
+const arena_bound = 256
+// The process groups (T1.4b1): one byte a pid on the growth page's
+// tail, after the execargs — 0 means the pid's own group. The parent
+// cells beside the arena's.
+const parent_for = koff + 0x8700d000
+const parent_bound = 256
+const pgid_base = koff + 0x8700f000 + 3784
+const pgid_bound = 256
+
+// The execute, write and read permissions, ELF p_flags' bits 0, 1
+// and 2 (X=1, W=2, R=4).
+const flag_x = 1
+const flag_w = 2
+const flag_r = 4
+
+// One segment covers the whole range? The subtraction form cannot
+// overflow: both operands are non-negative and endp >= start.
+def covers(start Int64, endp Int64, buf Int64, len Int64) Bool {
+  if buf < start {
+    return false
+  }
+  if len > (endp - buf) {
+    return false
+  }
+  return true
+}
+
+// The caller's own segment table (emo-desktop A11.1): the boot image's
+// global table for every pass whose image cell is zero — all of them,
+// before A11.1 and the boot image's forever — or the record of the
+// image the caller was exec'd from. The per-process gate check is this
+// routing: a pointer argument is judged by the segments of the image
+// the caller actually runs, never by another image's.
+def caller_table() Int64 {
+  var me = peek64(handoff_caller)
+  if me < img_bound {
+    var rec = peek64(img_for + me * 8)
+    if rec != 0 {
+      return rec
+    }
+  }
+  return seg_count_addr
+}
+
+// The write's pointer checks: the whole range inside one segment, and
+// that segment writable. The answer is 0, or the refusal's reason —
+// permission when a segment covers the range but cannot be written,
+// range when none does.
+def check_write(buf Int64, len Int64) Int64 {
+  if len < 0 {
+    return reason_argument
+  }
+  var tbl = caller_table()
+  var covered = false
+  var i = 0
+  var n = peek64(tbl)
+  while i < n {
+    var slot = tbl + 8 + (i * 24)
+    if covers(peek64(slot), peek64(slot + 8), buf, len) {
+      if (peek64(slot + 16) & flag_w) != 0 {
+        return 0
+      }
+      covered = true
+    }
+    i = i + 1
+  }
+  if covered {
+    return reason_permission
+  }
+  return reason_range
+}
+
+// The source's pointer checks (T1.0): the whole range inside one
+// segment, and that segment readable. A buffer the gate *lifts* — the
+// write's bytes, a file's name, the exec's texts — needs no write
+// permission: the image's own text and rodata serve now, and the
+// library's bounce copy is the stack buffer's fallback, not every
+// write's road.
+def check_read(buf Int64, len Int64) Int64 {
+  if len < 0 {
+    return reason_argument
+  }
+  var tbl = caller_table()
+  var covered = false
+  var i = 0
+  var n = peek64(tbl)
+  while i < n {
+    var slot = tbl + 8 + (i * 24)
+    if covers(peek64(slot), peek64(slot + 8), buf, len) {
+      if (peek64(slot + 16) & flag_r) != 0 {
+        return 0
+      }
+      covered = true
+    }
+    i = i + 1
+  }
+  if covered {
+    return reason_permission
+  }
+  return reason_range
+}
+
+// The caller's memory, translated (emo-desktop A11.1): a disk ELF's
+// addresses are its own table's, and the kernel's low window reaches
+// only the boot image's identity — every byte the kernel lifts from
+// the caller's memory walks the caller's own table, the space word the
+// shim stages at every ecall. The answer is the physical address of
+// the byte's page; the walk is the hardware's own, in software.
+def caller_pa(va Int64) Int64 {
+  return sv39.lookup(peek64(caller_space_cell), va)
+}
+
+// One byte from the caller's buffer into the kernel's staging, the
+// whole range at once: the check above has already bounded it inside
+// one writable segment, and this runs in that same trap — the caller's
+// bytes lift through its own table's walk (caller_pa), one page a
+// lookup, the raw-memory discipline of one volatile byte load and
+// store per step, nothing allocated, nothing deferred to a context
+// that cannot see the caller's memory (T6.2). The console's write
+// stages on its page; the filesystem's requests stage in their slots.
+def copy_to(dst Int64, buf Int64, len Int64) Void {
+  var i = 0
+  while i < len {
+    poke8(dst + i, peek8(caller_pa(buf + i)))
+    i = i + 1
+  }
+}
+
+// One byte from the kernel's page into the caller's buffer, the range
+// already judged writable — `copy_to`'s mirror, the clipboard's paste
+// side.
+def copy_from(buf Int64, src Int64, len Int64) Void {
+  var i = 0
+  while i < len {
+    poke8(caller_pa(buf + i), peek8(src + i))
+    i = i + 1
+  }
+}
+
+// The clipboard's writer is the focused surface's owner (T8.13's
+// rule, the input routing's own): a background app's copy is refused.
+// No focus, or a focus whose row died with its window, serves whoever
+// asks — the input service's fallback, kept.
+def clip_writer_ok(pid Int64) Bool {
+  var fid = peek64(comp_focus_cell)
+  if fid == 0 {
+    return true
+  }
+  var idx = grant_row_of(fid)
+  if idx < 0 {
+    return true
+  }
+  return peek64(grant_table + (idx * grant_row) + 8) == pid
+}
+
+// The machine's power-off authority (emo-desktop M40, EmoOS T-48): the
+// panel's owner (the desktop's own line and its Control Center's verb),
+// the root pass, or the focused surface's owner — the window the
+// user's keyboard is in. A background caller is refused.
+def power_writer_ok(pid Int64) Bool {
+  if pid == 1 {
+    return true
+  }
+  var panel = peek64(era_panel_cell)
+  if panel != 0 {
+    var prow = grant_row_of(panel)
+    if prow >= 0 &&
+       peek64(grant_table + (prow * grant_row) + 8) == pid {
+      return true
+    }
+  }
+  var fid = peek64(comp_focus_cell)
+  if fid == 0 {
+    return false
+  }
+  var frow = grant_row_of(fid)
+  if frow < 0 {
+    return false
+  }
+  return peek64(grant_table + (frow * grant_row) + 8) == pid
+}
+
+// The first free request slot of the filesystem's four, or -1 when
+// every one holds a parked caller — the fifth caller's refusal.
+def fs_slot_pick() Int64 {
+  var k = 0
+  while k < fs_slot_count {
+    if peek64(fs_slots + k * fs_slot_size) == 0 {
+      return k
+    }
+    k = k + 1
+  }
+  return -1
+}
+
+// A filesystem request's slot, filled and busy: the caller's pid (the
+// supervisor refuses it by this at a restart), the lengths, the
+// caller's buffer, the caller's space word (the read's answer lands in
+// the caller's memory, and a disk ELF's memory is its own table's —
+// the service walks it by this root), the name copied in; the answer
+// is the slot's base.
+def fs_slot_fill(k Int64, name Int64, nlen Int64, len Int64, buf Int64) Int64 {
+  var s = fs_slots + k * fs_slot_size
+  poke64(s, 1)
+  poke64(s + 8, peek64(handoff_caller))
+  poke64(s + 16, nlen)
+  poke64(s + 24, len)
+  poke64(s + 32, buf)
+  poke64(s + 40, peek64(caller_space_cell))
+  poke64(s + 88, 0)
+  copy_to(s + 64, name, nlen)
+  return s
+}
+
+// The window grant's row for that id, or -1 (T8.5): the table the
+// display service fills at win_new and empties at win_close, the
+// present's authorization read. The scan is eight peeks in the trap —
+// no allocation, the gate's discipline.
+def grant_row_of(id Int64) Int64 {
+  var i = 0
+  while i < grant_rows {
+    if peek64(grant_table + (i * grant_row)) == id {
+      return i
+    }
+    i = i + 1
+  }
+  return -1
+}
+
+// The shell alone reads the stack's export (T20.2): the root pass, or
+// the owner of the wallpaper whose role the desktop's own ground is.
+def stack_reader_ok(pid Int64) Bool {
+  if pid == 1 {
+    return true
+  }
+  var wg = peek64(stack_page + 2648)
+  if wg == 0 {
+    return false
+  }
+  var idx = grant_row_of(wg)
+  if idx < 0 {
+    return false
+  }
+  return peek64(grant_table + (idx * grant_row) + 8) == pid
+}
+
+// One 64-bit word into the caller's buffer: the caller's table walk
+// per byte, the way copy_from lifts the clipboard's bytes; nothing
+// stages, so a concurrent reader's slot is never touched.
+def poke_user_word(va Int64, v Int64) Void {
+  var i = 0
+  while i < 8 {
+    poke8(caller_pa(va + i), ((v >> (i * 8)) & 255).to_byte())
+    i = i + 1
+  }
+}
+
+// The stack's export (emo-desktop M39's A39.3, EmoOS T20.2): as many
+// 64-byte records as `cap` holds, the stack's order bottom to top.
+// Fields: grant, owner pid, absolute x, y, painted width and height,
+// role, flags (bit 0 hidden, bits 8..11 the workspace). Dead grants and
+// orphaned children (the prune's own verdicts) are skipped; the answer
+// is the records written.
+def stack_export(buf Int64, cap Int64) Int64 {
+  if cap < 0 {
+    return -reason_argument
+  }
+  if stack_reader_ok(peek64(handoff_caller)) == false {
+    return -reason_permission
+  }
+  var top = peek64(stack_top_cell)
+  if top > stack_entries {
+    top = stack_entries
+  }
+  var count = 0
+  var i = 0
+  while i < top {
+    var e = stack_base + (i * stack_entry)
+    var ok = grant_row_of(peek64(e)) >= 0
+    var par = peek64(e + 32)
+    if ok && par != 0 {
+      ok = false
+      var j = 0
+      while j < top {
+        if peek64(stack_base + (j * stack_entry)) == par {
+          ok = true
+        }
+        j = j + 1
+      }
+    }
+    if ok {
+      count = count + 1
+    }
+    i = i + 1
+  }
+  var fit = count
+  if cap / stack_record < fit {
+    fit = cap / stack_record
+  }
+  if fit > 0 {
+    var verdict = check_write(buf, fit * stack_record)
+    if verdict != 0 {
+      return -verdict
+    }
+  }
+  var written = 0
+  i = 0
+  while i < top && written < fit {
+    var e = stack_base + (i * stack_entry)
+    var ridx = grant_row_of(peek64(e))
+    if ridx >= 0 {
+      var ok = true
+      var par = peek64(e + 32)
+      var ax = peek64(e + 8)
+      var ay = peek64(e + 16)
+      if par != 0 {
+        ok = false
+        var j = 0
+        while j < top {
+          var pe = stack_base + (j * stack_entry)
+          if peek64(pe) == par {
+            ax = peek64(pe + 8) + ax
+            ay = peek64(pe + 16) + ay
+            ok = true
+          }
+          j = j + 1
+        }
+      }
+      if ok {
+        var row = grant_table + (ridx * grant_row)
+        var s = peek64(row + 104)
+        if s < 1 {
+          s = 1
+        }
+        var out = buf + (written * stack_record)
+        poke_user_word(out, peek64(e))
+        poke_user_word(out + 8, peek64(row + 8))
+        poke_user_word(out + 16, ax)
+        poke_user_word(out + 24, ay)
+        poke_user_word(out + 32, peek64(row + 32) * s)
+        poke_user_word(out + 40, peek64(row + 40) * s)
+        poke_user_word(out + 48, peek64(e + 24))
+        poke_user_word(out + 56,
+          (peek64(stack_workspace + (i * 8)) << 8) |
+          peek64(stack_hidden + (i * 8)))
+        written = written + 1
+      }
+    }
+    i = i + 1
+  }
+  return written
+}
+
+// The filesystem verbs (T7.2): every pointer argument inside one
+// writable segment of the caller's, the name's length and the write's
+// length within the format's bounds, a slot free; then the name and
+// the write's bytes are copied into the slot inside this trap, and
+// the route carries the slot's index. A zero pid cell is the gap
+// between an instance's death and the next one's parking: the request
+// is not refused but set aside — its word goes into the stash the next
+// instance serves first, and the shim parks the caller without
+// posting — so a client that asks during a restart waits for the
+// restart instead of spinning on refusals (a cooperative kernel: a
+// client that retries without parking would starve the instance it
+// waits for).
+def fs_dispatch(n Int64, r0 Int64, r1 Int64, r2 Int64, r3 Int64) Int64 {
+  var has_name = n != 8
+  var has_buf = n != 9
+  if has_name {
+    if r1 < 1 || r1 > name_max {
+      return -reason_argument
+    }
+    var vn = check_read(r0, r1)
+    if vn != 0 {
+      return -vn
+    }
+  }
+  var buf = r2
+  var len = r3
+  if n == 8 {
+    buf = r0
+    len = r1
+  }
+  if has_buf {
+    if len < 0 || (n == 6 && len > stage_cap) {
+      return -reason_argument
+    }
+    // the write's bytes are the gate's to lift (T1.0); the read's and
+    // the list's land in the caller's buffer, and only those need W
+    var vb = 0
+    if n == 6 {
+      vb = check_read(buf, len)
+    } else {
+      vb = check_write(buf, len)
+    }
+    if vb != 0 {
+      return -vb
+    }
+  }
+  var k = fs_slot_pick()
+  if k < 0 {
+    return -reason_resource
+  }
+  var s = 0
+  if has_name {
+    s = fs_slot_fill(k, r0, r1, len, buf)
+  } else {
+    s = fs_slot_fill(k, 0, 0, len, buf)
+  }
+  if n == 6 {
+    copy_to(s + 256, buf, len)
+  }
+  var op = n + 16 * k
+  if peek64(fs_pid_cell) == 0 {
+    fs.stash_push((op << 32) | peek64(handoff_caller))
+  }
+  return -(1000 + op)
+}
+
+// The fd verbs (EmoOS plan B, T1.1k): open, close, read, write, lseek
+// and fstat, served by the filesystem's open-file table. The slot is
+// the filesystem's own; its layout for these verbs is fd at +16, the
+// first argument at +32, the second at +48, the flags at +56, the
+// name at +64, the write's bytes at +256. The op is 64 +
+// (verb-36)*4 + slot, apart from the whole-file verbs' n + 16*slot.
+def fs_fd_slot(k Int64) Int64 {
+  var s = fs_slots + k * fs_slot_size
+  poke64(s, 1)
+  poke64(s + 8, peek64(handoff_caller))
+  poke64(s + 16, 0)
+  poke64(s + 24, 0)
+  poke64(s + 32, 0)
+  poke64(s + 40, peek64(caller_space_cell))
+  poke64(s + 48, 0)
+  poke64(s + 56, 0)
+  poke64(s + 88, 1)
+  return s
+}
+
+def fs_fd_dispatch(n Int64, r0 Int64, r1 Int64, r2 Int64, r3 Int64) Int64 {
+  // The path verbs (T1.2k): path_type, mkdir and rmdir carry the name
+  // in r0/r1 instead of a fd. They share the fd slot and its marker.
+  if n >= 42 {
+    if r1 < 0 || r1 > name_max {
+      return -reason_argument
+    }
+    var vn = check_read(r0, r1)
+    if vn != 0 {
+      return -vn
+    }
+    var pk = fs_slot_pick()
+    if pk < 0 {
+      return -reason_resource
+    }
+    var ps = fs_fd_slot(pk)
+    poke64(ps + 24, n)
+    copy_to(ps + 64, r0, r1)
+    poke64(ps + 48, r1)
+    if n == 45 {
+      if r3 < 0 {
+        poke64(ps, 0)
+        return -reason_argument
+      }
+      var vb = check_write(r2, r3)
+      if vb != 0 {
+        poke64(ps, 0)
+        return -vb
+      }
+      poke64(ps + 32, r2)
+      poke64(ps + 56, r3)
+    }
+    return -(1000 + 6 + 16 * pk)
+  }
+  // The fd verbs take 0..15: the library's console kinds own 0..2
+  // until a dup2 names a file there (T4.1's shell redirection), and
+  // the fs handle is then the caller's own.
+  if r0 < 0 || r0 > 15 {
+    return -reason_argument
+  }
+  var k = fs_slot_pick()
+  if k < 0 {
+    return -reason_resource
+  }
+  var s = fs_fd_slot(k)
+  poke64(s + 16, r0)
+  poke64(s + 24, n)
+  if n == 36 {
+    if r2 < 1 || r2 > name_max {
+      poke64(s, 0)
+      return -reason_argument
+    }
+    if (r3 & 3) > 2 {
+      poke64(s, 0)
+      return -reason_argument
+    }
+    var vn = check_read(r1, r2)
+    if vn != 0 {
+      poke64(s, 0)
+      return -vn
+    }
+    copy_to(s + 64, r1, r2)
+    poke64(s + 48, r2)
+    poke64(s + 56, r3)
+  }
+  if n == 38 {
+    if r2 < 0 {
+      poke64(s, 0)
+      return -reason_argument
+    }
+    var vb = check_write(r1, r2)
+    if vb != 0 {
+      poke64(s, 0)
+      return -vb
+    }
+    poke64(s + 32, r1)
+    poke64(s + 48, r2)
+  }
+  if n == 39 {
+    if r2 < 0 || r2 > stage_cap {
+      poke64(s, 0)
+      return -reason_argument
+    }
+    var vb = check_read(r1, r2)
+    if vb != 0 {
+      poke64(s, 0)
+      return -vb
+    }
+    copy_to(s + 256, r1, r2)
+    poke64(s + 48, r2)
+  }
+  if n == 40 {
+    if r2 < 0 || r2 > 2 {
+      poke64(s, 0)
+      return -reason_argument
+    }
+    poke64(s + 32, r1)
+    poke64(s + 48, r2)
+  }
+  if n < 36 || n > 41 {
+    poke64(s, 0)
+    return -reason_argument
+  }
+  return -(1000 + 6 + 16 * k)
+}
+
+// The address in one of the caller's executable segments (T1.6): the
+// fork door's check and the signal handler's — the boot image's global
+// table for its own passes, the image record for an exec'd one.
+def exec_addr_ok(me Int64, addr Int64) Bool {
+  if me < img_bound {
+    var rec = peek64(img_for + (me * 8))
+    if rec != 0 {
+      var rows = peek64(rec)
+      var i = 0
+      var ok = false
+      while i < rows {
+        var s = rec + 8 + (i * 24)
+        if addr >= peek64(s) && addr < peek64(s + 8) {
+          if (peek64(s + 16) & flag_x) != 0 {
+            ok = true
+          }
+        }
+        i = i + 1
+      }
+      return ok
+    }
+  }
+  var n = peek64(seg_count_addr)
+  var j = 0
+  while j < n {
+    var s2 = seg_table + (j * 24)
+    if addr >= peek64(s2) && addr < peek64(s2 + 8) {
+      if (peek64(s2 + 16) & flag_x) != 0 {
+        return true
+      }
+    }
+    j = j + 1
+  }
+  return false
+}
+
+// The caller's process group, its own pid when the byte is clear.
+def pgid_of(pid Int64) Int64 {
+  if pid < 0 || pid >= pgid_bound {
+    return 0
+  }
+  var g = peek8(pgid_base + pid).to_int64()
+  if g == 0 {
+    g = pid
+  }
+  return g
+}
+
+// A group signal's authority (T1.6): the caller's own group, or a
+// group one of its children carries (the shell's `kill -- -N`).
+def group_ok(group Int64, me Int64, mine Int64) Bool {
+  if group == mine {
+    return true
+  }
+  var i = 1
+  while i < proc_bound {
+    if peek64(parent_for + (i * 8)) == me {
+      if pgid_of(i) == group {
+        return true
+      }
+    }
+    i = i + 1
+  }
+  return false
+}
+
+def group_raise(group Int64, which Int64) Void {
+  var i = 1
+  while i < proc_bound {
+    if pgid_of(i) == group {
+      sig.sig_raise(i, which)
+    }
+    i = i + 1
+  }
+}
+
+// The signals' vocabulary mask: the bits the gate accepts a caller to
+// block. SIGKILL's bit is never one.
+def sig_known_mask() Int64 {
+  return (1 << 2) | (1 << 3) | (1 << 9) | (1 << 10) | (1 << 11) |
+    (1 << 13) | (1 << 15) | (1 << 17)
+}
+
+// The notification verbs (emo-desktop M25, EmoOS Step 11): the
+// filesystem's own shape — every pointer argument inside one writable
+// segment of the caller's, the byte bounds checked here, a slot free,
+// the bytes copied into the slot inside this trap, the route carrying
+// the slot's index above the op. Verb 27 raise(title, tlen, body,
+// blen): the title one to sixty-four bytes, the body zero to one
+// hundred ninety-two, the answer the service's id. Verb 28 take(buf,
+// cap): the capacity at least the reply's head — a capacity under an
+// entry's packed size is the service's to refuse without consuming —
+// and the caller's space word staged, the answer's bytes land in the
+// caller's own table's memory. A request during the gap between an
+// instance's death and the next one's parking goes into the stash the
+// next instance serves first, the caller parking without a post.
+def notify_dispatch(n Int64, r0 Int64, r1 Int64, r2 Int64, r3 Int64) Int64 {
+  if n == 27 {
+    if r1 < 1 || r1 > notify.notify_title_max {
+      return -reason_argument
+    }
+    if r3 < 0 || r3 > notify.notify_body_max {
+      return -reason_argument
+    }
+    var vt = check_read(r0, r1)
+    if vt != 0 {
+      return -vt
+    }
+    if r3 > 0 {
+      var vb = check_read(r2, r3)
+      if vb != 0 {
+        return -vb
+      }
+    }
+    var k = notify_slot_pick()
+    if k < 0 {
+      return -reason_resource
+    }
+    var s = notify.notify_slots + k * notify.notify_slot_size
+    poke64(s, peek64(handoff_caller))
+    poke64(s + 8, r1)
+    poke64(s + 16, r3)
+    copy_to(s + 64, r0, r1)
+    if r3 > 0 {
+      copy_to(s + 128, r2, r3)
+    }
+    var op = n + 32 * k
+    if peek64(notify.notify_svc_cell) == 0 {
+      notify.notify_stash_push((op << 32) | peek64(handoff_caller))
+    }
+    return -(1000 + op)
+  }
+  if r1 < 24 {
+    return -reason_argument
+  }
+  var vb = check_write(r0, r1)
+  if vb != 0 {
+    return -vb
+  }
+  var k = notify_slot_pick()
+  if k < 0 {
+    return -reason_resource
+  }
+  var s = notify.notify_slots + k * notify.notify_slot_size
+  poke64(s, peek64(handoff_caller))
+  poke64(s + 24, r0)
+  poke64(s + 32, r1)
+  poke64(s + 40, peek64(caller_space_cell))
+  var op = n + 32 * k
+  if peek64(notify.notify_svc_cell) == 0 {
+    notify.notify_stash_push((op << 32) | peek64(handoff_caller))
+  }
+  return -(1000 + op)
+}
+
+def notify_slot_pick() Int64 {
+  var k = 0
+  while k < notify.notify_slot_count {
+    if peek64(notify.notify_slots + k * notify.notify_slot_size) == 0 {
+      return k
+    }
+    k = k + 1
+  }
+  return -1
+}
+
+// The wall clock (emo-desktop M26, EmoOS T12.1): the board's goldfish
+// RTC — TIME_LOW at the page's head, TIME_HIGH at +4 — the pair the
+// nanoseconds since the Unix epoch assemble, the billion the seconds
+// the verb answers. The high word is zero for every year this machine
+// will see; the read is two loads and nothing waits.
+def rtc_seconds() Int64 {
+  const lo = peek32(koff + 0x101000)
+  const hi = peek32(koff + 0x101004)
+  return ((hi << 32) | lo) / 1000000000
+}
+
+// The dispatch: the gate answers what needs no service, routes what
+// the services own, refuses everything else by name.
+def dispatch(n Int64, r0 Int64, r1 Int64, r2 Int64, r3 Int64, r4 Int64, r5 Int64) Int64 {
+  if n == 1 {
+    if r1 > stage_cap {
+      return -reason_argument
+    }
+    var verdict = check_read(r0, r1)
+    if verdict != 0 {
+      return -verdict
+    }
+    // The write stages whole (T8.15): a slot per parked writer, the
+    // slot's index in the caller's own cell — two writers parked at
+    // once print their own bytes, not the last stager's.
+    var k = 0
+    while k < con_slot_count {
+      if peek64(con_slots + (k * con_slot_size)) < 0 {
+        copy_to(con_slots + (k * con_slot_size) + 8, r0, r1)
+        poke64(con_slots + (k * con_slot_size), r1)
+        poke64(con_slot_for + (peek64(handoff_caller) * 8), k)
+        return route_console_write
+      }
+      k = k + 1
+    }
+    return -reason_resource
+  }
+  if n >= 6 && n <= 9 {
+    return fs_dispatch(n, r0, r1, r2, r3)
+  }
+  if n >= 36 && n <= 45 {
+    return fs_fd_dispatch(n, r0, r1, r2, r3)
+  }
+  if n == 2 {
+    return route_input_byte
+  }
+  if n == 10 {
+    // The desktop segment's commit (T8.4, T8.5): present(grant, x, y,
+    // w, h) — the buffer the grant names, the damage rect. The grant
+    // id 0 is the screen carve's, the authorization table's first
+    // entry: the caller must be the holder the process service parked
+    // (a dead holder's pid never matches — the slots are never
+    // reused). A window grant (T8.5) is the row's to authorize: the
+    // owner and the row's extent — the rect within the buffer the id
+    // names. The rect's sanity here, its fullscreen bounds the display
+    // service's to judge against the mode; the atomic commit is the
+    // service's — the transfer and the flush complete before the
+    // answer, and a window's commit is the ready flag the compositor
+    // finds (T8.6's tick).
+    poke64(koff + 0x87002a68, r0)
+    poke64(koff + 0x87002a70, r3)
+    if r1 < 0 || r2 < 0 || r3 < 1 || r4 < 1 {
+      poke64(koff + 0x87002a48, 111)
+      return -reason_argument
+    }
+    if r0 != 0 {
+      var idx = grant_row_of(r0)
+      if idx < 0 {
+        return -reason_argument
+      }
+      var row = grant_table + (idx * grant_row)
+      if peek64(row + 8) != peek64(handoff_caller) {
+        return -reason_permission
+      }
+      if (r1 + r3) > peek64(row + 32) || (r2 + r4) > peek64(row + 40) {
+        return -reason_argument
+      }
+      var slot = comp_slot_take()
+      if slot < 0 {
+        return -reason_resource
+      }
+      var seat = comp_slots + (slot * comp_slot_bytes)
+      poke64(seat, r0)
+      poke64(seat + 8, r1)
+      poke64(seat + 16, r2)
+      poke64(seat + 24, r3)
+      poke64(seat + 32, r4)
+      return route_comp_present - (32 * slot)
+    } else {
+      if peek64(screen_grant_cell) != peek64(handoff_caller) {
+        return -reason_permission
+      }
+    }
+    poke64(gpu_args, r0)
+    poke64(gpu_args + 8, r1)
+    poke64(gpu_args + 16, r2)
+    poke64(gpu_args + 24, r3)
+    poke64(gpu_args + 32, r4)
+    return route_desktop_present
+  }
+  if n == 11 {
+    // The desktop segment's enumeration (T8.4): output_info(index) —
+    // the index-th output's rect, the answer the display service
+    // packs; an index no output answers is the service's argument
+    // refusal (one display is the first answer, not the only shape).
+    return route_output_info
+  }
+  if n == 12 {
+    // The desktop segment's first verb (T8.3): the next event of the
+    // input service's merged stream — the serial's bytes first, then
+    // the device's. No arguments; the ABI in docs/syscalls.md.
+    //
+    // The carrier is the service's posture (T18.4-followup): a shell
+    // lane seat parked means the guard loop holds the judgment — its
+    // per-wake serve drains the stash ring, so the ask rides the ring
+    // and the route parks the caller WITHOUT a post (the mailbox copy
+    // was a second delivery nobody drained, and a full mailbox is the
+    // loud end it earned). No lane seat means the service may sit at
+    // its receive — a park the wakes re-enter, never the loop top
+    // (the A11.2 rule) — so the ask rides the post itself: the word
+    // is both the wake and the carrier, dispatched the moment the
+    // service's receive takes it.
+    var lane = false
+    var s = 0
+    while s < era_input_hold_seats {
+      var hseat = era_input_hold + (s * era_input_hold_seat)
+      if peek64(hseat) != 0 {
+        if (peek64(hseat + 8) >> 32) == 2 {
+          lane = true
+        }
+      }
+      s = s + 1
+    }
+    if lane {
+      var cnt = peek64(input_stash_tail) - peek64(input_stash_head)
+      if cnt >= input_stash_depth {
+        return -reason_resource
+      }
+      var tail = peek64(input_stash_tail)
+      poke64(input_stash_cells + ((tail % input_stash_depth) * 8), (12 << 32) | peek64(handoff_caller))
+      poke64(input_stash_tail, tail + 1)
+      return route_input_hold
+    }
+    return route_input_event
+  }
+  if n == 67 {
+    // The desktop era's poll (T18.4-followup): one event of the
+    // caller's own, drained source by source — the exits' ring (the
+    // oldest death whose parent names the caller), then the chord's
+    // cell (the era is the shell; a live panel naming another owner
+    // keeps its chord), then the keyboard's head (the T18.4-followup
+    // keyboard half: the era's while the focus names its ground, a
+    // chord answered as the shortcut event whatever reader asked),
+    // then the pointer's ring, then the serial's byte when the shell's
+    // lane holds none of it. Empty across the five is the park: the
+    // route leaves the ecall standing and the caller on the device
+    // world — the input lines' broadcast, the deaths' own wake and the
+    // tick's re-issue all re-run the verb at its own pc. The liveness
+    // cell rides first: while the era polls, the merged stream's
+    // pointer source yields — the moves are the era's alone, the apps'
+    // reads judge nothing of them.
+    poke64(era_live_cell, 1)
+    var caller = peek64(handoff_caller)
+    var head = peek64(era_exit_ring_head)
+    var tail = peek64(era_exit_ring_tail)
+    var i = head
+    while i != tail {
+      var seat = era_exit_ring + ((i % era_exit_ring_seats) * era_exit_ring_seat)
+      if peek64(seat) == caller {
+        var w = peek64(seat + 8)
+        var j = i
+        while j > head {
+          var dst = era_exit_ring + ((j % era_exit_ring_seats) * era_exit_ring_seat)
+          var src = era_exit_ring + (((j - 1) % era_exit_ring_seats) * era_exit_ring_seat)
+          poke64(dst, peek64(src))
+          poke64(dst + 8, peek64(src + 8))
+          j = j - 1
+        }
+        poke64(era_exit_ring_head, head + 1)
+        return w
+      }
+      i = i + 1
+    }
+    var sc = peek64(era_shortcut_cell)
+    if sc != 0 {
+      var mine = true
+      var panel = peek64(era_panel_cell)
+      if panel != 0 {
+        mine = false
+        var r = 0
+        while r < grant_rows {
+          var row = grant_table + (r * grant_row)
+          if peek64(row) == panel {
+            if peek64(row + 8) == caller {
+              mine = true
+            }
+          }
+          r = r + 1
+        }
+      }
+      if mine {
+        poke64(era_shortcut_cell, 0)
+        return sc
+      }
+    }
+    // The keyboard's head (EmoOS T18.4-followup's keyboard half): the
+    // era reads the machine's keys beside the serial's bytes while the
+    // focus names its ground — the dock's, the launcher's and the
+    // wallpaper's one owner — and the merged stream keeps them while an
+    // application's window holds the ear. A chord rides the same head:
+    // Alt+1..4 answers the shortcut event here as the input service's
+    // serve answers it there.
+    var key = main.input_era_key(caller)
+    if key >= 0 {
+      return key
+    }
+    if peek64(era_pointer_ring_cons) != peek64(era_pointer_ring_prod) {
+      var ev = peek64(era_pointer_ring + ((peek64(era_pointer_ring_cons) % 32) * 8))
+      var evty = (ev >> 48) & 65535
+      // The seat's share stays the stream's (emo-desktop A16.5 on
+      // T18.4's poll): the press-at and the move-at are the focused
+      // window's reader's words — the drag's whole life — and the
+      // merged stream serves them while that reader exists. The head
+      // the poll takes and drops is the era's own: the ground's focus
+      // (the strip's, the faces', the wallpaper's — one owner, the
+      // caller's) names no stream reader, and the words are the ones
+      // the shell's own verb-12 read used to swallow. The button's
+      // fall rides the seat's share too (M39, A39.2): the release is
+      // the seat's disarm and the snap's apply — the words the app's
+      // press-at armed — and an application's window at the focus is
+      // who hears it, the press-at's own verdict the stream's serve
+      // runs. The ground's focus names no stream reader: the poll
+      // takes it as the chrome's own, the desktop's handler ignoring
+      // the lift as it always has (A9.1's shape, the desk pass's
+      // windows).
+      if evty == 4 || evty == 5 || main.input_wheel_ev(ev) {
+        if main.input_ground_focus() {
+          poke64(era_pointer_ring_cons, peek64(era_pointer_ring_cons) + 1)
+        }
+      } else {
+        if evty == 1 && (ev & 4294967295) == 0 &&
+           !main.input_ground_focus() {
+          // the release's share: left for the stream's head, the
+          // focused reader's disarm and apply
+        } else {
+          poke64(era_pointer_ring_cons, peek64(era_pointer_ring_cons) + 1)
+          return ev
+        }
+      }
+    }
+    // The serial's byte when no read holds the lane: a parked verb-2
+    // seat is the read.
+    var lane = false
+    var s = 0
+    while s < era_input_hold_seats {
+      var hseat = era_input_hold + (s * era_input_hold_seat)
+      if peek64(hseat) != 0 {
+        if (peek64(hseat + 8) >> 32) == 2 {
+          lane = true
+        }
+      }
+      s = s + 1
+    }
+    if !lane && main.input_entitled(caller) {
+      // The focus's own rule (emo-desktop A11.2) is the era's too: an
+      // application's window at the focus holds the machine's ear, the
+      // serial's bytes are its, and the ring keeps them until its read
+      // pops — the poll skips the pop while the desktop's ground does
+      // not hold the focus back. Without it the byte's owner was the
+      // scheduler's coin: the app's read parks between its repaints,
+      // and the poll's wake could pop the app's key into the shell's
+      // line first (T18.3's soak drove the race to certain).
+      if peek64(era_in_cons) != peek64(era_in_prod) {
+        var cons = peek64(era_in_cons)
+        var b = peek8(era_in_ring + (cons % 128)).to_int64()
+        poke64(era_in_cons, cons + 1)
+        return (0x454D << 48) | b
+      }
+    }
+    return route_era_park
+  }
+  if n == 13 {
+    // win_new(w, h) (T8.5): the window buffer's creation — the run the
+    // allocator hands (contiguous, frames.take_run), the grant row the
+    // table gains, the mapping into the caller's own table (the space
+    // word the shim stages at every ecall). The answer packs the
+    // buffer's base — the client paints its own mapping — above the
+    // grant id. A size past a window's bound is the argument refusal;
+    // a run or a row the machine cannot back is the resource refusal,
+    // the service's.
+    if r0 < 1 || r1 < 1 || (r0 * r1) > 4194304 {
+      return -reason_argument
+    }
+    poke64(gpu_args, r0)
+    poke64(gpu_args + 8, r1)
+    // The caller's space word rides the request (T8.5): the shim
+    // stages it at every ecall, and this dispatch — inside the
+    // caller's own trap — copies it into the arguments, where the
+    // service reads it. The staged cell alone would race: the service
+    // runs after the park, and a later ecall (the parent's wait
+    // beside the child's win_new) would have overwritten it — the
+    // first boot's map landed in the parent's table, and the child's
+    // paint was the store fault that named it.
+    poke64(gpu_args + 40, peek64(caller_space_cell))
+    return route_win_new
+  }
+  if n == 15 {
+    // win_focus(grant) (T8.6): the compositor's stack records the
+    // focused window and raises it to the stack's top (T8.13) — the
+    // input routing the focus drives is the desktop side's (emo-desktop
+    // A9.1). The owner is the gate's check, as win_close's is.
+    if r0 == 0 {
+      return -reason_argument
+    }
+    var idx = grant_row_of(r0)
+    if idx < 0 {
+      return -reason_argument
+    }
+    if peek64(grant_table + (idx * grant_row) + 8) != peek64(handoff_caller) {
+      return -reason_permission
+    }
+    var slot = comp_slot_take()
+    if slot < 0 {
+      return -reason_resource
+    }
+    var seat = comp_slots + (slot * comp_slot_bytes)
+    poke64(seat, r0)
+    return route_win_focus - (32 * slot)
+  }
+  if n == 16 {
+    // win_move(grant, x, y) (T8.6): the position the compositor's
+    // blit places the window at. The x rides the blit's word
+    // granularity (even, reason 4); the bounds against the display's
+    // mode are the compositor's to judge (the mode is its init's
+    // query).
+    if r0 == 0 {
+      return -reason_argument
+    }
+    if r1 < 0 || (r1 % 2) != 0 || r2 < 0 {
+      return -reason_argument
+    }
+    var idx = grant_row_of(r0)
+    if idx < 0 {
+      return -reason_argument
+    }
+    if peek64(grant_table + (idx * grant_row) + 8) != peek64(handoff_caller) {
+      return -reason_permission
+    }
+    var slot = comp_slot_take()
+    if slot < 0 {
+      return -reason_resource
+    }
+    var seat = comp_slots + (slot * comp_slot_bytes)
+    poke64(seat, r0)
+    poke64(seat + 8, r1)
+    poke64(seat + 16, r2)
+    return route_win_move - (32 * slot)
+  }
+  if n == 17 {
+    // win_role(grant, role) (T8.13, emo-desktop A9.1): the surface the
+    // buffer becomes on the compositor's stack, named by its role —
+    // the protocol's third seam. The gate bounds the role to the
+    // vocabulary (0 toplevel, 1 popup, 2 subsurface, 3 panel; past it
+    // reason 4) and checks the owner and the id as the stack's other
+    // verbs do; which roles the compositor implements is its answer —
+    // toplevel is, the rest are refused by their number, and the
+    // caller names what it asked for.
+    if r0 == 0 {
+      return -reason_argument
+    }
+    if r1 < 0 || r1 >= role_count {
+      return -reason_argument
+    }
+    var idx = grant_row_of(r0)
+    if idx < 0 {
+      return -reason_argument
+    }
+    if peek64(grant_table + (idx * grant_row) + 8) != peek64(handoff_caller) {
+      return -reason_permission
+    }
+    var slot = comp_slot_take()
+    if slot < 0 {
+      return -reason_resource
+    }
+    var seat = comp_slots + (slot * comp_slot_bytes)
+    poke64(seat, r0)
+    poke64(seat + 8, r1)
+    return route_win_role - (32 * slot)
+  }
+  if n == 18 {
+    // input_info(index) (T8.13, emo-desktop A9.1): the index-th
+    // pointer device's axes, packed — the input side of the second
+    // seam, the range a client scales the stream's absolute reports by
+    // never a constant of its own. The index is the enumeration's
+    // shape; an index no device answers is the input service's reason
+    // 4 (one pointer is the first answer, not the only shape).
+    //
+    // Answered here, from the pointer driver's own cells: routing the
+    // ask to the input service parks it behind the shell's byte lane
+    // (T18.4's guard — the shell's read waits for its byte for its
+    // life in the desktop era, and a guard's wake re-parks without
+    // ever reaching the receive), and the desktop's own pre-loop ask
+    // would starve inside it — the era never reaching its loop at
+    // all.
+    if r0 < 0 {
+      return -reason_argument
+    }
+    if r0 != 0 {
+      return 0 - 4
+    }
+    return (peek64(koff + 0x87002ed0) << 32)
+      | peek64(koff + 0x87002ed8)
+  }
+  if n == 19 {
+    // win_parent(grant, parent) (T8.15, emo-desktop A9.3): the roles'
+    // substance — a popup or a subsurface is parent-relative, and this
+    // is the binding that says to what. The gate checks the caller
+    // owns both grants and that they are two; which roles take a
+    // parent and whether the parent is a live toplevel is the
+    // compositor's answer (its stack knows the roles).
+    if r0 == 0 || r1 == 0 || r0 == r1 {
+      return -reason_argument
+    }
+    var pidx = grant_row_of(r0)
+    if pidx < 0 {
+      return -reason_argument
+    }
+    if peek64(grant_table + (pidx * grant_row) + 8) != peek64(handoff_caller) {
+      return -reason_permission
+    }
+    var qidx = grant_row_of(r1)
+    if qidx < 0 {
+      return -reason_argument
+    }
+    if peek64(grant_table + (qidx * grant_row) + 8) != peek64(handoff_caller) {
+      return -reason_permission
+    }
+    var slot = comp_slot_take()
+    if slot < 0 {
+      return -reason_resource
+    }
+    var seat = comp_slots + (slot * comp_slot_bytes)
+    poke64(seat, r0)
+    poke64(seat + 8, r1)
+    return route_win_parent - (32 * slot)
+  }
+  if n == 20 {
+    // win_format(grant, format) (T8.15, emo-desktop A9.3; the
+    // vocabulary grown emo-desktop M30, A30.1): the negotiation's
+    // field (the fourth seam) — the buffer's format is a word on the
+    // row, named by the client and recorded by the gate. XRGB8888 (0)
+    // is the first accepted value; ARGB8888 (1) is the second — the
+    // alpha the walk's blend rides (emo-desktop M30). The format
+    // binds at its declaration and does not change (the role's own
+    // rule): the second call is the argument refusal, whatever the
+    // values. The row stores the declared word plus one, the unset
+    // row's zero the undeclared's.
+    var fidx = grant_row_of(r0)
+    if fidx < 0 {
+      return -reason_argument
+    }
+    if peek64(grant_table + (fidx * grant_row) + 8) != peek64(handoff_caller) {
+      return -reason_permission
+    }
+    if r1 > 1 {
+      return -reason_argument
+    }
+    if peek64(grant_table + (fidx * grant_row) + 96) != 0 {
+      return -reason_argument
+    }
+    poke64(grant_table + (fidx * grant_row) + 96, r1 + 1)
+    return 0
+  }
+  if n == 21 {
+    // win_scale(grant, scale) (T8.15, emo-desktop A9.3): the fourth
+    // seam's other field — the surface's scale on the row, the
+    // compositor's walk to honor when it carries the buffer. Scale 1
+    // was the first accepted value; the values grow under it now
+    // (emo-desktop A16.4, EmoOS T10.4): an integer past one walks the
+    // buffer at that multiple, nearest neighbor, whole multiples only
+    // — a scale below 1 is the argument refusal, as is a fraction.
+    // The repaint a scale's change owes rides the move the caller
+    // pairs it with (the compositor's damage marks read the move's
+    // own ends), the pair the desktop's maximize speaks.
+    var sidx = grant_row_of(r0)
+    if sidx < 0 {
+      return -reason_argument
+    }
+    if peek64(grant_table + (sidx * grant_row) + 8) != peek64(handoff_caller) {
+      return -reason_permission
+    }
+    // the alpha's scale is the vocabulary's next (emo-desktop M30):
+    // an ARGB row's nearest-neighbor pair is not carried yet, and the
+    // strictness names it rather than walking the surface wrong
+    if peek64(grant_table + (sidx * grant_row) + 96) == 2 {
+      return -reason_argument
+    }
+    if r1 < 1 {
+      return -reason_argument
+    }
+    poke64(grant_table + (sidx * grant_row) + 104, r1)
+    return 0
+  }
+  if n == 33 {
+    // win_shape(grant, radius, softness) (emo-desktop M30, A30.2):
+    // the shape's word on the row — the radius and the softness the
+    // walk's mask and shadow wear, packed each one past its value.
+    // The toplevels' 10 and 16 are the defaults the rows carry unset;
+    // zero the radius is the bare rectangle, and a softness of zero
+    // is the mask alone. The shape binds at its declaration (the
+    // format's own rule): the second call is the argument refusal,
+    // whatever the values.
+    var shidx = grant_row_of(r0)
+    if shidx < 0 {
+      return -reason_argument
+    }
+    if peek64(grant_table + (shidx * grant_row) + 8) != peek64(handoff_caller) {
+      return -reason_permission
+    }
+    if r1 < 0 || r1 > 255 || r2 < 0 || r2 > 255 {
+      return -reason_argument
+    }
+    if peek64(grant_table + (shidx * grant_row) + 48) != 0 {
+      return -reason_argument
+    }
+    poke64(grant_table + (shidx * grant_row) + 48,
+      ((r1 + 1) << 16) | (r2 + 1))
+    return 0
+  }
+  if n == 70 {
+    // win_resize(grant, w, h) (emo-desktop M39, EmoOS T20.1): the
+    // toplevel's new run — the compositor's op 25 takes it, swaps the
+    // stack entry's run and size words, remaps the owner's table,
+    // marks the old rect and the new the damage, composes, and
+    // answers the win_new-shaped pair (the new base's frame number
+    // above the grant — the grant keeps its id; the surface's
+    // identity is its own). The size's bound is win_new's, and the
+    // event's packing pins the halves at sixteen bits each. The
+    // owner's own grant is the authority — the caller's space word
+    // the shim stages is the remap's table (the panel's cross-grant
+    // shape is the named follow-up, the per-pid space cells' own);
+    // which roles take a resize is the compositor's answer (the
+    // toplevels' own, the rest refused by their role — the caller
+    // names what it asked for).
+    if r0 == 0 || r1 < 1 || r2 < 1 || r1 > 65535 || r2 > 65535 ||
+       (r1 * r2) > 4194304 {
+      return -reason_argument
+    }
+    var rgidx = grant_row_of(r0)
+    if rgidx < 0 {
+      return -reason_argument
+    }
+    if peek64(grant_table + (rgidx * grant_row) + 8) !=
+       peek64(handoff_caller) {
+      return -reason_permission
+    }
+    var rslot = comp_slot_take()
+    if rslot < 0 {
+      return -reason_resource
+    }
+    var rseat = comp_slots + (rslot * comp_slot_bytes)
+    poke64(rseat, r0)
+    poke64(rseat + 8, r1)
+    poke64(rseat + 16, r2)
+    // The owner's table root (the shim stages the caller's space word
+    // at every ecall — the owner's own for this verb, the mapping the
+    // swap remaps).
+    poke64(rseat + 24, peek64(caller_space_cell))
+    println("g70 r0 ${r0} ${r1} ${r2} caller ${peek64(handoff_caller)} root ${peek64(caller_space_cell)}")
+    return route_win_resize - (32 * rslot)
+  }
+  if n == 22 {
+    // win_frame() (T8.15, emo-desktop A9.3): the frame callback (the
+    // fifth seam) — the caller parks, and the compositor's answer is
+    // the tick: the next composition's completion, the flush that put
+    // a frame on the display. virtio-gpu has no vblank; the
+    // compositor's composition is the machine's frame pulse, and this
+    // verb is the animation story's client side. No arguments: the
+    // callback rides the display's rhythm, not one surface's.
+    return route_win_frame
+  }
+  if n == 23 {
+    // desktop_version() (T8.15, emo-desktop A9.3): the fifth seam's
+    // other half — the stream is versioned, and this one word is the
+    // negotiation's anchor. The gate answers itself: the version is
+    // the protocol's, the front door's to state.
+    return 1
+  }
+  if n == 14 {
+    // win_close(grant) (T8.5): the buffer's release — the run's leaves
+    // out of the owner's table (T9.3), the run back to the allocator
+    // block by block, the row to the table. The owner is the gate's
+    // check (reason 3); an id the table does not hold is reason 4. The
+    // caller's space word rides the request as win_new's does — the
+    // mapping the close unmaps is the closer's own.
+    if r0 == 0 {
+      return -reason_argument
+    }
+    var idx = grant_row_of(r0)
+    if idx < 0 {
+      return -reason_argument
+    }
+    if peek64(grant_table + (idx * grant_row) + 8) != peek64(handoff_caller) {
+      return -reason_permission
+    }
+    poke64(gpu_args, r0)
+    poke64(gpu_args + 40, peek64(caller_space_cell))
+    return route_win_close
+  }
+  if n == 3 {
+    return route_process_spawn
+  }
+  if n == 24 {
+    // exec(name, nlen) (emo-desktop A11.1): the disk ELF's name — the
+    // program the filesystem holds, loaded into its own image and
+    // started as its own process. The name is judged like the
+    // filesystem's (inside one writable segment of the caller's own —
+    // the per-process check, the caller_table routing), copied into
+    // the exec page's cells inside this trap, and the request routed
+    // to the process service. One request at a time: the busy cell is
+    // held from this staging to the service's pickup, so a request
+    // staged behind a transaction in flight cannot overwrite the name
+    // the older one still waits to be served by — a second is the
+    // resource refusal, the fs's fifth-slot rule. A caller past the
+    // image cells' bound is the same refusal: its child could never be
+    // recorded.
+    if r1 < 1 || r1 > name_max {
+      return -reason_argument
+    }
+    var vn = check_read(r0, r1)
+    if vn != 0 {
+      return -vn
+    }
+    if peek64(handoff_caller) >= img_bound {
+      return -reason_resource
+    }
+    if peek64(exec_busy) != 0 {
+      return -reason_resource
+    }
+    copy_to(exec_name, r0, r1)
+    poke64(exec_nlen, r1)
+    poke64(execargs_use, 0)
+    poke64(execargs_elen, 0)
+    poke64(exec_busy, 1)
+    return route_process_exec
+  }
+  if n == 48 {
+    // exec_args(name, nlen, args, alen) (T1.4a): the name and the
+    // arguments text on the execargs page, the use flag naming the
+    // door the process service's pickup reads. T3.4 rides the envp
+    // pair (r4/r5) on the same page verb 54 uses, so the launcher's
+    // spawn and the shell's replace share one builder. The same busy
+    // cell — one exec at a time.
+    if r1 < 1 || r1 > name_max {
+      return -reason_argument
+    }
+    if r3 < 0 || r3 > execargs_cap {
+      return -reason_argument
+    }
+    if r5 < 0 || r5 > execargs_env_cap {
+      return -reason_argument
+    }
+    var vn2 = check_read(r0, r1)
+    if vn2 != 0 {
+      return -vn2
+    }
+    if r3 > 0 {
+      var va = check_read(r2, r3)
+      if va != 0 {
+        return -va
+      }
+    }
+    if r5 > 0 {
+      var ve2 = check_read(r4, r5)
+      if ve2 != 0 {
+        return -ve2
+      }
+    }
+    if peek64(handoff_caller) >= img_bound {
+      return -reason_resource
+    }
+    if peek64(exec_busy) != 0 {
+      return -reason_resource
+    }
+    copy_to(execargs_name, r0, r1)
+    poke64(execargs_nlen, r1)
+    if r3 > 0 {
+      copy_to(execargs_args, r2, r3)
+    }
+    poke64(execargs_alen, r3)
+    if r5 > 0 {
+      copy_to(execargs_env, r4, r5)
+    }
+    poke64(execargs_elen, r5)
+    poke64(execargs_use, 1)
+    poke64(exec_busy, 1)
+    return route_process_exec
+  }
+  if n == 54 {
+    // execve(name, nlen, args, alen, env, elen) (T1.4b3b): the
+    // in-place image replace. The name and both texts are staged like
+    // verb 48's; the use flag names the replace door, and the process
+    // service loads the image and calls the runtime's replace with the
+    // caller's own pid. The same busy cell serializes every exec door.
+    if r1 < 1 || r1 > name_max {
+      return -reason_argument
+    }
+    if r3 < 0 || r3 > execargs_cap {
+      return -reason_argument
+    }
+    if r5 < 0 || r5 > execargs_env_cap {
+      return -reason_argument
+    }
+    var vn3 = check_read(r0, r1)
+    if vn3 != 0 {
+      return -vn3
+    }
+    if r3 > 0 {
+      var va3 = check_read(r2, r3)
+      if va3 != 0 {
+        return -va3
+      }
+    }
+    if r5 > 0 {
+      var ve3 = check_read(r4, r5)
+      if ve3 != 0 {
+        return -ve3
+      }
+    }
+    var me6 = peek64(handoff_caller)
+    if me6 >= img_bound {
+      return -reason_resource
+    }
+    // The boot root carries the boot image, not an exec record: its
+    // cell is zero, and the replace's reap reads exactly that cell
+    // (`image_home` no-ops) before the new image's build writes the
+    // fresh record. A process with a slot may replace itself; the
+    // record's presence is not the door's condition.
+    if peek64(exec_busy) != 0 {
+      return -reason_resource
+    }
+    copy_to(execargs_name, r0, r1)
+    poke64(execargs_nlen, r1)
+    if r3 > 0 {
+      copy_to(execargs_args, r2, r3)
+    }
+    poke64(execargs_alen, r3)
+    if r5 > 0 {
+      copy_to(execargs_env, r4, r5)
+    }
+    poke64(execargs_elen, r5)
+    poke64(execargs_use, 2)
+    poke64(exec_busy, 1)
+    return route_process_exec
+  }
+  if n == 55 {
+    // pipe_bind(rfd, wfd) (EmoOS plan B, T1.5): two fresh ends of a
+    // new pipe, bound to the caller's fds — the library picked the
+    // numbers, and the pairs are its own allocation. The process
+    // service makes the pipe and drops whatever old bindings the two
+    // fds carried (an exec's stale high fd, a fork's inherited end
+    // the library has since reused).
+    if r0 < 0 || r0 > 15 || r1 < 0 || r1 > 15 || r0 == r1 {
+      return -reason_argument
+    }
+    var pme = peek64(handoff_caller)
+    if pme >= pipe.pipe_pid_bound {
+      return -reason_resource
+    }
+    pipe.pipe_stage(pme, pipe.pipe_op_bind, r0, r1, 0, 0, 0)
+    return route_pipe_bind
+  }
+  if n == 56 {
+    // pipe_read(fd, buf, cap): the ring's bytes into the caller's
+    // buffer, blocking on an empty ring a writer may still fill, and
+    // answering 0 the moment no writer is left. The caller's own
+    // table walks the buffer, its space word staged with the request.
+    if r0 < 0 || r0 > 15 {
+      return -reason_argument
+    }
+    if r2 < 0 || r2 > stage_cap {
+      return -reason_argument
+    }
+    var vpr = check_write(r1, r2)
+    if vpr != 0 {
+      return -vpr
+    }
+    var pme2 = peek64(handoff_caller)
+    if pme2 >= pipe.pipe_pid_bound {
+      return -reason_resource
+    }
+    pipe.pipe_stage(pme2, pipe.pipe_op_read, r0, 0, r1, r2,
+      peek64(caller_space_cell))
+    return route_pipe_read
+  }
+  if n == 57 {
+    // pipe_probe(fd): is this descriptor a pipe end? 0 no, 1 the read
+    // end, 2 the write end. The library asks once per fd and caches
+    // the answer — the fresh image after an exec asks about the low
+    // ends its predecessor redirected. The gate answers itself: one
+    // peek of the binding map, no service between.
+    if r0 < 0 || r0 > 15 {
+      return -reason_argument
+    }
+    var ppv = pipe.pipe_binding(peek64(handoff_caller), r0)
+    if (ppv & pipe.pipe_bind_mask) == 0 {
+      return 0
+    }
+    if (ppv & pipe.pipe_bind_mask) == pipe.pipe_bind_read {
+      return 1
+    }
+    return 2
+  }
+  if n == 58 {
+    // pipe_write(fd, buf, len): the caller's bytes into the ring, what
+    // its room takes this pass (the partial answer POSIX gives past a
+    // buffer), and the broken pipe once no reader is left. A full
+    // ring parks the writer; a read or a reader's close serves it.
+    if r0 < 0 || r0 > 15 {
+      return -reason_argument
+    }
+    if r2 < 0 || r2 > stage_cap {
+      return -reason_argument
+    }
+    var vpw = check_read(r1, r2)
+    if vpw != 0 {
+      return -vpw
+    }
+    var pme3 = peek64(handoff_caller)
+    if pme3 >= pipe.pipe_pid_bound {
+      return -reason_resource
+    }
+    pipe.pipe_stage(pme3, pipe.pipe_op_write, r0, 0, r1, r2,
+      peek64(caller_space_cell))
+    return route_pipe_write
+  }
+  if n == 59 {
+    // pipe_dup(oldfd, newfd): the pipe end the old fd names, the new
+    // fd's — the old binding at newfd dropped first. The library has
+    // already dropped whatever file the new fd held; the pipe's own
+    // tables are the kernel's.
+    if r0 < 0 || r0 > 15 || r1 < 0 || r1 > 15 {
+      return -reason_argument
+    }
+    var pme4 = peek64(handoff_caller)
+    if pme4 >= pipe.pipe_pid_bound {
+      return -reason_resource
+    }
+    pipe.pipe_stage(pme4, pipe.pipe_op_dup, r0, r1, 0, 0, 0)
+    return route_pipe_dup
+  }
+  if n == 60 {
+    // pipe_close(fd): one end's holder gone. The last writer's close
+    // is the readers' EOF, the last reader's the writers' broken
+    // pipe — the service wakes each.
+    if r0 < 0 || r0 > 15 {
+      return -reason_argument
+    }
+    var pme5 = peek64(handoff_caller)
+    if pme5 >= pipe.pipe_pid_bound {
+      return -reason_resource
+    }
+    pipe.pipe_stage(pme5, pipe.pipe_op_close, r0, 0, 0, 0, 0)
+    return route_pipe_close
+  }
+  if n == 69 {
+    // pipe_watch(fd) (emo-desktop M38): the caller becomes the pipe's
+    // one watch — every write that lands bytes in the ring the fd
+    // reads posts a ready event the input service answers for the
+    // caller's held reads. The fd must be a read end; the latest
+    // arming names the pipe; the watch clears when the watched end
+    // drops.
+    if r0 < 0 || r0 > 15 {
+      return -reason_argument
+    }
+    var pme6 = peek64(handoff_caller)
+    if pme6 >= pipe.pipe_pid_bound {
+      return -reason_resource
+    }
+    pipe.pipe_stage(pme6, pipe.pipe_op_watch, r0, 0, 0, 0, 0)
+    return route_pipe_watch
+  }
+  if n == 61 {
+    // kill(pid, sig) (EmoOS plan B, T1.6): one pending bit raised on
+    // the target (or on every member of the group), delivered at its
+    // next resume. A positive pid names a process, 0 the caller's own
+    // group, a negative one the group it names; the authority is the
+    // caller's own body, its child, or a group it carries. Signal 0 is
+    // the permission probe: nothing is raised. The vocabulary is the
+    // gate's — a signal outside it is the argument refusal.
+    if r1 < 0 || r1 > 31 {
+      return -reason_argument
+    }
+    if r1 != 0 {
+      if sig.sig_slot_of(r1) < 0 {
+        return -reason_argument
+      }
+    }
+    var kme = peek64(handoff_caller)
+    if kme >= proc_bound {
+      return -reason_resource
+    }
+    var kmine = pgid_of(kme)
+    if r0 < 0 {
+      var kg = -r0
+      if group_ok(kg, kme, kmine) == false {
+        return -reason_permission
+      }
+      if r1 != 0 {
+        group_raise(kg, r1)
+      }
+      return 0
+    }
+    if r0 == 0 {
+      if r1 != 0 {
+        group_raise(kmine, r1)
+      }
+      return 0
+    }
+    if r0 >= proc_bound {
+      return -reason_argument
+    }
+    var kt = r0
+    var kok = kt == kme
+    if peek64(parent_for + (kt * 8)) == kme {
+      kok = true
+    }
+    if pgid_of(kt) == kmine {
+      kok = true
+    }
+    if kok == false {
+      return -reason_permission
+    }
+    if r1 != 0 {
+      sig.sig_raise(kt, r1)
+    }
+    return 0
+  }
+  if n == 62 {
+    // sig_action(sig, disp) (T1.6): the disposition — 0 the default,
+    // 1 ignored, an address a handler inside one of the caller's
+    // executable segments. Answers the old one. SIGKILL cannot be
+    // caught or ignored, the machine's own law: its number is refused.
+    if sig.sig_slot_of(r0) < 0 {
+      return -reason_argument
+    }
+    if r0 == sig.sig_kill {
+      return -reason_argument
+    }
+    if r1 != 0 && r1 != 1 {
+      if exec_addr_ok(peek64(handoff_caller), r1) == false {
+        return -reason_argument
+      }
+    }
+    var sme = peek64(handoff_caller)
+    if sme >= proc_bound {
+      return -reason_resource
+    }
+    var sold = sig.sig_disp_of(sme, r0)
+    sig.sig_disp_set(sme, r0, r1)
+    return sold
+  }
+  if n == 63 {
+    // sig_mask(how, set) (T1.6): how 0 blocks the set's signals, 1
+    // unblocks them, 2 replaces the mask whole; answers the old mask.
+    // The bits are the signal numbers (bit 2 is SIGINT). SIGKILL's
+    // bit is dropped silently — the standard's own law — and a signal
+    // outside the vocabulary with it.
+    if r0 < 0 || r0 > 2 {
+      return -reason_argument
+    }
+    var mme = peek64(handoff_caller)
+    if mme >= proc_bound {
+      return -reason_resource
+    }
+    var mold = sig.sig_mask_of(mme)
+    var mnext = mold
+    if r0 == 0 {
+      mnext = mold | r1
+    }
+    if r0 == 1 {
+      mnext = mold - (mold & r1)
+    }
+    if r0 == 2 {
+      mnext = r1
+    }
+    mnext = mnext & sig_known_mask()
+    mnext = mnext - (mnext & (1 << sig.sig_kill))
+    sig.sig_mask_set(mme, mnext)
+    return mold
+  }
+  if n == 64 {
+    // sig_return() (T1.6): the trampoline's verb — the slot's saved
+    // frame goes back into the caller's own, the mask with it. The
+    // answer is the shim's special -105: the frame it just restored
+    // resumes as it stands, no answer into a0, no sepc bump. Outside
+    // a handler there is nothing to return to, the argument refusal.
+    var rme = peek64(handoff_caller)
+    if rme >= proc_bound {
+      return -reason_resource
+    }
+    var rframe = peek64(sig.sig_frame)
+    var rslot = peek64(sig.sig_slot_cell)
+    if sig.sig_return(rframe, rslot, rme) == false {
+      return -reason_argument
+    }
+    return -105
+  }
+  if n == 65 {
+    // sig_pending(): the caller's pending word, the signals a mask or
+    // a running handler still holds back.
+    return sig.sig_pending_of(peek64(handoff_caller))
+  }
+  if n == 25 {
+    // win_minimize(grant) (emo-desktop A16.3, EmoOS T10.3): the
+    // toplevel off the walk's eye — the compositor marks the pixels
+    // the hide unmakes, keeps the entry (the restore's memory), and
+    // lets the focus fall. The owner is the gate's check, as the
+    // stack's other verbs'; the role's (a toplevel's alone) and the
+    // already-hidden's are the compositor's answers.
+    if r0 == 0 {
+      return -reason_argument
+    }
+    var midx = grant_row_of(r0)
+    if midx < 0 {
+      return -reason_argument
+    }
+    if peek64(grant_table + (midx * grant_row) + 8) != peek64(handoff_caller) {
+      return -reason_permission
+    }
+    var mslot = comp_slot_take()
+    if mslot < 0 {
+      return -reason_resource
+    }
+    var mseat = comp_slots + (mslot * comp_slot_bytes)
+    poke64(mseat, r0)
+    return route_win_minimize - (32 * mslot)
+  }
+  if n == 26 {
+    // win_desk_open(pid) (emo-desktop A16.3, EmoOS T10.3): the dock
+    // tile's word — the window owned by that pid raised to the top,
+    // the hidden one unhidden first, and named the focused one. The
+    // grant the argument is not: the desktop names its apps by pid
+    // (its own bookkeeping), and the authority is not the owner's but
+    // the desktop's — the caller must own a panel, a check the
+    // stack's knowledge and so the compositor's to make. No check
+    // here beyond the pid's shape; the compositor refuses what the
+    // stack does not hold.
+    if r0 < 1 {
+      return -reason_argument
+    }
+    var dslot = comp_slot_take()
+    if dslot < 0 {
+      return -reason_resource
+    }
+    var dseat = comp_slots + (dslot * comp_slot_bytes)
+    poke64(dseat, r0)
+    return route_win_desk_open - (32 * dslot)
+  }
+  if n == 30 {
+    // win_workspace(grant, ws) (emo-desktop M27, EmoOS T13.2): the
+    // caller's toplevel carries another desk. The owner's check the
+    // stack's other verbs', the id's and the desk's bounds the shape's
+    // own; which entry the grant names, that it is a toplevel and the
+    // move's pixels are the compositor's answers.
+    if r0 == 0 || r1 < 0 || r1 >= comp_desks {
+      return -reason_argument
+    }
+    var wx = grant_row_of(r0)
+    if wx < 0 {
+      return -reason_argument
+    }
+    if peek64(grant_table + (wx * grant_row) + 8) != peek64(handoff_caller) {
+      return -reason_permission
+    }
+    var wslot = comp_slot_take()
+    if wslot < 0 {
+      return -reason_resource
+    }
+    var wseat = comp_slots + (wslot * comp_slot_bytes)
+    poke64(wseat, r0)
+    poke64(wseat + 8, r1)
+    return route_win_workspace - (32 * wslot)
+  }
+  if n == 31 {
+    // desk_show(ws) (emo-desktop M27, EmoOS T13.2): the shell's switch.
+    // The desk's bounds the shape's own here; the panel authority is
+    // the compositor's, the desktop's open's own check — an app's
+    // switch is "not writable", the shell's strip the one layer above
+    // the windows.
+    if r0 < 0 || r0 >= comp_desks {
+      return -reason_argument
+    }
+    var sslot = comp_slot_take()
+    if sslot < 0 {
+      return -reason_resource
+    }
+    var sseat = comp_slots + (sslot * comp_slot_bytes)
+    poke64(sseat, r0)
+    return route_desk_show - (32 * sslot)
+  }
+  if n == 32 {
+    // desk_workspace() (emo-desktop M27, EmoOS T13.2): the query — no
+    // arguments, no seat; the compositor answers the packed word, the
+    // active desk in the low byte and the occupancy mask above it.
+    return route_desk_workspace
+  }
+  if n == 27 || n == 28 {
+    return notify_dispatch(n, r0, r1, r2, r3)
+  }
+  if n == 29 {
+    return rtc_seconds()
+  }
+  if n == 46 {
+    // arena_info(): the caller's arena, base in the high 32 bits and
+    // end in the low; 0 for a process with none (the boot pass).
+    var me2 = peek64(handoff_caller)
+    if me2 >= arena_bound {
+      return 0
+    }
+    return peek64(arena_for + (me2 * 8))
+  }
+  if n == 47 {
+    // arena_grow(bytes) (T1.3v): the arena extends past its run — the
+    // blocks taken, mapped at the pages after the cell's end, the rows
+    // the death reclaim walks home; the answer is the new end's page.
+    return space.grow(peek64(handoff_caller), peek64(caller_space_cell), r0)
+  }
+  if n == 68 {
+    // The allocator's ledger (EmoOS T18.3): the two counters packed,
+    // taken above given — the gate's own, no service between. The desk
+    // pass's minute turn is the reader, its println the printer: the
+    // line rides the console's stager like every console line, the raw
+    // uart print's tearing kept out of the steady state.
+    return frames.ledger()
+  }
+  if n == 71 {
+    // poweroff() (emo-desktop M40, EmoOS T-48): the desktop's power-off
+    // — the machine ends through the root's own exit route (the DMA
+    // proof and the frames account, then the SBI poweroff). The
+    // authority is the panel's owner (the shell's line and the Control
+    // Center), the root pass, or the focused surface's owner (the
+    // window the user's keyboard is in); a background caller is the
+    // permission refusal. The root's own exit (verb 0, pid 1) is the
+    // older road to the same route.
+    if power_writer_ok(peek64(handoff_caller)) == false {
+      return -reason_permission
+    }
+    return route_poweroff
+  }
+  if n == 72 {
+    // win_stack(buf, cap) (emo-desktop M39's A39.3, EmoOS T20.2): the
+    // stack's export to the shell — 64-byte records of the live
+    // entries (grant, pid, absolute x/y, painted w/h, role, flags),
+    // answered by the gate itself from the compositor page's state.
+    return stack_export(r0, r1)
+  }
+  if n == 49 {
+    // getpid() (T1.4b1): the caller's own number.
+    return peek64(handoff_caller)
+  }
+  if n == 50 {
+    // setpgid(pid, pgid): the target 0 is the caller, the group 0 the
+    // target; the caller may name itself or its child, the parent
+    // cell's authority the process service's own.
+    var me3 = peek64(handoff_caller)
+    var target = r0
+    if target == 0 {
+      target = me3
+    }
+    var group = r1
+    if group == 0 {
+      group = target
+    }
+    if target < 1 || target >= pgid_bound || group < 0 || group >= pgid_bound {
+      return -reason_argument
+    }
+    if target != me3 {
+      if peek64(parent_for + (target * 8)) != me3 {
+        return -reason_permission
+      }
+    }
+    poke8(pgid_base + target, group.to_byte())
+    return 0
+  }
+  if n == 51 {
+    // getpgid(pid): the group the process carries, its own when the
+    // cell is clear; the same authority as setpgid's.
+    var me4 = peek64(handoff_caller)
+    var target2 = r0
+    if target2 == 0 {
+      target2 = me4
+    }
+    if target2 < 1 || target2 >= pgid_bound {
+      return -reason_argument
+    }
+    if target2 != me4 {
+      if peek64(parent_for + (target2 * 8)) != me4 {
+        return -reason_permission
+      }
+    }
+    var g = peek8(pgid_base + target2).to_int64()
+    if g == 0 {
+      g = target2
+    }
+    return g
+  }
+  if n == 52 {
+    // fork() (T1.4b2): the caller's saved context and the child's
+    // resume entry, judged against the caller's own image — the entry
+    // must sit in an executable segment. Only an exec'd image forks
+    // (its segments and handoff page are per-image; the boot image's
+    // passes share writable pages no copy can restore). The process
+    // service clones the image, stack and arena and starts the child
+    // at the entry; the same busy cell serializes the door with the
+    // execs.
+    var mef = peek64(handoff_caller)
+    if mef >= img_bound {
+      return -reason_argument
+    }
+    var recf = peek64(img_for + (mef * 8))
+    if recf == 0 {
+      return -reason_argument
+    }
+    if r0 <= 0 || r0 >= 0x88000000 {
+      return -reason_argument
+    }
+    var rows = peek64(recf)
+    var ok = false
+    var fi = 0
+    while fi < rows {
+      var fs = recf + 8 + (fi * 24)
+      var fst = peek64(fs)
+      var fen = peek64(fs + 8)
+      var fpf = peek64(fs + 16)
+      if r1 >= fst && r1 < fen {
+        if (fpf & flag_x) != 0 {
+          ok = true
+        }
+      }
+      fi = fi + 1
+    }
+    if ok == false {
+      return -reason_argument
+    }
+    if peek64(exec_busy) != 0 {
+      return -reason_resource
+    }
+    poke64(fork_sp_cell, r0)
+    poke64(fork_entry_cell, r1)
+    poke64(fork_use_cell, 1)
+    poke64(exec_busy, 1)
+    return route_process_exec
+  }
+  if n == 4 {
+    // wait(pid) (T1.4b2): a positive pid the child named, 0 or a
+    // negative one any child of the caller's; the answer is the
+    // child's pid and exit code packed.
+    var me = peek64(handoff_caller)
+    if me >= proc_bound {
+      return -reason_resource
+    }
+    if r0 == me {
+      return -reason_argument
+    }
+    if r0 > 0 && r0 < 2 {
+      return -reason_argument
+    }
+    poke64(wait_for + (me * 8), r0)
+    return route_process_wait
+  }
+  if n == 0 {
+    var me = peek64(handoff_caller)
+    if me == 1 {
+      return route_poweroff
+    }
+    if me < proc_bound {
+      // the exit's status (T1.6): the POSIX word the wait answers —
+      // the code above the low byte, the byte 0 for an exit (a
+      // signal death's status, the signal's number, is the shim's
+      // own write)
+      poke64(exit_for + (me * 8), r0 << 8)
+    }
+    return route_process_exit
+  }
+  if n == 5 {
+    return route_heap_gone
+  }
+  if n == 34 {
+    // clip_set(buf, len) (emo-desktop M34, EmoOS T15.1): the caller's
+    // bytes replace the clipboard whole. The writer is the focused
+    // surface's owner — the app the stream's copy key reaches — and
+    // the buffer is judged like every pointer argument; the length's
+    // bound is the page's.
+    if r1 < 0 || r1 > clip_cap {
+      return -reason_argument
+    }
+    var vcl = check_read(r0, r1)
+    if vcl != 0 {
+      return -vcl
+    }
+    if clip_writer_ok(peek64(handoff_caller)) == false {
+      return -reason_permission
+    }
+    copy_to(clip_page, r0, r1)
+    poke64(comp_clip_len, r1)
+    return 0
+  }
+  if n == 35 {
+    // clip_get(buf, cap) (emo-desktop M34, EmoOS T15.1): as many of
+    // the clipboard's bytes as fit land at buf, the answer the count.
+    // Reading is any process's — a paste is the focused app's by the
+    // stream's routing, and the bytes are no secret; the writer's
+    // check is the write's own.
+    if r1 < 0 {
+      return -reason_argument
+    }
+    var clen = peek64(comp_clip_len)
+    var cget = clen
+    if cget > r1 {
+      cget = r1
+    }
+    var vcg = check_write(r0, cget)
+    if vcg != 0 {
+      return -vcg
+    }
+    copy_from(r0, clip_page, cget)
+    return cget
+  }
+  return -reason_unknown
+}

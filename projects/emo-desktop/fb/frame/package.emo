@@ -1,0 +1,10 @@
+package {
+  name = "emo/ui_fb_frame"
+  version = "0.1.0"
+  targets = ["c", "wasm", "riscv64"]
+
+  deps {
+    "emo/ui" = "0.1.0"
+    "emo/ui_fb" = "0.1.0"
+  }
+}

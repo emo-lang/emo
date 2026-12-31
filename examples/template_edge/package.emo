@@ -1,0 +1,10 @@
+package {
+  name = "emo/template_edge"
+  version = "0.1.0"
+  targets = ["c", "wasm"]
+
+  deps {
+    "json" = "0.1.0"
+    "template" = "0.1.0"
+  }
+}

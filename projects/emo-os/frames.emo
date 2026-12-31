@@ -1,0 +1,730 @@
+// The physical frame allocator (T5.3): the kernel's raw memory, managed
+// the way the README decides it — Int64 addresses, peek/poke, bit masks;
+// no value of the language ever points into it. The region is the free
+// RAM between the kernel image's end and the tick ring at 0x87000000,
+// handed out in blocks of 64 KiB — sixteen frames of the architecture's
+// 4 KiB page, the quantum a process's arena and a user process's stack
+// each take. The structure is a freelist: a free block's first word
+// links to the next, the head rides this module's own page, and a
+// claimed bitmap beside it makes a give strict — a base that is not a
+// claimed block of this region is a kernel bug, and the machine ends
+// loudly rather than corrupt the list. Beside the blocks, since T6.1,
+// single frames: the page tables' unit, split off a block sixteen at a
+// time onto their own freelist on the same page.
+//
+// The screen carve (T8.2): display memory is the kernel's to hand out,
+// and the carve is the one allocation bigger than a block — a fixed
+// 4 MiB cut at the region's top, never on the freelist (the boot loop
+// bounds at the region's end, which now sits at the carve's base). The
+// size is the assessment's decision point: the resolution baseline is
+// 1024×768 XRGB8888 — a 3 MiB buffer — and the carve is the floor of
+// the assessment's 4–8 MiB range, the buffer with a MiB beside it. The
+// hand below answers the whole carve once: the first full-screen pass's
+// grant, refused after — a second claimant is the process service's
+// resource refusal, before anything is staged. The base is named by
+// its physical address (the identity a pass runs it at, the number the
+// display's device will scan out); the hand answers the kernel's
+// address, the allocator's currency, and the kernel reads the same RAM
+// at its high alias like any RAM below the board's top.
+//
+// Every address here is a kernel address (T6.1): the kernel lives in
+// Sv39's high half, where every byte of the machine sits at its
+// physical address plus koff, so the region's bounds, the links, and
+// the answers are all high-half aliases — what the kernel's own loads
+// and stores reach. The physical address is the same number without
+// the offset; sv39.emo's leaf entries carry that.
+//
+// Who calls: the runtime's spawn and its reaper, through the block
+// hooks the boot stub parks (every arena a spawn claims and every user
+// process's stack, given back at the death), the process service,
+// which takes each user pass's stack before it spawns, and sv39.emo,
+// which takes a frame for every table it builds. Every def here is
+// fully typed over raw words — a native body, nothing allocated —
+// because the hooks run inside the scheduler's masked regions and the
+// report runs inside the trap.
+
+const koff = -274877906944 // 0xFFFFFFC000000000: the high half's base
+const page = koff + 0x87003000
+const head = page // the freelist's head: a free block's base, 0 = none
+const free = page + 8 // blocks on the list
+const total = page + 16 // blocks the region holds
+const lo = page + 24 // the region's base, block-aligned
+const hi = page + 32 // the region's end
+const taken = page + 40 // takes so far
+const given = page + 48 // gives so far
+const claimed = page + 64 // the claimed bitmap: one bit per block, 32 words
+const frame_head = page + 320 // the frame freelist's head: a free frame, 0 = none
+const frame_free = page + 328 // frames on that list
+const frame_split = page + 336 // blocks split into frames so far
+const block = 65536
+const frame = 4096
+
+// The arena's run (T8.9): a child's arena is a contiguous run of
+// blocks, claimed in one take_run at the spawn, mapped whole by the
+// build, walked home block by block at the death — each slot keeps
+// its own base and end, so the walk never asks how long a run was
+// meant to be. The length is the spawn's, and there are three:
+//
+// The services' run — what the stub parks in the runtime's
+// emo_arena_run_len (runtime.S) — is the kernel's own green processes'
+// arena: the drivers and services, whose live data is a few tuples.
+// Four blocks is A11.1's value, the one the fs service's per-sector
+// tuples asked for and every service has run in since. The display
+// driver's traffic is the exception (below).
+//
+// The display driver's run (emo-desktop M36's session, the arena's own
+// report): the driver answers every composition's flush and writes
+// every window's close and creation row — a message per request, each
+// copied into its arena and never handed back — so four blocks died
+// after a few hundred frames of a manual session, and the compositor
+// waiting the lost reply wedged the machine (the driver has no
+// supervisor, and the deadlock has no timeout to break it). Thirty-two
+// blocks carries a session's traffic; the budget is a bound, not a
+// guarantee — the value kind's message is the runtime's to reclaim.
+const display_arena_run = 32
+const comp_arena_run = 48
+//
+// A user pass's run is the process service's to set: it pokes the
+// runtime's word through arena_len_cell before the spawn and puts the
+// services' value back after (arena_run_set below; one gate
+// transaction runs at a time, so the word is never read between).
+// The measure that sized it is the machine's own (emo-desktop A17.4's
+// bring-up, CHECK.md 2026-11-10): a pass that builds a strike has
+// spent 793–862 KiB by its first present — the face's parse and the
+// rasterizer's work box every Int64 they push or index by, and a boxed
+// cell was then a value kind no count gave back to a bump arena (the
+// kinds count since 2026-12-20, TOFIX T-14: a box or a built String is
+// born with a claim the frame's pool holds to the statement's
+// boundary; the run's size stands as it was measured, unmeasured
+// against the counting runtime).
+// Sixteen blocks (1 MiB) left a windowed app ~200 KiB after its
+// strike, and the terminal's first commands spent it (the user's
+// report, 2026-12-08: `user heap 18 gone: free 0K of 1024K` after an
+// `ls`'s 148-byte drain). Thirty-two blocks (2 MiB) is the run now:
+// the first attempt at 32 failed on the third resident's image take
+// (`take_run 127 no: 391 66`) before the kernel heap's lever, and
+// A14.3/A38.1's 437-block give-back is the room it lacked. Sixty-four
+// stays unmeasured. The lever is the region's run fragmentation and
+// the 127-block image run, not this constant.
+const arena_run = 4
+const user_arena_run = 32
+// The runtime's emo_arena_run_len, by address: the stub parks it here
+// after boot() clears the page, and arena_run_set writes through it.
+const arena_len_cell = page + 344
+// The take hooks' cells (EmoOS T18.3): the pointer to the runtime's
+// take-hook word, and the two entries the stub stashes beside it —
+// the buddy's take_run and the compositor seat's own — the bracket's
+// copy moves one or the other into the runtime's word.
+const arena_hook_cell = page + 352
+const buddy_take_stash = page + 360
+const comp_take_stash = page + 368
+const comp_seat_base_cell = page + 376
+// The screen carve (T8.2, T9.1): the region's end moved down to the
+// carve's base — the carve, 8 MiB, is the memory between the two, the
+// kernel's to hand out whole and once (the hand below) — the 1080p
+// frame's 7.91 MiB with the cursor plane's last 64 KiB past it, grown
+// downward from the fixed cells at 0x87000000, which none of it moves.
+const screen_base = 0x86800000 // physical: the carve's base, 2 MiB-aligned
+const screen_size = 0x800000 // 8 MiB: the mode's frame, the sprite's tail
+// The hand's one-shot word: 0 = the carve held. It sits in the gap
+// before the claimed bitmap — its old word, page + 152, was past the
+// bitmap's eight words until A11.1 grew the bitmap to 32, and since
+// then was the bitmap's own word for blocks 704 to 767: the hand
+// marked block 704 claimed, and a give of that block would have
+// cleared the hand.
+const screen_flag = page + 56
+const region_end = koff + screen_base
+const uart = koff + 0x10000000
+
+// Build the freelist at boot: the region runs from the image's end
+// (the boot stub passes `__emo_bss_end`, rounded up to a block) to the
+// screen carve's base (T8.2 — the tick ring's page sits above the
+// carve, both outside the region), pushed top down so the first take
+// answers the lowest block. An image grown past the region leaves an
+// empty allocator — the first spawn is the loud end, the process
+// table's ceiling in memory.
+def boot(bss_end Int64) Void {
+  var p = page
+  while p < page + 4096 {
+    poke64(p, 0)
+    p = p + 8
+  }
+  var base = ((bss_end + block - 1) / block) * block
+  poke64(lo, base)
+  poke64(hi, region_end)
+  var b = region_end - block
+  var n = 0
+  var seated = 0
+  while b >= base {
+    if seated < comp_arena_run {
+      // the compositor's seat (EmoOS T18.3): the region's top blocks
+      // claimed whole at the boot, outside the freelist — the churn's
+      // fragmentation never reaches the machine's busiest process,
+      // and the apps' image runs never lose their run to it
+      var idx = (b - peek64(lo)) / block
+      var w = claimed + ((idx / 64) * 8)
+      poke64(w, peek64(w) | (1 << (idx % 64)))
+      if seated == comp_arena_run - 1 {
+        poke64(comp_seat_base_cell, b)
+      }
+      seated = seated + 1
+    } else {
+      poke64(b, peek64(head))
+      poke64(head, b)
+      n = n + 1
+    }
+    b = b - block
+  }
+  poke64(free, n)
+  poke64(total, n + seated)
+  poke64(taken, seated)
+  dump()
+}
+
+// The base of a free block, or 0 when the region is spent. O(1): pop
+// the head, claim the block's bit, count both.
+def take() Int64 {
+  var b = peek64(head)
+  if b == 0 {
+    // The spent region, loud (the region's eyes): a take that answers
+    // zero is the root arena's growth failing or a spawn's stack —
+    // the one line the exhaustion's reader needs beside the map.
+    put(116) // t
+    put(97) // a
+    put(107) // k
+    put(101) // e
+    put(32)
+    put(110) // n
+    put(111) // o
+    put(58) // :
+    put(32)
+    dec(peek64(free))
+    put(10)
+    return 0
+  }
+  poke64(head, peek64(b))
+  poke64(free, peek64(free) - 1)
+  poke64(taken, peek64(taken) + 1)
+  var i = (b - peek64(lo)) / block
+  poke64(claimed + ((i / 64) * 8), peek64(claimed + ((i / 64) * 8)) | (1 << (i % 64)))
+  return b
+}
+
+// A block outside a physical range (EmoOS plan B, T1.5's fork): the
+// child's stack is mapped at its own physical identity — the trap
+// anchor's address — and the parent's virtual arena range (its run and
+// the grown blocks past it) may cover the block the freelist would
+// hand out, so the identity and the parent's copy would claim one page
+// differently. The first free block outside [from_pa, to_pa) is
+// unlinked and claimed, `take`'s bookkeeping otherwise. The answer is
+// 0 when every free block lies inside the range.
+def take_outside(from_pa Int64, to_pa Int64) Int64 {
+  var prev = 0
+  var b = peek64(head)
+  while b != 0 {
+    var next = peek64(b)
+    var pa = b - koff
+    if pa < from_pa || pa >= to_pa {
+      if prev == 0 {
+        poke64(head, next)
+      } else {
+        poke64(prev, next)
+      }
+      var i = (b - peek64(lo)) / block
+      var w = claimed + ((i / 64) * 8)
+      poke64(w, peek64(w) | (1 << (i % 64)))
+      poke64(free, peek64(free) - 1)
+      poke64(taken, peek64(taken) + 1)
+      return b
+    }
+    prev = b
+    b = next
+  }
+  return 0
+}
+
+// A block goes home. Strict: the base must be a claimed block of this
+// region — anything else is a kernel bug (a double give, a base the
+// allocator never handed out), and the machine ends loudly rather than
+// link a foreign block into the list.
+//
+// The one translation (T6.1): a user pass runs on the identity alias
+// of its blocks — the kernel's table maps the RAM at its physical
+// addresses for U-mode until the per-process tables (T6.2) — so the
+// reaper names a dead pass's stack by the address the pass ran on, a
+// physical one; a physical base becomes the kernel's here, and the
+// checks below then judge it like any other.
+def give(base Int64) Void {
+  var b = base
+  if b >= 0 {
+    b = b + koff
+  }
+  // the compositor's seat (EmoOS T18.3): the seat's blocks stay out of
+  // the freelist — the death's walk home answers the seat's range and
+  // leaves it claimed for the next instance. The walk's addresses and
+  // the parked base are both the kernel's alias (negatives here), so
+  // the range compares in that space alone — a koff on top would push
+  // the window out of every address's reach.
+  var sb = peek64(comp_seat_base_cell)
+  var in_seat = sb != 0 && b >= sb && b < sb + comp_arena_run * block
+  if !in_seat {
+    if b % block != 0 {
+      die()
+    }
+    if b < peek64(lo) {
+      die()
+    }
+    if b >= peek64(hi) {
+      die()
+    }
+    var i = (b - peek64(lo)) / block
+    var w = claimed + ((i / 64) * 8)
+    var bit = 1 << (i % 64)
+    if (peek64(w) & bit) == 0 {
+      die()
+    }
+    poke64(w, peek64(w) ^ bit)
+    poke64(b, peek64(head))
+    poke64(head, b)
+    poke64(free, peek64(free) + 1)
+    poke64(given, peek64(given) + 1)
+  }
+}
+
+// Is this address a claimed block of the region? The fork's judgment
+// (T1.4b2): the caller's saved stack must name one of the allocator's
+// blocks, so a wild sp refuses instead of copying a trap. The address
+// arrives physical (the user's) or as the kernel's alias.
+def owns(base Int64) Bool {
+  var b = base
+  if b >= 0 {
+    b = b + koff
+  }
+  if b < peek64(lo) || b >= peek64(hi) {
+    return false
+  }
+  if b % block != 0 {
+    return false
+  }
+  var i = (b - peek64(lo)) / block
+  return (peek64(claimed + ((i / 64) * 8)) & (1 << (i % 64))) != 0
+}
+
+// How many blocks are free right now — the process service's test that
+// a pass's two blocks (stack and arena) are both there before it
+// spawns, so a spawn the allocator cannot back is a refusal the caller
+// sees, not a machine the allocator ends.
+def spare() Int64 {
+  return peek64(free)
+}
+
+// A user pass's run, for the callers in other modules (a const does
+// not cross a module on this target): the process service's spare
+// test rides it — a spawn backs its stack and this run or is refused.
+def user_run() Int64 {
+  return user_arena_run
+}
+
+// The run this spawn can honestly back: the user run, or the map's
+// largest free run when the desktop's apps have fragmented it below
+// the profile's length. A child's heap may be smaller than the
+// profile's; the exec that follows starts from the same fit.
+def user_run_fit() Int64 {
+  const l = largest()
+  if l < user_arena_run {
+    return l
+  }
+  return user_arena_run
+}
+
+// The three settings of the runtime's run word. A user pass's spawn
+// brackets itself with them: its own run before, the services' back
+// after — the runtime reads the word inside the spawn, twice (the
+// take's length and the arena's end), and nowhere else. The display
+// driver's spawn borrows the same bracket with its own length.
+def arena_for_user() Void {
+  poke64(peek64(arena_len_cell), user_arena_run)
+}
+
+def arena_for_user_run(n Int64) Void {
+  poke64(peek64(arena_len_cell), n)
+}
+
+def arena_for_service() Void {
+  poke64(peek64(arena_hook_cell), peek64(buddy_take_stash))
+  poke64(peek64(arena_len_cell), arena_run)
+}
+
+def arena_for_display() Void {
+  poke64(peek64(arena_len_cell), display_arena_run)
+}
+
+// The compositor's own bracket (EmoOS T18.3): the machine's busiest
+// process spawned on whatever run word the last bracket left — the
+// services' four blocks or a neighbor's leftover — and the churn's
+// retained transients spent it in a handful of cycles, every restart's
+// fresh instance inheriting the same shrunken word. The bracket swaps
+// the take hook to the boot-reserved seat's own: the seat answers the
+// comp's length from the range the boot claimed whole, the buddy's
+// freelist never sees the spawn, and the apps' image runs never lose
+// their run to it. The value-kind leak the churn spent the seat with
+// was the runtime's own, documented at the profile's constant above —
+// paid there since 2026-12-20 (TOFIX T-14); the bracket stays the
+// seat's, the busiest process on a run of its own.
+def arena_for_comp() Void {
+  poke64(peek64(arena_hook_cell), peek64(comp_take_stash))
+  poke64(peek64(arena_len_cell), comp_arena_run)
+}
+
+// The seat's own take (EmoOS T18.3): the spawn hook the bracket parks.
+// The comp's length answers the reserved range's base; a longer ask is
+// nobody's — the caller's bracket is the comp's alone.
+def comp_seat_take(len Int64) Int64 {
+  if len <= comp_arena_run {
+    return peek64(comp_seat_base_cell)
+  }
+  return 0
+}
+
+// A single 4 KiB frame — a page table's unit (T6.1) — or 0 when the
+// region is spent. The frame freelist is fed a block at a time: an
+// empty list takes a block through the account above (the block is
+// taken, claimed, and counted like any other) and pushes its sixteen
+// frames; the frame then pops. A block once split stays split — the
+// frames never rejoin it, a bound the page tables' small, long-lived
+// working set accepts.
+def frame_take() Int64 {
+  var f = peek64(frame_head)
+  if f == 0 {
+    var b = take()
+    if b == 0 {
+      return 0
+    }
+    poke64(frame_split, peek64(frame_split) + 1)
+    var i = 0
+    while i < 16 {
+      poke64(b + (i * frame), peek64(frame_head))
+      poke64(frame_head, b + (i * frame))
+      i = i + 1
+    }
+    poke64(frame_free, peek64(frame_free) + 16)
+    f = peek64(frame_head)
+  }
+  poke64(frame_head, peek64(f))
+  poke64(frame_free, peek64(frame_free) - 1)
+  return f
+}
+
+// The screen carve's hand (T8.2): the carve's whole base, once — the
+// first full-screen pass's grant. A second hand answers 0, and the
+// process service turns that into the spawn's resource refusal before
+// anything is staged. There is no give: the full-screen pass is the
+// machine's desktop for the machine's life, and a restart would be the
+// compositor's own piece (T8.6), not the allocator's. The answer is
+// the kernel's address, the allocator's currency; the taker translates
+// to the physical where the identity (the pass's table, the device)
+// needs it.
+def screen_take() Int64 {
+  if peek64(screen_flag) != 0 {
+    return 0
+  }
+  poke64(screen_flag, 1)
+  return koff + screen_base
+}
+
+// The region's eyes (the EmoOS arena track's instrumentation): the
+// largest free run's length, scanned off the claimed bitmap the way
+// take_run scans it — the number a "no run of n" refusal is honest
+// against, and the one number the contiguity questions are asked of.
+def largest() Int64 {
+  var total_blocks = peek64(total)
+  var i = 0
+  var run = 0
+  var best = 0
+  while i < total_blocks {
+    var w = claimed + ((i / 64) * 8)
+    if (peek64(w) & (1 << (i % 64))) == 0 {
+      run = run + 1
+      if run > best {
+        best = run
+      }
+    } else {
+      run = 0
+    }
+    i = i + 1
+  }
+  return best
+}
+
+// The region's map, one line: free/total, the largest free run, and
+// the free-run histogram's buckets — runs of 1, 2-3, 4-7, 8-15, 16-31,
+// 32-and-up — the shape every contiguity question is asked of. The
+// boot prints it whole; the heap-gone route and the take refusals
+// print it at their moment, the kernel answering "why not" with
+// numbers instead of silence. All frames.emo printing is raw UART
+// through put — this runs inside the scheduler's masked regions and
+// the trap, where the console hook's path is not the one to take.
+def dump() Void {
+  var total_blocks = peek64(total)
+  var i = 0
+  var run = 0
+  var best = 0
+  var runs = 0
+  var b1 = 0
+  var b2 = 0
+  var b4 = 0
+  var b8 = 0
+  var b16 = 0
+  var b32 = 0
+  while i <= total_blocks {
+    var free_here = true
+    if i == total_blocks {
+      free_here = false
+    } else {
+      var w = claimed + ((i / 64) * 8)
+      if (peek64(w) & (1 << (i % 64))) != 0 {
+        free_here = false
+      }
+    }
+    if free_here {
+      run = run + 1
+    } else {
+      if run > 0 {
+        runs = runs + 1
+        if run > best {
+          best = run
+        }
+        if run < 2 {
+          b1 = b1 + 1
+        } else {
+          if run < 4 {
+            b2 = b2 + 1
+          } else {
+            if run < 8 {
+              b4 = b4 + 1
+            } else {
+              if run < 16 {
+                b8 = b8 + 1
+              } else {
+                if run < 32 {
+                  b16 = b16 + 1
+                } else {
+                  b32 = b32 + 1
+                }
+              }
+            }
+          }
+        }
+      }
+      run = 0
+    }
+    i = i + 1
+  }
+  put(114) // r
+  put(101) // e
+  put(103) // g
+  put(105) // i
+  put(111) // o
+  put(110) // n
+  put(32)
+  put(102) // f
+  put(114) // r
+  put(101) // e
+  put(101) // e
+  put(32)
+  dec(peek64(free))
+  put(47) // /
+  dec(peek64(total))
+  put(32)
+  put(108) // l
+  put(97) // a
+  put(114) // r
+  put(103) // g
+  put(101) // e
+  put(115) // s
+  put(116) // t
+  put(32)
+  dec(best)
+  put(32)
+  put(114) // r
+  put(117) // u
+  put(110) // n
+  put(115) // s
+  put(32)
+  dec(runs)
+  put(32)
+  put(49) // 1
+  put(58) // :
+  dec(b1)
+  put(32)
+  put(50) // 2
+  put(58) // :
+  dec(b2)
+  put(32)
+  put(52) // 4
+  put(58) // :
+  dec(b4)
+  put(32)
+  put(56) // 8
+  put(58) // :
+  dec(b8)
+  put(32)
+  put(49) // 1
+  put(54) // 6
+  put(58) // :
+  dec(b16)
+  put(32)
+  put(51) // 3
+  put(50) // 2
+  put(43) // +
+  put(58) // :
+  dec(b32)
+  put(10)
+}
+
+// A contiguous run of n blocks — the window buffer's unit (T8.5): the
+// display memory a client's frame lives in, one range the device and
+// the compositor can name. The claimed bitmap is the free map (a zero
+// bit is a block on the freelist), so the scan walks the region's
+// indices for the first n consecutive zeros; the run's bits are
+// claimed, and one pass over the freelist unlinks them (a claimed bit
+// marks a node gone). The answer is the run's base, kernel address,
+// or 0 when no run of n sits free. The give-back is the block give,
+// one block at a time — the claimed-bit checks make each strict.
+// Nothing here writes the run's words: a run goes out as its last
+// holder left it, and win_new blanks its own (main.emo).
+def take_run(n Int64) Int64 {
+  var total_blocks = peek64(total)
+  var i = 0
+  var run = 0
+  var start = -1
+  while i < total_blocks {
+    var w = claimed + ((i / 64) * 8)
+    if (peek64(w) & (1 << (i % 64))) == 0 {
+      run = run + 1
+      if run == n {
+        start = i - n + 1
+      }
+    } else {
+      run = 0
+    }
+    i = i + 1
+  }
+  if start < 0 {
+    // The refusal with its numbers (the region's eyes): the length
+    // asked, the blocks free, the largest run the map holds — the
+    // fragmentation's own confession at the moment it bites.
+    put(116) // t
+    put(97) // a
+    put(107) // k
+    put(101) // e
+    put(95) // _
+    put(114) // r
+    put(117) // u
+    put(110) // n
+    put(32)
+    dec(n)
+    put(32)
+    put(110) // n
+    put(111) // o
+    put(58) // :
+    put(32)
+    dec(peek64(free))
+    put(32)
+    dec(largest())
+    put(10)
+    return 0
+  }
+  i = start
+  while i < start + n {
+    var w = claimed + ((i / 64) * 8)
+    poke64(w, peek64(w) | (1 << (i % 64)))
+    i = i + 1
+  }
+  var hd = peek64(head)
+  var prev = 0
+  while hd != 0 {
+    var nxt = peek64(hd)
+    var idx = (hd - peek64(lo)) / block
+    var w = claimed + ((idx / 64) * 8)
+    if (peek64(w) & (1 << (idx % 64))) == 0 {
+      if prev == 0 {
+        poke64(head, hd)
+      } else {
+        poke64(prev, hd)
+      }
+      prev = hd
+    }
+    hd = nxt
+  }
+  if prev == 0 {
+    poke64(head, 0)
+  } else {
+    poke64(prev, 0)
+  }
+  poke64(free, peek64(free) - n)
+  poke64(taken, peek64(taken) + n)
+  return peek64(lo) + (start * block)
+}
+
+// The ledger's packed answer (EmoOS T18.3): taken in the high half and
+// given in the low, the one word the gate's verb 68 hands the desk
+// pass — the minute turn its reader, the console's stager its printer.
+def ledger() Int64 {
+  return (peek64(taken) << 32) | peek64(given)
+}
+
+// The account: `frames <taken> <given>` on the console — the machine's
+// last line. The trap shim's exit route and the boot stub's own
+// shutdown both call it, so every end the kernel owns ends with its
+// memory's books.
+def report() Void {
+  put(102) // f
+  put(114) // r
+  put(97) // a
+  put(109) // m
+  put(101) // e
+  put(115) // s
+  put(32) // space
+  dec(peek64(taken))
+  put(32)
+  dec(peek64(given))
+  put(10)
+}
+
+def dec(n Int64) Void {
+  if n >= 10 {
+    dec(n / 10)
+  }
+  put(48 + (n % 10))
+}
+
+def put(b Int64) Void {
+  while (peek8(uart + 5).to_int64() & 32) == 0 {
+  }
+  poke8(uart, b.to_byte())
+}
+
+// The loud end of a kernel bug: the line says what was wrong, the SBI
+// takes the machine down — the same one duty the stub and emo_fail
+// keep it for.
+def die() Void {
+  put(102) // f
+  put(114) // r
+  put(97) // a
+  put(109) // m
+  put(101) // e
+  put(115) // s
+  put(58) // :
+  put(32)
+  put(98) // b
+  put(97) // a
+  put(100) // d
+  put(32)
+  put(103) // g
+  put(105) // i
+  put(118) // v
+  put(101) // e
+  put(10)
+  halt()
+}

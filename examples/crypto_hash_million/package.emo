@@ -1,0 +1,10 @@
+package {
+  name = "emo/crypto_hash_million"
+  version = "0.1.0"
+  targets = ["c", "wasm", "riscv64"]
+
+  deps {
+    "crypto" = "0.1.0"
+    "hex" = "0.1.0"
+  }
+}

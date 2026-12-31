@@ -1,0 +1,56 @@
+(executable
+ (name emo_os_test)
+ (libraries
+  alcotest
+  unix
+  threads
+  emo_test_support
+  emo_cli
+  emo_project
+  emo_support
+  emo_eval
+  emo_lexer
+  emo_parser
+  emo_ir
+  emo_check
+  emo_codegen))
+
+; Off the runtest alias on purpose: this suite drives the projects/
+; trees (EmoOS smoke, desktop goldens, QEMU parity), so plain
+; `dune runtest` stays free of them. Run it explicitly: dune build @emo_os
+
+(rule
+ (alias emo_os)
+ (deps
+  (source_tree ../../projects/emo-os)
+  (source_tree ../../projects/emo-ui)
+  (source_tree ../../projects/emo-desktop/fb)
+  (source_tree ../../stdlib/registry/syscall)
+  (source_tree ../../stdlib/registry/crypto)
+  (source_tree ../../examples/parity_fake)
+  (source_tree ../../examples/parity_metal)
+  (source_tree ../../examples/gc_demo)
+  (source_tree ../../examples/gc_metal)
+  emo_os_test.exe)
+ (action
+  (run %{exe:emo_os_test.exe})))
+
+; The metal gate without the full run.sh desktop choreography: the GC
+; gold and the parity leg, a fraction of a minute. The full `smoke`
+; group (about six minutes under TCG) stays on @emo_os alone.
+
+(rule
+ (alias emo_os_fast)
+ (deps
+  (source_tree ../../projects/emo-os)
+  (source_tree ../../projects/emo-ui)
+  (source_tree ../../projects/emo-desktop/fb)
+  (source_tree ../../stdlib/registry/syscall)
+  (source_tree ../../stdlib/registry/crypto)
+  (source_tree ../../examples/parity_fake)
+  (source_tree ../../examples/parity_metal)
+  (source_tree ../../examples/gc_demo)
+  (source_tree ../../examples/gc_metal)
+  emo_os_test.exe)
+ (action
+  (run %{exe:emo_os_test.exe} test "^(gc_metal|parity_metal)$")))

@@ -1,0 +1,264 @@
+// The canonical human-readable rendering of a Schedule. The shapes the
+// phrase parser accepts render back as the same phrases; cron's hidden
+// rules (the day-of-month OR day-of-week rule, irregular step lists)
+// render as explicit wording.
+
+const weekday_names = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+const month_names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+def describe(s schedule.Schedule) String {
+  if s.is_boot() {
+    return "on boot (once when the daemon starts)"
+  }
+  const day_clause = describe_day(s)
+  const time_clause = describe_time(s)
+  if day_clause == "every day" {
+    if time_clause.starts_with("at ") {
+      return "every day " + time_clause
+    }
+    return time_clause
+  }
+  if time_clause.starts_with("at ") {
+    return day_clause + " " + time_clause
+  }
+  return day_clause + ", " + time_clause
+}
+
+def describe_day(s schedule.Schedule) String {
+  const days_arr = s.days()
+  const wds = util.sort_unique(s.weekdays())
+  const months_arr = s.months()
+  var base = ""
+  if days_arr.length() > 0 && wds.length() > 0 {
+    base = "on " + days_text(days_arr) + " of the month or " + weekdays_text(wds) + " (cron OR semantics)"
+  } else {
+    if days_arr.length() > 0 {
+      if days_arr.length() == 1 && months_arr.length() == 1 {
+        return "every year on " + month_names[months_arr[0] - 1] + " " + days_arr[0].to_string()
+      }
+      base = "on " + days_text(days_arr) + " of the month"
+    } else {
+      if wds.length() > 0 {
+        base = weekdays_text(wds)
+      } else {
+        base = "every day"
+      }
+    }
+  }
+  if months_arr.length() > 0 {
+    base = base + " in " + months_text(months_arr)
+  }
+  return base
+}
+
+def days_text(days_arr Array[Int64]) String {
+  if days_arr.length() == 1 {
+    return "day " + days_arr[0].to_string()
+  }
+  const parts = ArrayBuilder.new()
+  for var i = 0; i < days_arr.length(); i = i + 1 {
+    parts.push(days_arr[i].to_string())
+  }
+  return "days " + join_and(parts.to_array())
+}
+
+def months_text(months_arr Array[Int64]) String {
+  const parts = ArrayBuilder.new()
+  for var i = 0; i < months_arr.length(); i = i + 1 {
+    parts.push(month_names[months_arr[i] - 1])
+  }
+  return join_and(parts.to_array())
+}
+
+def weekdays_text(wds Array[Int64]) String {
+  if wds.length() == 7 {
+    return "every day"
+  }
+  if wds.length() == 5 && wds[0] == 1 && wds[4] == 5 {
+    return "every weekday"
+  }
+  if wds.length() == 2 && wds[0] == 0 && wds[1] == 6 {
+    return "every weekend"
+  }
+  if wds.length() == 1 {
+    return "every " + weekday_names[wds[0]]
+  }
+  var contiguous = true
+  for var i = 1; i < wds.length(); i = i + 1 {
+    if wds[i] != wds[i - 1] + 1 {
+      contiguous = false
+    }
+  }
+  if contiguous {
+    return "every " + weekday_names[wds[0]] + " to " + weekday_names[wds[wds.length() - 1]]
+  }
+  const parts = ArrayBuilder.new()
+  for var i = 0; i < wds.length(); i = i + 1 {
+    parts.push(weekday_names[wds[i]])
+  }
+  return "every " + join_and(parts.to_array())
+}
+
+def describe_time(s schedule.Schedule) String {
+  const times = s.times()
+  if times.length() == 0 {
+    return "at (no times)"
+  }
+  const hours = distinct_hours(times)
+  const minutes = distinct_minutes(times)
+  const uniform = times.length() == hours.length() * minutes.length()
+  if !uniform {
+    return "at " + join_and(time_strings(times))
+  }
+  if hours.length() == 24 {
+    if minutes.length() == 60 {
+      return "every minute"
+    }
+    if minutes.length() == 1 {
+      if minutes[0] == 0 {
+        return "every hour"
+      }
+      return "every hour at :" + util.pad2(minutes[0])
+    }
+    const step = minute_step(minutes)
+    if step > 0 {
+      return "every ${step} minutes"
+    }
+    return "every hour at " + join_and(colons(minutes))
+  }
+  if minutes.length() == 1 && minutes[0] == 0 {
+    const hstep = hour_step(hours)
+    if hstep > 0 {
+      return "every ${hstep} hours"
+    }
+  }
+  if minutes.length() == 1 {
+    return "at " + join_and(time_strings(times))
+  }
+  const mstep = minute_step(minutes)
+  if mstep > 0 {
+    return "every ${mstep} minutes during " + hour_span(hours)
+  }
+  if minutes.length() == 60 {
+    return "every minute during " + hour_span(hours)
+  }
+  return "at " + join_and(time_strings(times))
+}
+
+def distinct_hours(times Array[(Int64, Int64)]) Array[Int64] {
+  var out Array[Int64] = []
+  for var i = 0; i < times.length(); i = i + 1 {
+    const (h, _) = times[i]
+    if !util.contains_int(out, h) {
+      out = out.append(h)
+    }
+  }
+  return out.sort()
+}
+
+def distinct_minutes(times Array[(Int64, Int64)]) Array[Int64] {
+  var out Array[Int64] = []
+  for var i = 0; i < times.length(); i = i + 1 {
+    const (_, m) = times[i]
+    if !util.contains_int(out, m) {
+      out = out.append(m)
+    }
+  }
+  return out.sort()
+}
+
+def minute_step(minutes Array[Int64]) Int64 {
+  if minutes.length() < 2 {
+    return -1
+  }
+  if minutes[0] != 0 {
+    return -1
+  }
+  const step = minutes[1]
+  if step < 2 {
+    return -1
+  }
+  if 60 % step != 0 {
+    return -1
+  }
+  if minutes.length() != 60 / step {
+    return -1
+  }
+  for var i = 0; i < minutes.length(); i = i + 1 {
+    if minutes[i] != i * step {
+      return -1
+    }
+  }
+  return step
+}
+
+def hour_step(hours Array[Int64]) Int64 {
+  if hours.length() < 2 {
+    return -1
+  }
+  if hours[0] != 0 {
+    return -1
+  }
+  const step = hours[1]
+  if step < 2 {
+    return -1
+  }
+  if 24 % step != 0 {
+    return -1
+  }
+  if hours.length() != 24 / step {
+    return -1
+  }
+  for var i = 0; i < hours.length(); i = i + 1 {
+    if hours[i] != i * step {
+      return -1
+    }
+  }
+  return step
+}
+
+def hour_span(hours Array[Int64]) String {
+  if hours.length() == 1 {
+    return "the " + util.pad2(hours[0]) + ":00 hour"
+  }
+  const marks = ArrayBuilder.new()
+  for var i = 0; i < hours.length(); i = i + 1 {
+    marks.push(util.pad2(hours[i]) + ":00")
+  }
+  return "the " + join_and(marks.to_array()) + " hours"
+}
+
+def time_strings(times Array[(Int64, Int64)]) Array[String] {
+  const out = ArrayBuilder.new()
+  for var i = 0; i < times.length(); i = i + 1 {
+    const (h, m) = times[i]
+    out.push(util.pad2(h) + ":" + util.pad2(m))
+  }
+  return out.to_array()
+}
+
+def colons(minutes Array[Int64]) Array[String] {
+  const out = ArrayBuilder.new()
+  for var i = 0; i < minutes.length(); i = i + 1 {
+    out.push(":" + util.pad2(minutes[i]))
+  }
+  return out.to_array()
+}
+
+def join_and(items Array[String]) String {
+  if items.length() == 0 {
+    return ""
+  }
+  if items.length() == 1 {
+    return items[0]
+  }
+  var out = items[0]
+  for var i = 1; i < items.length(); i = i + 1 {
+    if i == items.length() - 1 {
+      out = out + " and " + items[i]
+    } else {
+      out = out + ", " + items[i]
+    }
+  }
+  return out
+}

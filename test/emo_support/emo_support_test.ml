@@ -23,15 +23,15 @@ let rendered = String.concat "\n"
 let source =
   String.concat "\n"
     [
-      "class User {";
-      "  def init(name String, age Int) {";
+      "struct User {";
+      "  def init(name String, age Int64) {";
       "    self.name = name";
       "    self.age = age";
       "  }";
       "";
       "  // years pass";
       "";
-      "  def birthday() Int {";
+      "  def birthday() Int64 {";
       "    return age + 1";
       "  }";
       "";
@@ -58,7 +58,7 @@ let renderer_tests =
                "error[E2003]: assigning to `self.age` outside `init`";
                "  --> examples/user.emo:9:5";
                "  |";
-               "9 |   def birthday() Int {";
+               "9 |   def birthday() Int64 {";
                "  |     ^^^^^^^^^^^^^ fields freeze after `init`";
              ])
           (Render.render ~source d));
@@ -97,7 +97,7 @@ let renderer_tests =
                "error: something went wrong";
                "  --> examples/user.emo:9:5";
                "  |";
-               "9 |   def birthday() Int {";
+               "9 |   def birthday() Int64 {";
                "  |     ^^^^^^^^^^^^^";
              ])
           (Render.render ~source d));
@@ -110,7 +110,7 @@ let renderer_tests =
                "warning[E1001]: unused value";
                "  --> examples/user.emo:9:5";
                "  |";
-               "9 |   def birthday() Int {";
+               "9 |   def birthday() Int64 {";
                "  |     ^^^^^^^^^^^^^";
              ])
           (Render.render ~source d));
@@ -120,6 +120,53 @@ let renderer_tests =
         Alcotest.(check bool)
           "has escape" true
           (contains_substring text "\027[31;1merror\027[0m"));
+    tc "a warning's label and carets are yellow, never red" (fun () ->
+        let d = diagnostic ~code:"W4001" Severity.Warning "held unread" in
+        let text = Render.render ~color:true ~source d in
+        Alcotest.(check bool)
+          "label" true
+          (contains_substring text "\027[33;1mwarning\027[0m");
+        Alcotest.(check bool)
+          "carets" true
+          (contains_substring text "\027[33;1m^^^^^^^^^^^^^\027[0m");
+        Alcotest.(check bool)
+          "no red" false
+          (contains_substring text "\027[31;1m"));
+    tc "a multi-line hint shows its first N frames and notes the rest"
+      (fun () ->
+        let hint =
+          String.concat "\n"
+            (List.init 12 (fun i -> Printf.sprintf "frame %d" i))
+        in
+        let d = diagnostic ~hint Severity.Error "boom" in
+        let text = Render.render ~hint_limit:10 ~source d in
+        Alcotest.(check bool)
+          "the first ten" true
+          (contains_substring text "| frame 9");
+        Alcotest.(check bool)
+          "not the eleventh" false
+          (contains_substring text "| frame 10");
+        Alcotest.(check bool)
+          "the note" true
+          (contains_substring text "... 2 more frame(s) hidden"));
+    tc "a lone called-from hint prints under the excerpt" (fun () ->
+        let d =
+          diagnostic
+            ~hint:"called from `f` (test.emo:2:3)" Severity.Error "boom"
+        in
+        let text = Render.render ~hint_limit:10 ~source d in
+        let lines = String.split_on_char '\n' text in
+        Alcotest.(check bool)
+          "no frames on caret line" true
+          (List.for_all
+             (fun l ->
+               if contains_substring l "^" then
+                 not (contains_substring l "called from")
+               else true)
+             lines);
+        Alcotest.(check bool)
+          "frame line present" true
+          (contains_substring text "| called from `f` (test.emo:2:3)"));
     tc "render_all sorts by position" (fun () ->
         let early =
           Diagnostic.
@@ -230,7 +277,7 @@ let severity_tests =
   ]
 
 let () =
-  Alcotest.run "emo_support"
+  Alcotest.run ~bail:true "emo_support"
     [
       ("span", span_tests);
       ("renderer", renderer_tests);
