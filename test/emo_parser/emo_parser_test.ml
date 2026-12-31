@@ -1596,6 +1596,24 @@ let enum_tests =
         | items ->
             Alcotest.fail
               (Printf.sprintf "expected 1 item, got %d" (List.length items)));
+    tc "members on separate lines need no commas" (fun () ->
+        match
+          parse_program "enum Coin {\n  btc\n  eth\n  sol\n  ltc\n}"
+        with
+        | [ coin ] ->
+            Alcotest.(check string)
+              "shape" "(enum Coin btc eth sol ltc)" (render pp_item coin)
+        | items ->
+            Alcotest.fail
+              (Printf.sprintf "expected 1 item, got %d" (List.length items)));
+    tc "a newline after a comma is also fine" (fun () ->
+        match parse_program "enum Color {\n  red,\n  green\n  blue\n}" with
+        | [ color ] ->
+            Alcotest.(check string)
+              "shape" "(enum Color red green blue)" (render pp_item color)
+        | items ->
+            Alcotest.fail
+              (Printf.sprintf "expected 1 item, got %d" (List.length items)));
     tc "an enum may be empty" (fun () ->
         match parse_program "enum Void {}" with
         | [ void_enum ] ->
@@ -1646,7 +1664,7 @@ let enum_tests =
     tc "enums reject a trailing comma" (fun () ->
         let diagnostic = program_err "enum Color { red, }" in
         Alcotest.(check string) "code" "E2004" (code_of diagnostic));
-    tc "members are comma-separated" (fun () ->
+    tc "members on the same line need a comma" (fun () ->
         let diagnostic = program_err "enum Color { red green }" in
         Alcotest.(check string) "code" "E2001" (code_of diagnostic));
     tc "an enum needs an UpperCamel name" (fun () ->

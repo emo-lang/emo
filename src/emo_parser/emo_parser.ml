@@ -2427,9 +2427,10 @@ and parse_enum st =
           error "E2004" (span st) "enums do not take a trailing comma";
         members_loop ())
       else if at_op st Tok.RBrace || at_eof st then ()
+      else if newline_before st then members_loop ()
       else
         error "E2001" (span st)
-          (Printf.sprintf "expected `,` or `}` in the enum body, found %s"
+          (Printf.sprintf "expected `,`, a newline, or `}` in the enum body, found %s"
              (describe_here st))
   in
   members_loop ();

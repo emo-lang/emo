@@ -242,8 +242,16 @@ An enum is a closed, nominal set of named values — nothing more. Carrying data
 
 ```emo
 enum Color { red, green, blue }
+
+enum Coin {
+  btc
+  eth
+  sol
+  ltc
+}
 ```
 
+- Members are separated by commas or by newlines: one member per line needs no commas. Trailing commas are rejected either way.
 - Members are the only values of the type — there is no way to construct an enum value from outside the set.
 - Members are immutable values: comparable with `==`, hashable, usable as map keys.
 - Matching an enum in `case` must cover every member; the checker reports the missing members wherever the type is decidable.
