@@ -1001,9 +1001,23 @@ and emit_expr env (e : Emo_ir.expr) : string =
       | [] ->
           Printf.sprintf "emo_autorelease(emo_box_str(%s))" (c_str_literal "")
       | x :: rest ->
-          List.fold_left
-            (fun acc part -> Printf.sprintf "emo_cell_concat(%s, %s)" acc part)
-            x rest)
+          (* C leaves call-argument order unspecified: sequence each part
+             in its own binding so a later part's effects never run first *)
+          let first = fresh_c env "__interp" in
+          let decls = ref [ Printf.sprintf "emo_value %s = %s;" first x ] in
+          let prev = ref first in
+          List.iter
+            (fun part ->
+              let name = fresh_c env "__interp" in
+              decls :=
+                Printf.sprintf "emo_value %s = emo_cell_concat(%s, %s);" name
+                  !prev part
+                :: !decls;
+              prev := name)
+            rest;
+          Printf.sprintf "({ %s %s; })"
+            (String.concat " " (List.rev !decls))
+            !prev)
   | Method { self_; name; args } ->
       (* The wrap lives inside emit_method: the runtime's dispatch
          boundaries pool their own handouts, and the textual births wrap

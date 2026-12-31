@@ -162,8 +162,9 @@ publish TAG DIST="dist":
 # tag at HEAD (must match a committed VERSION file), push the branch
 # and the tag to AtomGit — the source host; nothing else observes the
 # release — then build and test all three archives on this machine
-# (macOS arm64 natively, both Linux architectures in Ubuntu 22.04
-# Lima VMs), notarize the macOS zip, and publish everything to the
+# (macOS arm64 natively, both Linux architectures in Ubuntu 22.04 Lima
+# VMs; a leg whose archive and matching .sha256 are already in dist is
+# skipped), notarize the macOS zip, and publish everything to the
 # download site. No forge hosts any part of the pipeline. Run on the
 # machine whose keychain holds the Developer ID identity, the
 # emo-notary profile, and the SSH key the site accepts — with Lima
