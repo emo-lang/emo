@@ -2523,9 +2523,15 @@ let tool_version (name : string) : string =
 (* The c target's check: cc exists, compiles, and the result runs. Every
    step here is a probe — a smoke program is not a build — so a cc that
    hangs is reported broken instead of holding `emo doctor` for the
-   length of a build deadline. *)
-let cc_smoke () : (unit, string) result =
-  if not (tool_exists "cc") then Error "cc not found on PATH"
+   length of a build deadline. The faults are distinct because their
+   fixes are: a missing compiler wants installing, a failed compile has
+   already printed its diagnostics (stderr is inherited, so they sit
+   above this line), and a dead smoke binary means the compiler works
+   but running its result did not. *)
+type cc_fault = Cc_not_found | Cc_compile_failed | Cc_smoke_did_not_run
+
+let cc_smoke () : (unit, cc_fault) result =
+  if not (tool_exists "cc") then Error Cc_not_found
   else
     let dir =
       Filename.concat
@@ -2550,12 +2556,12 @@ let cc_smoke () : (unit, string) result =
     in
     if not compile then begin
       Emo_project.remove_tree dir;
-      Error "cc failed to compile a smoke program"
+      Error Cc_compile_failed
     end
     else begin
       let out = probe_first_line (Filename.quote bin) in
       Emo_project.remove_tree dir;
-      if out = "emo" then Ok () else Error "the cc smoke binary did not run"
+      if out = "emo" then Ok () else Error Cc_smoke_did_not_run
     end
 
 let doctor ~(emit : string -> unit) : int =
@@ -2575,10 +2581,21 @@ let doctor ~(emit : string -> unit) : int =
   | Ok () ->
       line "c:" (ok_text ^ tool_version "cc");
       detail "compiles and runs"
-  | Error why ->
+  | Error fault ->
       broken := true;
+      let why, hint =
+        match fault with
+        | Cc_not_found ->
+            ("cc not found on PATH", "the c target needs a C compiler")
+        | Cc_compile_failed ->
+            ( "cc failed to compile a smoke program",
+              "cc is on PATH; its diagnostics above name the fault" )
+        | Cc_smoke_did_not_run ->
+            ( "the cc smoke binary did not run",
+              "the smoke program compiled; running it failed" )
+      in
       line "c:" (broken_text ^ " — " ^ why);
-      detail "the c target needs a C compiler");
+      detail hint);
   if tool_exists "node" then (
     line "wasm:" (ok_text ^ tool_version "node");
     detail "`emo run --target wasm` runs it")
