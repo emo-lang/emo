@@ -109,6 +109,14 @@ def to_png() Bytes
 
 Notes on behavior:
 
+- One x coordinate system per panel: categorical marks (`bar`, `box`,
+  `strip`, `point`, `violin`, `heatmap` — band positions `0..n`) and
+  continuous marks (`line`, `scatter`, `area`, `hist`, `band` — raw
+  values) cannot share a panel. Mixing them raises at the drawing call
+  and again at render — the shared domain would stretch one scale over
+  both coordinate systems and garble each — so put each family on its
+  own panel (`subplots` + `select`). Text and annotation marks are
+  overlays at coordinates the caller chose and join either family.
 - `line`, `scatter`, and `area` raise on unequal `x`/`y` lengths at call
   time (and so do the `plot.mark.line`/`scatter`/`area` factories); `bar`
   checks `labels.length() = values.length()`. `bar` on `Canvas` draws the exact `values` given (no averaging);
@@ -620,7 +628,11 @@ sits above the grid, drawn once.
 
 `Share.all` — the default — resolves every panel's own domain first and
 then draws each on the union, so panels compare against one scale;
-`Share.none` leaves each panel on its own.
+`Share.none` leaves each panel on its own. The union binds panels of
+one coordinate family per axis: a fixed domain is the caller's pinned
+span and joins nothing, and a categorical panel's bands union only with
+other categorical panels while raw values union with raw values — one
+scale stretched over both coordinate systems garbles each.
 
 ```emo
 plot.figure().with_title("Quarterly review").with_grid(2, 2)

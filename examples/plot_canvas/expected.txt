@@ -9,29 +9,29 @@
 <line x1="64.0" y1="109.0" x2="496.0" y2="109.0" stroke="rgb(230,230,230)" stroke-width="1.0"/>
 <line x1="64.0" y1="64.0" x2="496.0" y2="64.0" stroke="rgb(230,230,230)" stroke-width="1.0"/>
 <line x1="64.0" y1="64.0" x2="64.0" y2="244.0" stroke="rgb(230,230,230)" stroke-width="1.0"/>
-<line x1="170.667" y1="64.0" x2="170.667" y2="244.0" stroke="rgb(230,230,230)" stroke-width="1.0"/>
-<line x1="277.333" y1="64.0" x2="277.333" y2="244.0" stroke="rgb(230,230,230)" stroke-width="1.0"/>
-<line x1="384.0" y1="64.0" x2="384.0" y2="244.0" stroke="rgb(230,230,230)" stroke-width="1.0"/>
-<line x1="490.667" y1="64.0" x2="490.667" y2="244.0" stroke="rgb(230,230,230)" stroke-width="1.0"/>
-<line x1="494.72" y1="176.5" x2="494.933" y2="149.5" stroke="rgb(47,111,179)" stroke-width="2.0"/>
-<line x1="494.933" y1="149.5" x2="495.147" y2="156.25" stroke="rgb(47,111,179)" stroke-width="2.0"/>
-<line x1="495.147" y1="156.25" x2="495.36" y2="129.25" stroke="rgb(47,111,179)" stroke-width="2.0"/>
-<line x1="495.36" y1="129.25" x2="495.573" y2="138.25" stroke="rgb(47,111,179)" stroke-width="2.0"/>
-<line x1="495.573" y1="138.25" x2="495.787" y2="104.5" stroke="rgb(47,111,179)" stroke-width="2.0"/>
-<line x1="494.72" y1="181.0" x2="494.933" y2="140.5" stroke="rgb(192,57,43)" stroke-width="1.5" stroke-dasharray="7 4"/>
-<line x1="494.933" y1="140.5" x2="495.147" y2="151.75" stroke="rgb(192,57,43)" stroke-width="1.5" stroke-dasharray="7 4"/>
-<line x1="495.147" y1="151.75" x2="495.36" y2="136.0" stroke="rgb(192,57,43)" stroke-width="1.5" stroke-dasharray="7 4"/>
-<line x1="495.36" y1="136.0" x2="495.573" y2="120.25" stroke="rgb(192,57,43)" stroke-width="1.5" stroke-dasharray="7 4"/>
-<line x1="495.573" y1="120.25" x2="495.787" y2="84.25" stroke="rgb(192,57,43)" stroke-width="1.5" stroke-dasharray="7 4"/>
-<circle cx="494.72" cy="181.0" r="3.0" fill="rgb(192,57,43)"/>
-<circle cx="494.933" cy="140.5" r="3.0" fill="rgb(192,57,43)"/>
-<circle cx="495.147" cy="151.75" r="3.0" fill="rgb(192,57,43)"/>
-<circle cx="495.36" cy="136.0" r="3.0" fill="rgb(192,57,43)"/>
-<circle cx="495.573" cy="120.25" r="3.0" fill="rgb(192,57,43)"/>
-<circle cx="495.787" cy="84.25" r="3.0" fill="rgb(192,57,43)"/>
-<line x1="495.471" y1="74.0483" x2="495.57" y2="77.2533" stroke="rgb(34,34,34)" stroke-width="1.2"/>
-<polygon points="495.787,84.25 492.072,77.3615 499.069,77.1452" fill="rgb(34,34,34)"/>
-<text x="495.36" y="70.45" text-anchor="middle" font-family="sans-serif" font-size="12.0" font-weight="normal" fill="rgb(34,34,34)">peak</text>
+<line x1="187.429" y1="64.0" x2="187.429" y2="244.0" stroke="rgb(230,230,230)" stroke-width="1.0"/>
+<line x1="310.857" y1="64.0" x2="310.857" y2="244.0" stroke="rgb(230,230,230)" stroke-width="1.0"/>
+<line x1="434.286" y1="64.0" x2="434.286" y2="244.0" stroke="rgb(230,230,230)" stroke-width="1.0"/>
+<line x1="557.714" y1="64.0" x2="557.714" y2="244.0" stroke="rgb(230,230,230)" stroke-width="1.0"/>
+<line x1="125.714" y1="176.5" x2="187.429" y2="149.5" stroke="rgb(47,111,179)" stroke-width="2.0"/>
+<line x1="187.429" y1="149.5" x2="249.143" y2="156.25" stroke="rgb(47,111,179)" stroke-width="2.0"/>
+<line x1="249.143" y1="156.25" x2="310.857" y2="129.25" stroke="rgb(47,111,179)" stroke-width="2.0"/>
+<line x1="310.857" y1="129.25" x2="372.571" y2="138.25" stroke="rgb(47,111,179)" stroke-width="2.0"/>
+<line x1="372.571" y1="138.25" x2="434.286" y2="104.5" stroke="rgb(47,111,179)" stroke-width="2.0"/>
+<line x1="125.714" y1="181.0" x2="187.429" y2="140.5" stroke="rgb(192,57,43)" stroke-width="1.5" stroke-dasharray="7 4"/>
+<line x1="187.429" y1="140.5" x2="249.143" y2="151.75" stroke="rgb(192,57,43)" stroke-width="1.5" stroke-dasharray="7 4"/>
+<line x1="249.143" y1="151.75" x2="310.857" y2="136.0" stroke="rgb(192,57,43)" stroke-width="1.5" stroke-dasharray="7 4"/>
+<line x1="310.857" y1="136.0" x2="372.571" y2="120.25" stroke="rgb(192,57,43)" stroke-width="1.5" stroke-dasharray="7 4"/>
+<line x1="372.571" y1="120.25" x2="434.286" y2="84.25" stroke="rgb(192,57,43)" stroke-width="1.5" stroke-dasharray="7 4"/>
+<circle cx="125.714" cy="181.0" r="3.0" fill="rgb(192,57,43)"/>
+<circle cx="187.429" cy="140.5" r="3.0" fill="rgb(192,57,43)"/>
+<circle cx="249.143" cy="151.75" r="3.0" fill="rgb(192,57,43)"/>
+<circle cx="310.857" cy="136.0" r="3.0" fill="rgb(192,57,43)"/>
+<circle cx="372.571" cy="120.25" r="3.0" fill="rgb(192,57,43)"/>
+<circle cx="434.286" cy="84.25" r="3.0" fill="rgb(192,57,43)"/>
+<line x1="314.435" y1="70.85" x2="427.329" y2="83.4722" stroke="rgb(34,34,34)" stroke-width="1.2"/>
+<polygon points="434.286,84.25 426.94,86.9505 427.718,79.9939" fill="rgb(34,34,34)"/>
+<text x="310.857" y="70.45" text-anchor="middle" font-family="sans-serif" font-size="12.0" font-weight="normal" fill="rgb(34,34,34)">peak</text>
 <line x1="64.0" y1="244.0" x2="496.0" y2="244.0" stroke="rgb(136,136,136)" stroke-width="1.0"/>
 <line x1="60.0" y1="244.0" x2="64.0" y2="244.0" stroke="rgb(136,136,136)" stroke-width="1.0"/>
 <line x1="60.0" y1="199.0" x2="64.0" y2="199.0" stroke="rgb(136,136,136)" stroke-width="1.0"/>
@@ -39,20 +39,20 @@
 <line x1="60.0" y1="109.0" x2="64.0" y2="109.0" stroke="rgb(136,136,136)" stroke-width="1.0"/>
 <line x1="60.0" y1="64.0" x2="64.0" y2="64.0" stroke="rgb(136,136,136)" stroke-width="1.0"/>
 <line x1="64.0" y1="244.0" x2="64.0" y2="248.0" stroke="rgb(136,136,136)" stroke-width="1.0"/>
-<line x1="170.667" y1="244.0" x2="170.667" y2="248.0" stroke="rgb(136,136,136)" stroke-width="1.0"/>
-<line x1="277.333" y1="244.0" x2="277.333" y2="248.0" stroke="rgb(136,136,136)" stroke-width="1.0"/>
-<line x1="384.0" y1="244.0" x2="384.0" y2="248.0" stroke="rgb(136,136,136)" stroke-width="1.0"/>
-<line x1="490.667" y1="244.0" x2="490.667" y2="248.0" stroke="rgb(136,136,136)" stroke-width="1.0"/>
+<line x1="187.429" y1="244.0" x2="187.429" y2="248.0" stroke="rgb(136,136,136)" stroke-width="1.0"/>
+<line x1="310.857" y1="244.0" x2="310.857" y2="248.0" stroke="rgb(136,136,136)" stroke-width="1.0"/>
+<line x1="434.286" y1="244.0" x2="434.286" y2="248.0" stroke="rgb(136,136,136)" stroke-width="1.0"/>
+<line x1="557.714" y1="244.0" x2="557.714" y2="248.0" stroke="rgb(136,136,136)" stroke-width="1.0"/>
 <text x="56.0" y="248.0" text-anchor="end" font-family="sans-serif" font-size="12.0" font-weight="normal" fill="rgb(85,85,85)">0</text>
 <text x="56.0" y="203.0" text-anchor="end" font-family="sans-serif" font-size="12.0" font-weight="normal" fill="rgb(85,85,85)">20</text>
 <text x="56.0" y="158.0" text-anchor="end" font-family="sans-serif" font-size="12.0" font-weight="normal" fill="rgb(85,85,85)">40</text>
 <text x="56.0" y="113.0" text-anchor="end" font-family="sans-serif" font-size="12.0" font-weight="normal" fill="rgb(85,85,85)">60</text>
 <text x="56.0" y="68.0" text-anchor="end" font-family="sans-serif" font-size="12.0" font-weight="normal" fill="rgb(85,85,85)">80</text>
-<text x="64.0" y="262.0" text-anchor="middle" font-family="sans-serif" font-size="12.0" font-weight="normal" fill="rgb(85,85,85)">0</text>
-<text x="170.667" y="262.0" text-anchor="middle" font-family="sans-serif" font-size="12.0" font-weight="normal" fill="rgb(85,85,85)">500</text>
-<text x="277.333" y="262.0" text-anchor="middle" font-family="sans-serif" font-size="12.0" font-weight="normal" fill="rgb(85,85,85)">1000</text>
-<text x="384.0" y="262.0" text-anchor="middle" font-family="sans-serif" font-size="12.0" font-weight="normal" fill="rgb(85,85,85)">1500</text>
-<text x="490.667" y="262.0" text-anchor="middle" font-family="sans-serif" font-size="12.0" font-weight="normal" fill="rgb(85,85,85)">2000</text>
+<text x="64.0" y="262.0" text-anchor="middle" font-family="sans-serif" font-size="12.0" font-weight="normal" fill="rgb(85,85,85)">2018</text>
+<text x="187.429" y="262.0" text-anchor="middle" font-family="sans-serif" font-size="12.0" font-weight="normal" fill="rgb(85,85,85)">2020</text>
+<text x="310.857" y="262.0" text-anchor="middle" font-family="sans-serif" font-size="12.0" font-weight="normal" fill="rgb(85,85,85)">2022</text>
+<text x="434.286" y="262.0" text-anchor="middle" font-family="sans-serif" font-size="12.0" font-weight="normal" fill="rgb(85,85,85)">2024</text>
+<text x="557.714" y="262.0" text-anchor="middle" font-family="sans-serif" font-size="12.0" font-weight="normal" fill="rgb(85,85,85)">2026</text>
 <text x="280.0" y="288.0" text-anchor="middle" font-family="sans-serif" font-size="13.0" font-weight="normal" fill="rgb(85,85,85)">Year</text>
 <rect x="404.0" y="72.0" width="84.0" height="40.0" fill="rgb(255,255,255)"/>
 <line x1="412.0" y1="82.0" x2="430.0" y2="82.0" stroke="rgb(47,111,179)" stroke-width="2.0"/>
@@ -63,37 +63,40 @@
 <text x="280.0" y="354.0" text-anchor="middle" font-family="sans-serif" font-size="12.0" font-weight="normal" fill="rgb(85,85,85)">Units by quarter</text>
 <text x="64.0" y="376.0" text-anchor="start" font-family="sans-serif" font-size="13.0" font-weight="normal" fill="rgb(85,85,85)">Units</text>
 <line x1="64.0" y1="568.0" x2="496.0" y2="568.0" stroke="rgb(230,230,230)" stroke-width="1.0"/>
-<line x1="64.0" y1="523.0" x2="496.0" y2="523.0" stroke="rgb(230,230,230)" stroke-width="1.0"/>
-<line x1="64.0" y1="478.0" x2="496.0" y2="478.0" stroke="rgb(230,230,230)" stroke-width="1.0"/>
-<line x1="64.0" y1="433.0" x2="496.0" y2="433.0" stroke="rgb(230,230,230)" stroke-width="1.0"/>
+<line x1="64.0" y1="532.0" x2="496.0" y2="532.0" stroke="rgb(230,230,230)" stroke-width="1.0"/>
+<line x1="64.0" y1="496.0" x2="496.0" y2="496.0" stroke="rgb(230,230,230)" stroke-width="1.0"/>
+<line x1="64.0" y1="460.0" x2="496.0" y2="460.0" stroke="rgb(230,230,230)" stroke-width="1.0"/>
+<line x1="64.0" y1="424.0" x2="496.0" y2="424.0" stroke="rgb(230,230,230)" stroke-width="1.0"/>
 <line x1="64.0" y1="388.0" x2="496.0" y2="388.0" stroke="rgb(230,230,230)" stroke-width="1.0"/>
-<line x1="64.1067" y1="388.0" x2="64.1067" y2="568.0" stroke="rgb(230,230,230)" stroke-width="1.0"/>
-<line x1="64.32" y1="388.0" x2="64.32" y2="568.0" stroke="rgb(230,230,230)" stroke-width="1.0"/>
-<line x1="64.5333" y1="388.0" x2="64.5333" y2="568.0" stroke="rgb(230,230,230)" stroke-width="1.0"/>
-<line x1="64.7467" y1="388.0" x2="64.7467" y2="568.0" stroke="rgb(230,230,230)" stroke-width="1.0"/>
-<rect x="64.0" y="523.0" width="43.3067" height="45.0" fill="rgb(47,111,179)"/>
-<rect x="64.0" y="505.0" width="43.52" height="63.0" fill="rgb(47,111,179)"/>
-<rect x="64.0" y="509.5" width="43.7333" height="58.5" fill="rgb(47,111,179)"/>
-<rect x="64.0" y="491.5" width="43.9467" height="76.5" fill="rgb(47,111,179)"/>
+<line x1="118.0" y1="388.0" x2="118.0" y2="568.0" stroke="rgb(230,230,230)" stroke-width="1.0"/>
+<line x1="226.0" y1="388.0" x2="226.0" y2="568.0" stroke="rgb(230,230,230)" stroke-width="1.0"/>
+<line x1="334.0" y1="388.0" x2="334.0" y2="568.0" stroke="rgb(230,230,230)" stroke-width="1.0"/>
+<line x1="442.0" y1="388.0" x2="442.0" y2="568.0" stroke="rgb(230,230,230)" stroke-width="1.0"/>
+<rect x="74.8" y="496.0" width="86.4" height="72.0" fill="rgb(47,111,179)"/>
+<rect x="182.8" y="467.2" width="86.4" height="100.8" fill="rgb(47,111,179)"/>
+<rect x="290.8" y="474.4" width="86.4" height="93.6" fill="rgb(47,111,179)"/>
+<rect x="398.8" y="445.6" width="86.4" height="122.4" fill="rgb(47,111,179)"/>
 <line x1="64.0" y1="568.0" x2="496.0" y2="568.0" stroke="rgb(136,136,136)" stroke-width="1.0"/>
 <line x1="60.0" y1="568.0" x2="64.0" y2="568.0" stroke="rgb(136,136,136)" stroke-width="1.0"/>
-<line x1="60.0" y1="523.0" x2="64.0" y2="523.0" stroke="rgb(136,136,136)" stroke-width="1.0"/>
-<line x1="60.0" y1="478.0" x2="64.0" y2="478.0" stroke="rgb(136,136,136)" stroke-width="1.0"/>
-<line x1="60.0" y1="433.0" x2="64.0" y2="433.0" stroke="rgb(136,136,136)" stroke-width="1.0"/>
+<line x1="60.0" y1="532.0" x2="64.0" y2="532.0" stroke="rgb(136,136,136)" stroke-width="1.0"/>
+<line x1="60.0" y1="496.0" x2="64.0" y2="496.0" stroke="rgb(136,136,136)" stroke-width="1.0"/>
+<line x1="60.0" y1="460.0" x2="64.0" y2="460.0" stroke="rgb(136,136,136)" stroke-width="1.0"/>
+<line x1="60.0" y1="424.0" x2="64.0" y2="424.0" stroke="rgb(136,136,136)" stroke-width="1.0"/>
 <line x1="60.0" y1="388.0" x2="64.0" y2="388.0" stroke="rgb(136,136,136)" stroke-width="1.0"/>
-<line x1="64.1067" y1="568.0" x2="64.1067" y2="572.0" stroke="rgb(136,136,136)" stroke-width="1.0"/>
-<line x1="64.32" y1="568.0" x2="64.32" y2="572.0" stroke="rgb(136,136,136)" stroke-width="1.0"/>
-<line x1="64.5333" y1="568.0" x2="64.5333" y2="572.0" stroke="rgb(136,136,136)" stroke-width="1.0"/>
-<line x1="64.7467" y1="568.0" x2="64.7467" y2="572.0" stroke="rgb(136,136,136)" stroke-width="1.0"/>
+<line x1="118.0" y1="568.0" x2="118.0" y2="572.0" stroke="rgb(136,136,136)" stroke-width="1.0"/>
+<line x1="226.0" y1="568.0" x2="226.0" y2="572.0" stroke="rgb(136,136,136)" stroke-width="1.0"/>
+<line x1="334.0" y1="568.0" x2="334.0" y2="572.0" stroke="rgb(136,136,136)" stroke-width="1.0"/>
+<line x1="442.0" y1="568.0" x2="442.0" y2="572.0" stroke="rgb(136,136,136)" stroke-width="1.0"/>
 <text x="56.0" y="572.0" text-anchor="end" font-family="sans-serif" font-size="12.0" font-weight="normal" fill="rgb(85,85,85)">0</text>
-<text x="56.0" y="527.0" text-anchor="end" font-family="sans-serif" font-size="12.0" font-weight="normal" fill="rgb(85,85,85)">20</text>
-<text x="56.0" y="482.0" text-anchor="end" font-family="sans-serif" font-size="12.0" font-weight="normal" fill="rgb(85,85,85)">40</text>
-<text x="56.0" y="437.0" text-anchor="end" font-family="sans-serif" font-size="12.0" font-weight="normal" fill="rgb(85,85,85)">60</text>
-<text x="56.0" y="392.0" text-anchor="end" font-family="sans-serif" font-size="12.0" font-weight="normal" fill="rgb(85,85,85)">80</text>
-<text x="64.1067" y="586.0" text-anchor="middle" font-family="sans-serif" font-size="12.0" font-weight="normal" fill="rgb(85,85,85)">Q1</text>
-<text x="64.32" y="586.0" text-anchor="middle" font-family="sans-serif" font-size="12.0" font-weight="normal" fill="rgb(85,85,85)">Q2</text>
-<text x="64.5333" y="586.0" text-anchor="middle" font-family="sans-serif" font-size="12.0" font-weight="normal" fill="rgb(85,85,85)">Q3</text>
-<text x="64.7467" y="586.0" text-anchor="middle" font-family="sans-serif" font-size="12.0" font-weight="normal" fill="rgb(85,85,85)">Q4</text>
+<text x="56.0" y="536.0" text-anchor="end" font-family="sans-serif" font-size="12.0" font-weight="normal" fill="rgb(85,85,85)">10</text>
+<text x="56.0" y="500.0" text-anchor="end" font-family="sans-serif" font-size="12.0" font-weight="normal" fill="rgb(85,85,85)">20</text>
+<text x="56.0" y="464.0" text-anchor="end" font-family="sans-serif" font-size="12.0" font-weight="normal" fill="rgb(85,85,85)">30</text>
+<text x="56.0" y="428.0" text-anchor="end" font-family="sans-serif" font-size="12.0" font-weight="normal" fill="rgb(85,85,85)">40</text>
+<text x="56.0" y="392.0" text-anchor="end" font-family="sans-serif" font-size="12.0" font-weight="normal" fill="rgb(85,85,85)">50</text>
+<text x="118.0" y="586.0" text-anchor="middle" font-family="sans-serif" font-size="12.0" font-weight="normal" fill="rgb(85,85,85)">Q1</text>
+<text x="226.0" y="586.0" text-anchor="middle" font-family="sans-serif" font-size="12.0" font-weight="normal" fill="rgb(85,85,85)">Q2</text>
+<text x="334.0" y="586.0" text-anchor="middle" font-family="sans-serif" font-size="12.0" font-weight="normal" fill="rgb(85,85,85)">Q3</text>
+<text x="442.0" y="586.0" text-anchor="middle" font-family="sans-serif" font-size="12.0" font-weight="normal" fill="rgb(85,85,85)">Q4</text>
 <text x="280.0" y="612.0" text-anchor="middle" font-family="sans-serif" font-size="13.0" font-weight="normal" fill="rgb(85,85,85)">Quarter</text>
 </svg>
 

@@ -128,6 +128,7 @@ println(fig.to_svg())
 - 没有模块级全局当前图或当前坐标轴。状态只存在某一个 `Canvas` 实例上，两个进程或同一程序里的两个 `Canvas` 绝不会互相覆盖。没有 `gca`、`gcf`、按全局编号切换的 `figure(1)`，也没有必须靠 `close()` 释放内存的全局注册表。
 - 没有 MATLAB 格式字符串（`'ro'`）。Emo 的单引号表示 `Char`，`'ro'` 根本不是字符串字面量；用类型化的 `Dash`/`Marker` 枚举和 RGB 颜色取代字符串解析的样式码。
 - 没有 `subplot(211)` 魔法整数。布局用 `subplots(rows, cols)` 和 0 起始行列下标的 `select(row, col)`。
+- 一个面板不混两套 x 坐标系。类别 mark（`bar`、`box`、`strip`、`point`、`violin`、`heatmap`）坐在 `0..n` 的带位上，连续 mark（`line`、`scatter`、`area`、`hist`、`band`）坐在原始数值上；两者叠加会把一把标尺拉长盖住两套坐标系，两边全部压扁，因此混用面板在画图调用处当场 raise——用 `subplots` + `select` 把两族拆到各自的面板。文本和标注 mark 是覆盖层，两族都能配。
 - 没有 `setp` 字符串属性名。句柄方法全部是类型化的，设置某种 mark 没有的属性在编译期就报错。
 
 为什么样式走句柄而不是关键字参数：Emo 没有默认参数(E4009)、没有按参数个数或类型重载(E4039)，命名参数还必须按声明顺序写。因此序列方法只收数据参数并返回句柄，句柄方法可以按任意顺序链式组合。不同元数用各自明确的函数名区分（`line` 对 `line_y`，`hist` 对 `hist_bins`）。
@@ -227,7 +228,7 @@ def clear() Canvas
 
 - `subplots(rows, cols)` 用 `rows × cols` 个新建的空 `axes()` 按行主序替换整个面板布局。`rows` 和 `cols` 必须都至少为 `1`，否则 raise。下标 `0` 的面板成为当前面板，各面板调色板循环归零，之前的所有样式句柄失效。`share_mode` 和 `use_shared_legend` 保持不变。
 - `select(row, col)` 让下标为 `row * cols + col` 的面板成为后续绘制和装饰的目标。`row` 和 `col` 用 0 起始下标（与 Emo 数组一致），必须落在当前网格内，否则 raise。
-- `share_domains(Share.all)`（默认）先解析每个非空面板的域，再让所有非空面板画在它们的并集上，面板之间用同一把标尺可比；`Share.none` 让每个面板用自己的域。
+- `share_domains(Share.all)`（默认）先解析每个非空面板的域，再让每个非空面板画在自己坐标族的域并集上，面板之间用同一把标尺可比；`Share.none` 让每个面板用自己的域。并集绝不跨坐标族：固定域的面板原样保留自己的域，类别面板（带位）只与类别面板取并集，连续面板只与连续面板取并集。
 - `shared_legend(true)` 在图的右侧画一份去重图例：跨面板按面板顺序首次出现顺序列出每个带标签 mark 的标签一次，图例宽度从面板网格宽度里扣除。
 - `add_marks(ms)` 把已经构造好的 `mark.Mark`（例如来自 `plot.mark.*`）按数组顺序追加到当前面板，保留它们原有样式。这样加入的 mark 会分配 Canvas 内部 id 用于记账，方法返回 `self`（不返回句柄）。
 - `set_axes(ax)` 用一张值 `Axes` 整体替换当前面板——这是把 `plot.stat.*_axes` 放进某个子图格位的方式。指向该面板旧内容的句柄随之失效，再调用即 raise。该格位的调色板循环计数保持不变。
@@ -486,7 +487,7 @@ def diverging() Colormap
 
 `Figure.grid`（`(rows, cols)`）把面板按行主序排进 `fig.width × fig.height`（扣除共享图例宽度）并隔以 `theme.spacing`。超出 `axes.length()` 的尾部格子留背景色。若 `axes.length() > rows * cols` 或 `rows < 1` 或 `cols < 1`，渲染时 raise。`Figure.with_axes` 替换 axes 列表但不扩大网格；需要逐个增加时用 `with_added_axis`。
 
-`marks.length() == 0` 的 `Axes` 是空白格：`render` 完全跳过它的网格、边框、刻度和标签绘制，也不让它进入共享域并集。`Share.all` 把所有非空白面板的已解析域（x 和 y 都）取并集，让每个非空白面板画在该并集上；`Share.none` 保留各面板自己的域。矩阵数据集图会在生成的图上设置 `Share.none`。
+`marks.length() == 0` 的 `Axes` 是空白格：`render` 完全跳过它的网格、边框、刻度和标签绘制，也不让它进入共享域并集。`Share.all` 按轴、在同一坐标族内对非空白面板的已解析域取并集——固定域原样钉在自己的面板上，类别面板与类别面板取并集，连续面板与连续面板取并集——每个面板画在自己这族的并集上；`Share.none` 保留各面板自己的域。矩阵数据集图会在生成的图上设置 `Share.none`。
 
 ## 表与缺失数字
 

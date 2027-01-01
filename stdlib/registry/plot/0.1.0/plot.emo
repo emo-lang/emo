@@ -2036,6 +2036,99 @@ def resolved_x(ax Axes) (Float64, Float64) {
   return (lo, hi)
 }
 
+// A panel's coordinate family per axis: a fixed domain is the caller's
+// pinned span; the categorical face reads band positions through the
+// first mark carrying labels; everything else is raw values. Families
+// never share a union — band positions and raw values are different
+// coordinate systems, and one scale over both garbles each.
+const fam_fixed = 0
+const fam_categorical = 1
+const fam_continuous = 2
+
+def x_family(ax Axes) Int64 {
+  if ax.x_domain[0] == Domain.fixed {
+    return fam_fixed
+  }
+  for var k = 0; k < ax.marks.length(); k = k + 1 {
+    if ax.marks[k].x_labels().length() > 0 {
+      return fam_categorical
+    }
+  }
+  return fam_continuous
+}
+
+def y_family(ax Axes) Int64 {
+  if ax.y_domain[0] == Domain.fixed {
+    return fam_fixed
+  }
+  for var k = 0; k < ax.marks.length(); k = k + 1 {
+    if ax.marks[k].y_labels().length() > 0 {
+      return fam_categorical
+    }
+  }
+  return fam_continuous
+}
+
+// One axis's shared union: the panels of one family draw on their
+// group's combined span; a fixed panel keeps its own verbatim, both
+// receiving and contributing nothing.
+def family_union(doms Array[(Float64, Float64)], fams Array[Int64], fam Int64) Array[(Float64, Float64)] {
+  var lo = 0.0
+  var hi = 0.0
+  var seen = false
+  for var i = 0; i < fams.length(); i = i + 1 {
+    if fams[i] == fam {
+      if !seen {
+        lo = doms[i][0]
+        hi = doms[i][1]
+        seen = true
+      } else {
+        if doms[i][0] < lo {
+          lo = doms[i][0]
+        }
+        if doms[i][1] > hi {
+          hi = doms[i][1]
+        }
+      }
+    }
+  }
+  var out = []
+  for var i = 0; i < doms.length(); i = i + 1 {
+    if fams[i] == fam {
+      out = out.append((lo, hi))
+    } else {
+      out = out.append(doms[i])
+    }
+  }
+  return out
+}
+
+// The one-x-coordinate-system-per-panel rule: the Canvas enforces it at
+// every mark and render re-checks it, so the value-graph path is
+// covered too. Text and annotation marks are overlays at coordinates
+// the caller already chose — they annotate either family and stand
+// outside the rule.
+def panel_mixes_x(ms Array[mark.Mark]) Bool {
+  var categorical = false
+  var continuous = false
+  for var k = 0; k < ms.length(); k = k + 1 {
+    if ms[k].x_labels().length() > 0 {
+      categorical = true
+    } else {
+      if !ms[k].is(mark.TextMark) {
+        if !ms[k].is(mark.Annotation) {
+          continuous = true
+        }
+      }
+    }
+  }
+  return categorical && continuous
+}
+
+def raise_mixed_x() Void {
+  raise Exception.new(message: "plot: a panel cannot mix categorical and continuous x marks; bar, box, violin, strip, point, and heatmap sit on band positions while line, scatter, area, hist, and band sit on raw values, so give each family its own panel")
+}
+
 def draw_axes(r internal.svg.Renderer, fig Figure, ax Axes, x0 Float64, y0 Float64, cw Float64, ch Float64, xd (Float64, Float64), yd (Float64, Float64)) Void {
   const t = fig.theme
   const ml = 64.0
@@ -2259,66 +2352,36 @@ def render(r internal.svg.Renderer, fig Figure) Void {
     }
     blanks = blanks.append(blank)
   }
-  // Every panel resolves its own domain first; under Share.all each
-  // then draws on the union — the point of a shared grid is comparing
-  // panels on one domain.
+  // Every panel resolves its own domain first; under Share.all the
+  // panels of one coordinate family then draw on their union — the
+  // point of a shared grid is comparing panels on one domain, and
+  // fixed panels keep their pinned span out of it.
   var doms_y = []
   var doms_x = []
+  var fams_y = []
+  var fams_x = []
   for var i = 0; i < n; i = i + 1 {
     if blanks[i] == 1 {
       doms_y = doms_y.append((0.0, 1.0))
       doms_x = doms_x.append((0.0, 1.0))
+      fams_y = fams_y.append(fam_fixed)
+      fams_x = fams_x.append(fam_fixed)
     }
     if blanks[i] == 0 {
+      if panel_mixes_x(fig.axes[i].marks) {
+        raise_mixed_x()
+      }
       doms_y = doms_y.append(resolved_y(fig.axes[i]))
       doms_x = doms_x.append(resolved_x(fig.axes[i]))
+      fams_y = fams_y.append(y_family(fig.axes[i]))
+      fams_x = fams_x.append(x_family(fig.axes[i]))
     }
   }
   if fig.share == Share.all {
-    var seen = false
-    var xlo = 0.0
-    var xhi = 1.0
-    var ylo = 0.0
-    var yhi = 1.0
-    for var i = 0; i < n; i = i + 1 {
-      if blanks[i] == 0 && !seen {
-        seen = true
-        xlo = doms_x[i][0]
-        xhi = doms_x[i][1]
-        ylo = doms_y[i][0]
-        yhi = doms_y[i][1]
-      }
-    }
-    for var i = 0; i < n; i = i + 1 {
-      if blanks[i] == 0 {
-        if doms_x[i][0] < xlo {
-          xlo = doms_x[i][0]
-        }
-        if doms_x[i][1] > xhi {
-          xhi = doms_x[i][1]
-        }
-        if doms_y[i][0] < ylo {
-          ylo = doms_y[i][0]
-        }
-        if doms_y[i][1] > yhi {
-          yhi = doms_y[i][1]
-        }
-      }
-    }
-    var uni_x = []
-    var uni_y = []
-    for var i = 0; i < n; i = i + 1 {
-      if blanks[i] == 0 {
-        uni_x = uni_x.append((xlo, xhi))
-        uni_y = uni_y.append((ylo, yhi))
-      }
-      if blanks[i] == 1 {
-        uni_x = uni_x.append(doms_x[i])
-        uni_y = uni_y.append(doms_y[i])
-      }
-    }
-    doms_x = uni_x
-    doms_y = uni_y
+    doms_x = family_union(doms_x, fams_x, fam_categorical)
+    doms_x = family_union(doms_x, fams_x, fam_continuous)
+    doms_y = family_union(doms_y, fams_y, fam_categorical)
+    doms_y = family_union(doms_y, fams_y, fam_continuous)
   }
   // The cells: rows × cols panels separated by the theme spacing, row
   // major; a grid with more cells than axes leaves the tail blank, and
@@ -3074,11 +3137,15 @@ class Canvas {
   }
 
   def store_mark(m mark.Mark) Int64 {
+    const ax = self.cur_axes()
+    const next = ax.with_mark(m)
+    if panel_mixes_x(next.marks) {
+      raise_mixed_x()
+    }
     const id = self.next_id
     self.next_id = self.next_id + 1
-    const ax = self.cur_axes()
     self.locations.set(id, (self.current, ax.marks.length()))
-    self.set_cur_axes(ax.with_mark(m))
+    self.set_cur_axes(next)
     return id
   }
 

@@ -89,6 +89,7 @@ def to_png() Bytes
 
 行为要点：
 
+- 一个面板只有一套 x 坐标系：类别族 mark（`bar`、`box`、`strip`、`point`、`violin`、`heatmap`——坐在 `0..n` 的带位上）和连续族 mark（`line`、`scatter`、`area`、`hist`、`band`——坐在原始数值上）不能同面板。混用会在画图的调用处当场 raise，渲染时再校验一遍——共享域会把一把标尺拉长盖住两套坐标系，两边全部压扁——所以各放各的面板（`subplots` + `select`）。文本和标注 mark 是调用者定坐标的覆盖层，两族都能配。
 - `line`、`scatter`、`area` 在调用时校验 `x`/`y` 等长（底层 `plot.mark.line`/`scatter`/`area` 工厂也同样校验），不等长直接 raise；`bar` 校验标签与数值等长。`Canvas.bar` 画给定的精确 `values`(不求均值);按类别求均值的是 `plot.stat.bar`。
 - `Canvas.box` 从原始观测计算 Tukey 四分位数、1.5·IQR 须和离群点；标签顺序任意，水平与其他处一样按字节排序。
 - `c.figure()` 快照出一份不可变 `Figure`：之后在 `c` 上的修改绝不会改动已导出的 `Figure`。
@@ -379,7 +380,7 @@ def diverging() Colormap
 
 `Figure.grid` 把图里的 axes 排成 rows × cols 的面板，面板之间隔主题间距;`with_grid(rows, cols)` 负责设置，默认的 `(1, 1)` 就是一块全尺寸面板。格子按行优先填充，格子多于 axes 时尾部留空;axes 多于格子直接 raise，行或列数小于 1 同样 raise。图题坐在网格上方，只画一次。
 
-`Share.all`——默认——先把每个面板自己的域解出来，再让每个面板都画在并集上，面板与面板因此共享同一把标尺;`Share.none` 让各面板各用各的。
+`Share.all`——默认——先把每个面板自己的域解出来，再让每个面板都画在并集上，面板与面板因此共享同一把标尺;`Share.none` 让各面板各用各的。并集只在同一坐标族的面板之间生效，且按轴分开：固定域是调用者钉死的跨度，不进并集；类别面板的带位只与类别面板取并集，原始数值只与原始数值取并集——一把标尺拉长盖住两套坐标系，两边都会压扁。
 
 ```emo
 plot.figure().with_title("Quarterly review").with_grid(2, 2)
