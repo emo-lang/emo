@@ -5549,15 +5549,37 @@ and check_method_call ctx env span recv mname args : t =
                 (Printf.sprintf "`index_of` expects 1 argument, got %d"
                    (List.length arg_values));
               Int64)
-      | String, "starts_with" -> (
+      | String, "starts_with?" -> (
           match arg_values with
           | [ (None, String) ] | [ (Some "prefix", String) ] -> Bool
           | [ _ ] ->
-              report ctx span "E4004" "`starts_with` expects a String prefix";
+              report ctx span "E4004" "`starts_with?` expects a String prefix";
               Bool
           | _ ->
               report ctx span "E4009"
-                (Printf.sprintf "`starts_with` expects 1 argument, got %d"
+                (Printf.sprintf "`starts_with?` expects 1 argument, got %d"
+                   (List.length arg_values));
+              Bool)
+      | String, "ends_with?" -> (
+          match arg_values with
+          | [ (None, String) ] | [ (Some "suffix", String) ] -> Bool
+          | [ _ ] ->
+              report ctx span "E4004" "`ends_with?` expects a String suffix";
+              Bool
+          | _ ->
+              report ctx span "E4009"
+                (Printf.sprintf "`ends_with?` expects 1 argument, got %d"
+                   (List.length arg_values));
+              Bool)
+      | String, "contains?" -> (
+          match arg_values with
+          | [ (None, String) ] | [ (Some "str", String) ] -> Bool
+          | [ _ ] ->
+              report ctx span "E4004" "`contains?` expects a String substring";
+              Bool
+          | _ ->
+              report ctx span "E4009"
+                (Printf.sprintf "`contains?` expects 1 argument, got %d"
                    (List.length arg_values));
               Bool)
       | String, "replace" -> (
@@ -5577,6 +5599,7 @@ and check_method_call ctx env span recv mname args : t =
                    (List.length arg_values));
               String)
       | String, "to_int64" -> builtin0 Int64
+      | String, "to_float64" -> builtin0 Float64
       | ArrayType elem, "append" -> (
           match arg_values with
           | [ (_, vt) ] ->

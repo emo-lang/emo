@@ -393,9 +393,14 @@ let feed_keys (session : (string -> Emo_cli.answer) -> 'a)
   (* Upstream's two test hooks: the raw-mode setup is skipped, and the
      width comes from the env instead of the ioctl — fd 1 is no
      terminal under dune, and the ioctl's fallback queries the cursor
-     by consuming the keystrokes. *)
+     by consuming the keystrokes. TERM must also sit outside
+     unsupported_term ("dumb" in particular): linenoise's
+     isUnsupportedTerm branch runs linenoiseNoTTY even under
+     LINENOISE_ASSUME_TTY, which would swallow the keystroke escapes. *)
   Unix.putenv "LINENOISE_ASSUME_TTY" "1";
   Unix.putenv "LINENOISE_COLS" "80";
+  let saved_term = Sys.getenv_opt "TERM" in
+  Unix.putenv "TERM" "xterm-256color";
   let reads, writes = Unix.pipe () in
   let saved_stdin = Unix.dup Unix.stdin in
   let saved_stdout = Unix.dup Unix.stdout in
@@ -417,7 +422,8 @@ let feed_keys (session : (string -> Emo_cli.answer) -> 'a)
       Unix.dup2 saved_stdin Unix.stdin;
       Unix.close saved_stdin;
       Unix.dup2 saved_stdout Unix.stdout;
-      Unix.close saved_stdout)
+      Unix.close saved_stdout;
+      Unix.putenv "TERM" (match saved_term with Some t -> t | None -> ""))
 
 let linenoise_tests =
   [
@@ -2704,7 +2710,7 @@ println("static listener kinds: ${listener.is(TcpListener)} ${listener.is(Int64)
 if lv.is(TcpListener) {
   println("narrowed listener port matches: ${lv.port() == listener.port()}")
 }
-println("listener render: ${lv.to_string() == listener.to_string()} ${lv.to_string().starts_with("<listener ")}")
+println("listener render: ${lv.to_string() == listener.to_string()} ${lv.to_string().starts_with?("<listener ")}")
 println("listener eq: ${lv == listener} ${lv != listener} ${lv == lmap.get("n")}")
 case emo.net_connect("127.0.0.1", listener.port(), 5.0) {
   (R.error, e) then { println("connect failed: ${e}") }
@@ -2774,8 +2780,8 @@ case emo.net_listen_unix(path) {
         const cm = { "c": client, "n": 1 }
         const cv = cm.get("c")
         println("unix conn map: ${cv.is(TcpConn)} ${cv.is(Int64)} ${cv.is(TcpListener)}")
-        println("unix conn render shape: ${cv.to_string().starts_with("<conn ")}")
-        println("unix listener render shape: ${lv.to_string().starts_with("<listener unix socket ")}")
+        println("unix conn render shape: ${cv.to_string().starts_with?("<conn ")}")
+        println("unix listener render shape: ${lv.to_string().starts_with?("<listener unix socket ")}")
         case cv.close() {
           (R.ok, cc) then { println("unix conn close kinds: ${cc.is(TcpConn)} ${cc.is(Int64)}") }
           (R.error, ce) then { println("unix conn close err: ${ce}") }
@@ -2838,7 +2844,7 @@ case emo.net_listen_tls("127.0.0.1", 0, "%s", "%s") {
         const cm = { "c": client, "x": 1 }
         const cv = cm.get("c")
         println("tls client map kinds: ${cv.is(TcpConn)} ${cv.is(Int64)} ${cv.is(TcpListener)}")
-        println("tls client render: ${cv.to_string().starts_with("<conn ")}")
+        println("tls client render: ${cv.to_string().starts_with?("<conn ")}")
         cv.close()
       }
     }
@@ -7353,7 +7359,7 @@ def main() {
   say("restore", term.restore())
   case term.size() {
     (R.ok, dims) then { println("size ${dims[0]}x${dims[1]}") }
-    (R.error, why) then { println("size ${why.starts_with("term: size:")}") }
+    (R.error, why) then { println("size ${why.starts_with?("term: size:")}") }
   }
   const (R.ok, key) = term.read_key()
   println("key ${key[0] == term.Key.eof}")

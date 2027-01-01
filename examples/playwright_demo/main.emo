@@ -160,16 +160,16 @@ def fake_request_key(conn TcpConn, key String, upgrade_ok Bool, version_ok Bool,
         return (R.ok, key)
       }
       const lower = line.lower()
-      if lower.starts_with("sec-websocket-key:") {
+      if lower.starts_with?("sec-websocket-key:") {
         return fake_request_key(conn, header_value(line), upgrade_ok, version_ok, seen + 1)
       }
-      if lower.starts_with("upgrade:") {
+      if lower.starts_with?("upgrade:") {
         if header_value(line).lower() == "websocket" {
           return fake_request_key(conn, key, true, version_ok, seen + 1)
         }
         return fake_request_key(conn, key, upgrade_ok, version_ok, seen + 1)
       }
-      if lower.starts_with("sec-websocket-version:") {
+      if lower.starts_with?("sec-websocket-version:") {
         if header_value(line) == "13" {
           return fake_request_key(conn, key, upgrade_ok, true, seen + 1)
         }

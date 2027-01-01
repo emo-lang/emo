@@ -1099,7 +1099,7 @@ def safe_relative(path String) Bool {
   }
   const segments = path.split("/")
   for var i = 0; i < segments.length(); i = i + 1 {
-    if segments[i] == "" || segments[i].starts_with(".") {
+    if segments[i] == "" || segments[i].starts_with?(".") {
       return false
     }
   }

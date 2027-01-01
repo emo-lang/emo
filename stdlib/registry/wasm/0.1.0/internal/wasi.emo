@@ -145,7 +145,7 @@ def absolutize(path String) (Bool, String) {
 // [base]. (ok, absolute path)
 def absolutize_at(base String, path String) (Bool, String) {
   var full = path
-  if !full.starts_with("/") {
+  if !full.starts_with?("/") {
     full = base + "/" + full
   }
   const w = abs_walk(full.split("/"), 0, empty_parts(), 0)
@@ -228,7 +228,7 @@ def guest_resolve(path String) (Bool, String) {
     return (false, "")
   }
   var full = path
-  if !full.starts_with("/") {
+  if !full.starts_with?("/") {
     const cwd = guest_of_host(emo.os_getcwd())
     if !cwd[0] {
       return (false, "")
@@ -268,7 +268,7 @@ def guest_map(norm String, i Int64, best String, best_len Int64) (Bool, String) 
       hit = true
       len = 1
     } else {
-      if norm.starts_with(g + "/") {
+      if norm.starts_with?(g + "/") {
         cand = h + norm.substring(g.length(), norm.length() - g.length())
         hit = true
         len = g.length()
@@ -317,7 +317,7 @@ def host_map(host String, i Int64, best String, best_len Int64) (Bool, String) {
       hit = true
       len = 1
     } else {
-      if host.starts_with(h + "/") {
+      if host.starts_with?(h + "/") {
         cand = g + host.substring(h.length(), host.length() - h.length())
         hit = true
         len = h.length()
@@ -1287,7 +1287,7 @@ def resolve_under(e (Bool, (Int64, Int64, String, String, String, Int64)), path 
   const floor = comps_of(e[1][4].split("/"), 0, []).length()
   var rel = path
   if e[1][0] == 1 {
-    if rel.starts_with("/") {
+    if rel.starts_with?("/") {
       if e[1][2] == "/" {
         rel = rel.substring(1, rel.length() - 1)
       } else {
@@ -1295,7 +1295,7 @@ def resolve_under(e (Bool, (Int64, Int64, String, String, String, Int64)), path 
           rel = ""
         } else {
           const gpre = e[1][2] + "/"
-          if rel.starts_with(gpre) {
+          if rel.starts_with?(gpre) {
             rel = rel.substring(gpre.length(), rel.length() - gpre.length())
           } else {
             return (e_notcapable, "")
@@ -1304,7 +1304,7 @@ def resolve_under(e (Bool, (Int64, Int64, String, String, String, Int64)), path 
       }
     }
   } else {
-    if rel.starts_with("/") {
+    if rel.starts_with?("/") {
       return (e_notcapable, "")
     }
   }
@@ -1322,7 +1322,7 @@ def resolve_under(e (Bool, (Int64, Int64, String, String, String, Int64)), path 
   // pinned preopen roots are absolute, and the walk's components lost
   // the empty first part to comps_of long ago.
   var host = ""
-  if base.starts_with("/") {
+  if base.starts_with?("/") {
     host = "/"
   }
   var j = 0

@@ -118,7 +118,7 @@ def run_file(eng engine.Engine, name String, text String) (Int64, Int64) {
   while i < lines.length() {
     const at = i + 1
     const line = lines[i].trim()
-    if line == "" || line.starts_with("#") {
+    if line == "" || line.starts_with?("#") {
       i = i + 1
     } else {
       var kind = ""

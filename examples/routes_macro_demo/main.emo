@@ -39,7 +39,7 @@ def routes(spec String, f Syntax) Syntax {
     if method != "GET" && method != "POST" && method != "PUT" && method != "DELETE" {
       raise Exception.new("routes: unknown method `" + method + "` — GET, POST, PUT, DELETE")
     }
-    if !path.starts_with("/") {
+    if !path.starts_with?("/") {
       raise Exception.new("routes: a path starts with `/` — got `" + path + "`")
     }
     if path.index_of(";") >= 0 {
@@ -108,7 +108,7 @@ def routes(spec String, f Syntax) Syntax {
         if param >= 0 {
           const prefix = route_path.substring(0, param)
           const plen = prefix.length()
-          if ${arg}.starts_with(prefix) && ${arg}.length() > plen {
+          if ${arg}.starts_with?(prefix) && ${arg}.length() > plen {
             const tail = ${arg}.substring(plen, ${arg}.length() - plen)
             if tail.index_of("/") < 0 {
               return i

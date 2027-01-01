@@ -253,31 +253,31 @@ def format_ms(ms Int64, layout String) String {
 // The token `rest` opens with, in the order the dispatch reads, or ""
 // when none of the nine spellings does.
 def layout_token(rest String) String {
-  if rest.starts_with("YYYY") {
+  if rest.starts_with?("YYYY") {
     return "YYYY"
   }
-  if rest.starts_with("Mmm") {
+  if rest.starts_with?("Mmm") {
     return "Mmm"
   }
-  if rest.starts_with("Www") {
+  if rest.starts_with?("Www") {
     return "Www"
   }
-  if rest.starts_with("mmm") {
+  if rest.starts_with?("mmm") {
     return "mmm"
   }
-  if rest.starts_with("MM") {
+  if rest.starts_with?("MM") {
     return "MM"
   }
-  if rest.starts_with("DD") {
+  if rest.starts_with?("DD") {
     return "DD"
   }
-  if rest.starts_with("hh") {
+  if rest.starts_with?("hh") {
     return "hh"
   }
-  if rest.starts_with("mm") {
+  if rest.starts_with?("mm") {
     return "mm"
   }
-  if rest.starts_with("ss") {
+  if rest.starts_with?("ss") {
     return "ss"
   }
   return ""

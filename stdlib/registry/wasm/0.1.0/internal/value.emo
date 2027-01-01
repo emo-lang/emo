@@ -168,7 +168,7 @@ def f64_arithmetic(bits Int64) Bool {
 // the suite's `nan:canonical` / `nan:arithmetic` mean).
 
 def parse_dec(s String) Int64 {
-  if s.starts_with("-") {
+  if s.starts_with?("-") {
     return -parse_digits(s.to_bytes(), 1, s.length(), 0)
   }
   return parse_digits(s.to_bytes(), 0, s.length(), 0)
@@ -217,27 +217,27 @@ def matches(v (Int64, Int64), word String) Bool {
   if word == "nan:arithmetic" {
     return is_nan_class(v, false)
   }
-  if word.starts_with("i:") {
+  if word.starts_with?("i:") {
     return v[0] == v_i32
       && mask32(v[1]) == mask32(parse_dec(rest(word, 2)))
   }
-  if word.starts_with("I:") {
+  if word.starts_with?("I:") {
     return v[0] == v_i64 && v[1] == parse_dec(rest(word, 2))
   }
-  if word.starts_with("f:") {
+  if word.starts_with?("f:") {
     return v[0] == v_f32
       && mask32(v[1]) == mask32(parse_dec(rest(word, 2)))
   }
-  if word.starts_with("F:") {
+  if word.starts_with?("F:") {
     return v[0] == v_f64 && v[1] == parse_dec(rest(word, 2))
   }
-  if word.starts_with("ref.extern:") {
+  if word.starts_with?("ref.extern:") {
     return v[0] == v_externref && v[1] == parse_dec(rest(word, 11))
   }
-  if word.starts_with("ref.host:") {
+  if word.starts_with?("ref.host:") {
     return v[0] == v_hostref && v[1] == parse_dec(rest(word, 9))
   }
-  if word.starts_with("ref.func:") {
+  if word.starts_with?("ref.func:") {
     // the function index: the owning instance is whoever was invoked
     return v[0] == v_funcref && v[1] % 4294967296 == parse_dec(rest(word, 9))
   }

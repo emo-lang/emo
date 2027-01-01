@@ -715,8 +715,12 @@ let rt name =
   | "str_replace" -> if !wasi_mode then b + 132 else b + 116
   | "bytes_to_hex" -> if !wasi_mode then b + 133 else b + 117
   | "param_check" -> if !wasi_mode then b + 134 else b + 118
-  (* the List copy rides last in both modes, after the refusal pivot *)
+  (* the List copy rides after the refusal pivot, then the late String
+     methods (contains, ends_with, to_float64) *)
   | "list_to_array" -> if !wasi_mode then b + 135 else b + 119
+  | "str_contains" -> if !wasi_mode then b + 136 else b + 120
+  | "str_ends_with" -> if !wasi_mode then b + 137 else b + 121
+  | "str_to_float64" -> if !wasi_mode then b + 138 else b + 122
   | _ -> failwith ("wasm: bad runtime function: " ^ name)
 
 (* imports, then the runtime funcs above (the numeric core, the
@@ -737,7 +741,7 @@ let rt name =
    the gradual operators' refusal after the pair: the kind names, the
    two sentences, the missing-member one — and the String replace after
    the refusal. *)
-let runtime_count () = !import_base + if !wasi_mode then 136 else 120
+let runtime_count () = !import_base + if !wasi_mode then 139 else 123
 
 (* ---- Lowering state ---- *)
 
@@ -837,7 +841,9 @@ let unguarded_builtin_arms =
     ("keys", 0);
     ("values", 0);
     ("substring", 2);
-    ("starts_with", 1);
+    ("starts_with?", 1);
+    ("ends_with?", 1);
+    ("contains?", 1);
     ("index_of", 1);
     ("trim", 0);
     ("lower", 0);
@@ -3655,10 +3661,18 @@ and builtin_method_call env self_ name args =
       expr env start;
       expr env len;
       e env (W.Call (rt "str_substring"))
-  | "starts_with", [ prefix ] ->
+  | "starts_with?", [ prefix ] ->
       expr env self_;
       expr env prefix;
       e env (W.Call (rt "str_starts_with"))
+  | "ends_with?", [ suffix ] ->
+      expr env self_;
+      expr env suffix;
+      e env (W.Call (rt "str_ends_with"))
+  | "contains?", [ str ] ->
+      expr env self_;
+      expr env str;
+      e env (W.Call (rt "str_contains"))
   | "index_of", [ needle ] ->
       expr env self_;
       expr env needle;
@@ -3948,12 +3962,25 @@ and builtin_method_call env self_ name args =
         e env (W.Struct_new t_vfloat)
       end
       else e env (W.Struct_new t_vfloat)
-  | "to_float64", [] ->
+  | "to_float64", [] when self_.Emo_ir.ety = Emo_check.String ->
       expr env self_;
-      e env (W.Ref_cast t_vint);
-      e env (W.Struct_get (t_vint, 0));
-      e env W.F64_convert_i64_s;
-      e env (W.Struct_new t_vfloat)
+      e env (W.Call (rt "str_to_float64"))
+  | "to_float64", [] ->
+      let recv = fresh_local env "__to_float64_recv" W.Anyref in
+      expr env self_;
+      e env (W.Local_set recv);
+      e env
+        (W.If_else
+           ( W.Result W.Anyref,
+             [ W.Local_get recv; W.Ref_test t_vstring ],
+             [ W.Local_get recv; W.Call (rt "str_to_float64") ],
+             [
+               W.Local_get recv;
+               W.Ref_cast t_vint;
+               W.Struct_get (t_vint, 0);
+               W.F64_convert_i64_s;
+               W.Struct_new t_vfloat;
+             ] ))
   | "to_int64", [] when self_.Emo_ir.ety = Emo_check.Float64 ->
       (* a Float64 truncates toward zero; Int64 and Byte keep the
          identity arm below *)
@@ -6782,9 +6809,11 @@ let rt_bit (op : string) (int_op : W.instr) : W.func_type =
       ];
   }
 
-let rt_bit_and = rt_bit "&" W.I64_and
-let rt_bit_or = rt_bit "|" W.I64_or
-let rt_bit_xor = rt_bit "^" W.I64_xor
+(* Functions, not values: their refusal tail calls [rt] and must read
+   the mode's import base at assembly time, not at module load. *)
+let rt_bit_and () : W.func_type = rt_bit "&" W.I64_and
+let rt_bit_or () : W.func_type = rt_bit "|" W.I64_or
+let rt_bit_xor () : W.func_type = rt_bit "^" W.I64_xor
 
 (* The shifts carry the evaluator's count rules: a negative count is
    the refusal, a count at or past the width answers zero — the Byte at
@@ -9898,7 +9927,422 @@ let rt_str_slice () : W.func_type =
       ];
   }
 
-(* starts_with(recv, prefix) -> $vbool: a byte-prefix test, the c
+(* contains?(recv, str) -> $vbool: a byte-substring test, the c
+   runtime's emo_str_contains rule — an empty str holds, a str longer
+   than the receiver does not. Locals: 2 src, 3 str, 4 i, 5 j. *)
+let rt_str_contains () : W.func_type =
+  {
+    W.ftype_idx = t_numop;
+    flocals = [ (1, W.RefNull t_bytes); (1, W.RefNull t_bytes); (2, W.I32) ];
+    fbody =
+      bytes_of 0 @ [ W.Local_set 2 ] @ bytes_of 1
+      @ [
+          W.Local_set 3;
+          W.I32_const 0;
+          W.Local_set 4;
+          W.Block
+            ( W.Void,
+              [
+                W.Loop
+                  ( W.Void,
+                    [
+                      W.Local_get 4;
+                      W.Local_get 3;
+                      W.Array_len t_bytes;
+                      W.I32_add;
+                      W.Local_get 2;
+                      W.Array_len t_bytes;
+                      W.I32_gt;
+                      W.Br_if 1;
+                      W.I32_const 0;
+                      W.Local_set 5;
+                      W.Block
+                        ( W.Void,
+                          [
+                            W.Loop
+                              ( W.Void,
+                                [
+                                  W.Local_get 5;
+                                  W.Local_get 3;
+                                  W.Array_len t_bytes;
+                                  W.I32_ge;
+                                  W.If
+                                    ( W.Void,
+                                      [
+                                        W.I32_const 1;
+                                        W.Struct_new t_vbool;
+                                        W.Return;
+                                      ],
+                                      [] );
+                                  W.Local_get 2;
+                                  W.Local_get 4;
+                                  W.Local_get 5;
+                                  W.I32_add;
+                                  W.Array_get_u t_bytes;
+                                  W.Local_get 3;
+                                  W.Local_get 5;
+                                  W.Array_get_u t_bytes;
+                                  W.I32_ne;
+                                  W.Br_if 1;
+                                  W.Local_get 5;
+                                  W.I32_const 1;
+                                  W.I32_add;
+                                  W.Local_set 5;
+                                  W.Br 0;
+                                ] );
+                          ] );
+                      W.Local_get 4;
+                      W.I32_const 1;
+                      W.I32_add;
+                      W.Local_set 4;
+                      W.Br 0;
+                    ] );
+              ] );
+          W.I32_const 0;
+          W.Struct_new t_vbool;
+        ];
+  }
+
+(* ends_with?(recv, suffix) -> $vbool: a byte-suffix test, the c
+   runtime's emo_str_ends_with rule — an empty suffix holds, a suffix
+   longer than the receiver does not. Locals: 2 src, 3 suffix, 4 i, 5 off. *)
+let rt_str_ends_with () : W.func_type =
+  {
+    W.ftype_idx = t_numop;
+    flocals = [ (2, W.RefNull t_bytes); (2, W.I32) ];
+    fbody =
+      bytes_of 0 @ [ W.Local_set 2 ] @ bytes_of 1
+      @ [
+          W.Local_set 3;
+          W.Local_get 2;
+          W.Array_len t_bytes;
+          W.Local_get 3;
+          W.Array_len t_bytes;
+          W.I32_sub;
+          W.Local_set 5;
+          W.Local_get 5;
+          W.I32_const 0;
+          W.I32_lt_s;
+          W.If (W.Void, [ W.I32_const 0; W.Struct_new t_vbool; W.Return ], []);
+          W.I32_const 0;
+          W.Local_set 4;
+          W.Block
+            ( W.Void,
+              [
+                W.Loop
+                  ( W.Void,
+                    [
+                      W.Local_get 4;
+                      W.Local_get 3;
+                      W.Array_len t_bytes;
+                      W.I32_ge;
+                      W.Br_if 1;
+                      W.Local_get 2;
+                      W.Local_get 5;
+                      W.Local_get 4;
+                      W.I32_add;
+                      W.Array_get_u t_bytes;
+                      W.Local_get 3;
+                      W.Local_get 4;
+                      W.Array_get_u t_bytes;
+                      W.I32_ne;
+                      W.If
+                        ( W.Void,
+                          [ W.I32_const 0; W.Struct_new t_vbool; W.Return ],
+                          [] );
+                      W.Local_get 4;
+                      W.I32_const 1;
+                      W.I32_add;
+                      W.Local_set 4;
+                      W.Br 0;
+                    ] );
+              ] );
+          W.I32_const 1;
+          W.Struct_new t_vbool;
+        ];
+  }
+
+(* to_float64(recv) -> $vfloat: String.to_float64 over the decimal
+   literal grammar (optional '-', integer digits, optional '.' and its
+   digits, optional exponent). The first 18 digits accumulate exactly
+   into an Int64 mantissa; scaling by powers of ten multiplies or
+   divides by exact f64 factors (10^k is exact for k <= 22, and 1e22
+   chunks bound the loop), and the answer is refused when non-finite.
+   Local 4 is left for bytes_const's own scratch slot. *)
+let rt_str_to_float64 () : W.func_type =
+  let src = 1 in
+  let i = 2 in
+  let len = 3 in
+  let neg = 5 in
+  let ok = 6 in
+  let acc = 7 in
+  let kept = 8 in
+  let digits = 9 in
+  let frac = 10 in
+  let exp = 11 in
+  let exp_neg = 12 in
+  let e10 = 13 in
+  let value = 14 in
+  let p = 15 in
+  let tmp = 16 in
+  let start = 17 in
+  let msg = 18 in
+  let lg l = [ W.Local_get l ] in
+  let ls l = [ W.Local_set l ] in
+  let if_v c b = c @ [ W.If (W.Void, b, []) ] in
+  let ifelse_v c b e = c @ [ W.If (W.Void, b, e) ] in
+  let loop b = [ W.Block (W.Void, [ W.Loop (W.Void, b) ]) ] in
+  let scan_digits is_frac =
+    loop
+      (List.concat
+         [
+           lg i @ lg len @ [ W.I32_ge; W.Br_if 1 ];
+           lg src @ lg i
+           @ [ W.Array_get_u t_bytes; W.I32_const 48; W.I32_sub ]
+           @ ls tmp;
+           lg tmp @ [ W.I32_const 0; W.I32_lt_s; W.Br_if 1 ];
+           lg tmp @ [ W.I32_const 9; W.I32_gt; W.Br_if 1 ];
+           if_v
+             (lg kept @ [ W.I32_const 18; W.I32_lt_s ])
+             (List.concat
+                [
+                  lg acc;
+                  [ W.I64_const 10L; W.I64_mul ];
+                  lg tmp;
+                  [ W.I64_extend_i32_s; W.I64_add ];
+                  ls acc;
+                  lg kept;
+                  [ W.I32_const 1; W.I32_add ];
+                  ls kept;
+                ]);
+           lg digits @ [ W.I32_const 1; W.I32_add ] @ ls digits;
+           (if is_frac then lg frac @ [ W.I32_const 1; W.I32_add ] @ ls frac
+            else []);
+           lg i @ [ W.I32_const 1; W.I32_add ] @ ls i;
+           [ W.Br 0 ];
+         ])
+  in
+  let init_seg =
+    List.concat
+      [
+        bytes_of 0 @ ls src;
+        lg src @ [ W.Array_len t_bytes ] @ ls len;
+        [ W.I32_const 1 ] @ ls ok;
+        if_v
+          (lg len @ [ W.I32_const 0; W.I32_gt ])
+          (if_v
+             (lg src
+             @ [
+                 W.I32_const 0; W.Array_get_u t_bytes; W.I32_const 45; W.I32_eq;
+               ])
+             ([ W.I32_const 1 ] @ ls neg @ [ W.I32_const 1 ] @ ls i));
+        lg i;
+        ls start;
+      ]
+  in
+  let dot_seg =
+    if_v
+      (lg i @ lg len @ [ W.I32_lt_s ])
+      (if_v
+         (lg src @ lg i @ [ W.Array_get_u t_bytes; W.I32_const 46; W.I32_eq ])
+         (List.concat
+            [
+              lg i @ [ W.I32_const 1; W.I32_add ] @ ls i;
+              lg i @ ls start;
+              scan_digits true;
+              if_v (lg i @ lg start @ [ W.I32_eq ]) ([ W.I32_const 0 ] @ ls ok);
+            ]))
+  in
+  let exp_seg =
+    let sign_seg =
+      if_v
+        (lg i @ lg len @ [ W.I32_lt_s ])
+        (ifelse_v
+           (lg src @ lg i @ [ W.Array_get_u t_bytes; W.I32_const 45; W.I32_eq ])
+           ([ W.I32_const 1 ] @ ls exp_neg @ lg i
+           @ [ W.I32_const 1; W.I32_add ]
+           @ ls i)
+           (if_v
+              (lg src @ lg i
+              @ [ W.Array_get_u t_bytes; W.I32_const 43; W.I32_eq ])
+              (lg i @ [ W.I32_const 1; W.I32_add ] @ ls i)))
+    in
+    let exp_loop =
+      loop
+        (List.concat
+           [
+             lg i @ lg len @ [ W.I32_ge; W.Br_if 1 ];
+             lg src @ lg i
+             @ [ W.Array_get_u t_bytes; W.I32_const 48; W.I32_sub ]
+             @ ls tmp;
+             lg tmp @ [ W.I32_const 0; W.I32_lt_s; W.Br_if 1 ];
+             lg tmp @ [ W.I32_const 9; W.I32_gt; W.Br_if 1 ];
+             if_v
+               (lg exp @ [ W.I64_const 10000L; W.I64_lt_s ])
+               (lg exp
+               @ [ W.I64_const 10L; W.I64_mul ]
+               @ lg tmp
+               @ [ W.I64_extend_i32_s; W.I64_add ]
+               @ ls exp);
+             lg start @ [ W.I32_const 1; W.I32_add ] @ ls start;
+             lg i @ [ W.I32_const 1; W.I32_add ] @ ls i;
+             [ W.Br 0 ];
+           ])
+    in
+    if_v
+      (lg i @ lg len @ [ W.I32_lt_s ])
+      (if_v
+         (lg src @ lg i @ [ W.Array_get_u t_bytes ] @ ls tmp @ lg tmp
+         @ [ W.I32_const 101; W.I32_eq ]
+         @ lg tmp
+         @ [ W.I32_const 69; W.I32_eq; W.I32_or ])
+         (List.concat
+            [
+              lg i @ [ W.I32_const 1; W.I32_add ] @ ls i;
+              [ W.I32_const 0 ] @ ls start;
+              sign_seg;
+              exp_loop;
+              if_v (lg start @ [ W.I32_eqz ]) ([ W.I32_const 0 ] @ ls ok);
+            ]))
+  in
+  let pow10_seg count_expr =
+    List.concat
+      [
+        [ W.F64_const 1.0 ] @ ls p;
+        [ W.I32_const 0 ] @ ls tmp;
+        count_expr @ [ W.I32_wrap_i64 ] @ ls exp_neg;
+        loop
+          (List.concat
+             [
+               lg tmp @ lg exp_neg @ [ W.I32_ge; W.Br_if 1 ];
+               lg p @ [ W.F64_const 10.0; W.F64_mul ] @ ls p;
+               lg tmp @ [ W.I32_const 1; W.I32_add ] @ ls tmp;
+               [ W.Br 0 ];
+             ]);
+      ]
+  in
+  let pos_scale =
+    if_v
+      (lg e10 @ [ W.I64_const 0L; W.I64_gt_s ])
+      (List.concat
+         [
+           loop
+             (lg e10
+             @ [ W.I64_const 22L; W.I64_lt_s; W.Br_if 1 ]
+             @ lg value
+             @ [ W.F64_const 1e22; W.F64_mul ]
+             @ ls value @ lg e10
+             @ [ W.I64_const 22L; W.I64_sub ]
+             @ ls e10 @ [ W.Br 0 ]);
+           pow10_seg (lg e10);
+           lg value @ lg p @ [ W.F64_mul ] @ ls value;
+         ])
+  in
+  let neg_scale =
+    if_v
+      (lg e10 @ [ W.I64_const 0L; W.I64_lt_s ])
+      (List.concat
+         [
+           loop
+             (lg e10
+             @ [ W.I64_const (-22L); W.I64_gt_s ]
+             @ lg value
+             @ [ W.F64_const 0.0; W.F64_eq ]
+             @ [ W.I32_or; W.Br_if 1 ] @ lg value
+             @ [ W.F64_const 1e22; W.F64_div ]
+             @ ls value @ lg e10
+             @ [ W.I64_const 22L; W.I64_add ]
+             @ ls e10 @ [ W.Br 0 ]);
+           pow10_seg ([ W.I64_const 0L ] @ lg e10 @ [ W.I64_sub ]);
+           lg value @ lg p @ [ W.F64_div ] @ ls value;
+         ])
+  in
+  let e10_seg =
+    List.concat
+      [
+        ifelse_v (lg exp_neg)
+          ([ W.I64_const 0L ] @ lg exp @ [ W.I64_sub ] @ ls e10)
+          (lg exp @ ls e10);
+        lg e10 @ lg digits @ lg kept
+        @ [ W.I32_sub; W.I64_extend_i32_s; W.I64_add ]
+        @ lg frac
+        @ [ W.I64_extend_i32_s; W.I64_sub ]
+        @ ls e10;
+      ]
+  in
+  let success_body =
+    List.concat
+      [
+        e10_seg;
+        lg acc @ [ W.F64_convert_i64_s ] @ ls value;
+        if_v (lg acc @ [ W.I64_eqz; W.I32_eqz ]) (pos_scale @ neg_scale);
+        if_v (lg neg) (lg value @ [ W.F64_neg ] @ ls value);
+        lg value
+        @ [
+            W.I64_reinterpret_f64;
+            W.I64_const 52L;
+            W.I64_shr_u;
+            W.I64_const 2047L;
+            W.I64_and;
+            W.I64_const 2047L;
+            W.I64_eq;
+            W.I32_eqz;
+          ]
+        @ [ W.If (W.Void, lg value @ [ W.Struct_new t_vfloat; W.Return ], []) ];
+      ]
+  in
+  let success_guard =
+    if_v
+      (lg ok @ lg i @ lg len @ [ W.I32_eq; W.I32_and ] @ lg digits
+      @ [ W.I32_const 0; W.I32_gt; W.I32_and ])
+      success_body
+  in
+  let failure_seg =
+    List.concat
+      [
+        bytes_const "cannot parse `" @ ls msg;
+        lg msg @ lg src @ [ W.Call (rt "strcat") ] @ ls msg;
+        lg msg
+        @ bytes_const "` as a Float64"
+        @ [
+            W.Call (rt "strcat");
+            W.Struct_new t_vstring;
+            W.Call (rt "throw");
+            W.Unreachable;
+          ];
+      ]
+  in
+  {
+    W.ftype_idx = t_sig1;
+    flocals =
+      [
+        (1, W.RefNull t_bytes);
+        (2, W.I32);
+        (1, W.RefNull t_bytes);
+        (2, W.I32);
+        (1, W.I64);
+        (3, W.I32);
+        (1, W.I64);
+        (1, W.I32);
+        (1, W.I64);
+        (2, W.F64);
+        (2, W.I32);
+        (1, W.RefNull t_bytes);
+      ];
+    fbody =
+      List.concat
+        [
+          init_seg;
+          scan_digits false;
+          if_v (lg i @ lg start @ [ W.I32_eq ]) ([ W.I32_const 0 ] @ ls ok);
+          dot_seg;
+          exp_seg;
+          success_guard;
+          failure_seg;
+        ];
+  }
+
+(* starts_with?(recv, prefix) -> $vbool: a byte-prefix test, the c
    runtime's emo_str_starts_with rule — an empty prefix holds, a
    prefix longer than the receiver does not. Locals: 2 src, 3 prefix,
    4 i. *)
@@ -16484,9 +16928,9 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
         rt_self_pid g ~t_void_anyref;
         rt_halt g ~t_void_anyref;
         rt_proc_end g;
-        rt_bit_and;
-        rt_bit_or;
-        rt_bit_xor;
+        rt_bit_and ();
+        rt_bit_or ();
+        rt_bit_xor ();
         rt_shl ();
         rt_shr ();
         rt_bnot ();
@@ -16597,6 +17041,9 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
         rt_param_check ~t_sig:t_param_check ();
         (* the List copy, after the refusal pivot in both modes *)
         rt_list_to_array ();
+        rt_str_contains ();
+        rt_str_ends_with ();
+        rt_str_to_float64 ();
       ]
     @ List.map snd lowered @ List.map snd struct_funcs @ List.map snd hidden
   in

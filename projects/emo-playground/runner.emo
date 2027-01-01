@@ -288,7 +288,7 @@ def scrub(text String, dir String) String {
 // so a relative path would be resolved from inside the run directory.
 // A bare name such as `emo` keeps execvp's PATH lookup.
 def abs_command(cmd String) String {
-  if cmd.starts_with("/") || cmd.index_of("/") < 0 {
+  if cmd.starts_with?("/") || cmd.index_of("/") < 0 {
     return cmd
   }
   return os.getcwd() + "/" + cmd

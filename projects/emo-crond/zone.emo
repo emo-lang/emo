@@ -73,7 +73,7 @@ def valid_zone_name(name String) Bool {
   if name.length() == 0 {
     return false
   }
-  if name.starts_with("/") {
+  if name.starts_with?("/") {
     return false
   }
   if name.index_of("..") >= 0 {

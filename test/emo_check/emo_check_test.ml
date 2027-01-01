@@ -152,6 +152,50 @@ println(v.to_string())|}
         if List.length diagnostics > 0 then
           Alcotest.fail ("codes: " ^ codes_dump diagnostics);
         Alcotest.(check int) "count" 0 (List.length diagnostics));
+    tc "String predicate methods type as Bool" (fun () ->
+        let diagnostics =
+          check
+            {|const a Bool = "name,city".contains?("city")
+const b = "name,city".contains?(str: "nope")
+const c = "name".starts_with?(prefix: "na")
+const d = "name".ends_with?(suffix: "me")
+const e = a && b && c && d|}
+        in
+        if List.length diagnostics > 0 then
+          Alcotest.fail ("codes: " ^ codes_dump diagnostics));
+    tc "String predicate methods refuse bad arguments" (fun () ->
+        Alcotest.(check bool)
+          "contains? type" true
+          (has_code (check {|println("abc".contains?(1))|}) "E4004");
+        Alcotest.(check bool)
+          "contains? label" true
+          (has_code (check {|println("abc".contains?(needle: "a"))|}) "E4004");
+        Alcotest.(check bool)
+          "ends_with? type" true
+          (has_code (check {|println("abc".ends_with?(1))|}) "E4004");
+        Alcotest.(check bool)
+          "starts_with? type" true
+          (has_code (check {|println("abc".starts_with?(1))|}) "E4004"));
+    tc "String predicate methods check arity and old name refuses" (fun () ->
+        Alcotest.(check bool)
+          "contains? 0 args" true
+          (has_code (check {|println("abc".contains?())|}) "E4009");
+        Alcotest.(check bool)
+          "contains? 2 args" true
+          (has_code (check {|println("abc".contains?("a", "b"))|}) "E4009");
+        Alcotest.(check bool)
+          "ends_with? 0 args" true
+          (has_code (check {|println("abc".ends_with?())|}) "E4009");
+        Alcotest.(check bool)
+          "old starts_with" true
+          (has_code (check {|println("abc".starts_with("a"))|}) "E4001"));
+    tc "String.to_float64 types as Float64 with no arguments" (fun () ->
+        Alcotest.(check int)
+          "ok" 0
+          (List.length (check {|const f Float64 = "1.5".to_float64()|}));
+        Alcotest.(check bool)
+          "arg" true
+          (has_code (check {|println("1.5".to_float64(1))|}) "E4009"));
     tc "logic needs Bools" (fun () ->
         let diagnostics = check {|const bad = 1 && true|} in
         Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004"));

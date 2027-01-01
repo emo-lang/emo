@@ -2881,7 +2881,7 @@ def attr_match(n Element, s Simple) Bool {
         return v == val
       }
       if op == "^=" {
-        return val != "" && v.starts_with(val)
+        return val != "" && v.starts_with?(val)
       }
       if op == "$=" {
         return val != "" && ends_with_str(v, val)
@@ -2893,7 +2893,7 @@ def attr_match(n Element, s Simple) Bool {
         return word_list_has(v, val)
       }
       if op == "|=" {
-        return v == val || v.starts_with(val + "-")
+        return v == val || v.starts_with?(val + "-")
       }
       return false
     }

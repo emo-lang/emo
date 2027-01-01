@@ -167,7 +167,7 @@ def merge_env(base Array[(String, String)], overrides Array[(String, String)]) A
 
 def read_env_file(cwd String, env_file String) (R, Array[(String, String)]) {
   var path = env_file
-  if !env_file.starts_with("/") && cwd.length() > 0 {
+  if !env_file.starts_with?("/") && cwd.length() > 0 {
     path = cwd + "/" + env_file
   }
   case dotenv.read(path) {
@@ -746,7 +746,7 @@ class Daemon {
         (R.ok, msg) then { return (true, msg + "\n") }
       }
     }
-    if cmd.starts_with("run-now ") {
+    if cmd.starts_with?("run-now ") {
       const name = cmd.substring(8, cmd.length() - 8).trim()
       if name.length() == 0 {
         return (false, "run-now needs a job name\n")

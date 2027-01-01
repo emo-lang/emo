@@ -39,7 +39,7 @@ def decimal_ok(s String) Bool {
     return false
   }
   var start = 0
-  if s.starts_with("-") {
+  if s.starts_with?("-") {
     start = 1
   }
   if start == s.length() {
@@ -66,17 +66,17 @@ def value_ok(w String) Bool {
     || w == "ref.exn" {
     return true
   }
-  if w.starts_with("i:") || w.starts_with("I:") || w.starts_with("f:")
-    || w.starts_with("F:") {
+  if w.starts_with?("i:") || w.starts_with?("I:") || w.starts_with?("f:")
+    || w.starts_with?("F:") {
     return decimal_ok(w.substring(2, w.length() - 2))
   }
-  if w.starts_with("ref.extern:") {
+  if w.starts_with?("ref.extern:") {
     return decimal_ok(w.substring(11, w.length() - 11))
   }
-  if w.starts_with("ref.host:") {
+  if w.starts_with?("ref.host:") {
     return decimal_ok(w.substring(9, w.length() - 9))
   }
-  if w.starts_with("ref.func:") {
+  if w.starts_with?("ref.func:") {
     return decimal_ok(w.substring(9, w.length() - 9))
   }
   return false
@@ -97,7 +97,7 @@ def ref_ok(w String) Bool {
   if w == "." {
     return true
   }
-  if w.starts_with("@") {
+  if w.starts_with?("@") {
     return internal.corpus.hex_ok(w.substring(1, w.length() - 1))
   }
   return false
@@ -258,7 +258,7 @@ def execute(parts Array[String], last Int64, names Array[String], insts Array[In
 }
 
 def is_link_error(msg String) Bool {
-  return msg.starts_with("unknown import") || msg == "incompatible import type"
+  return msg.starts_with?("unknown import") || msg == "incompatible import type"
 }
 
 def exec_module(parts Array[String], last Int64, names Array[String], insts Array[Int64]) (Bool, Int64, Array[String], Array[Int64]) {
@@ -305,7 +305,7 @@ def resolve_inst(ref String, last Int64, names Array[String], insts Array[Int64]
   if ref == "." {
     return last
   }
-  if ref.starts_with("@") {
+  if ref.starts_with?("@") {
     return find_name(hex_str(tail(ref, 1)), names, insts, 0)
   }
   return find_name(hex_str(ref), names, insts, 0)
@@ -405,16 +405,16 @@ def collect_words(parts Array[String], i Int64, acc Array[String]) Array[String]
 }
 
 def parse_value(word String) (Int64, Int64) {
-  if word.starts_with("i:") {
+  if word.starts_with?("i:") {
     return (127, mask32(internal.value.parse_dec(tail(word, 2))))
   }
-  if word.starts_with("I:") {
+  if word.starts_with?("I:") {
     return (126, internal.value.parse_dec(tail(word, 2)))
   }
-  if word.starts_with("f:") {
+  if word.starts_with?("f:") {
     return (125, mask32(internal.value.parse_dec(tail(word, 2))))
   }
-  if word.starts_with("F:") {
+  if word.starts_with?("F:") {
     return (124, internal.value.parse_dec(tail(word, 2)))
   }
   if word == "ref.null" {
@@ -423,13 +423,13 @@ def parse_value(word String) (Int64, Int64) {
   if word == "ref.extern" {
     return (internal.value.v_externref, 0)
   }
-  if word.starts_with("ref.extern:") {
+  if word.starts_with?("ref.extern:") {
     return (internal.value.v_externref, internal.value.parse_dec(tail(word, 11)))
   }
-  if word.starts_with("ref.host:") {
+  if word.starts_with?("ref.host:") {
     return (internal.value.v_hostref, internal.value.parse_dec(tail(word, 9)))
   }
-  if word.starts_with("ref.func:") {
+  if word.starts_with?("ref.func:") {
     return (internal.value.v_funcref, internal.value.parse_dec(tail(word, 9)))
   }
   return (127, 0)

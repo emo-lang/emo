@@ -39,7 +39,7 @@ def read_response(conn TcpConn, head_only Bool) Int64 {
       return 0
     }
     (R.ok, status) then {
-      if status.starts_with("HTTP/1.1 100") {
+      if status.starts_with?("HTTP/1.1 100") {
         // The interim answer's header block goes unread into nothing,
         // then the walk continues at the real status line.
         case read_headers(conn, []) {

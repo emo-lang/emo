@@ -90,7 +90,7 @@ def parse_every(toks Array[String], time_part String, whole String) (R, schedule
     if time_part.length() == 0 {
       return (R.ok, schedule.every_hour(0))
     }
-    if time_part.starts_with(":") && time_part.length() == 3 && util.is_digits(time_part.substring(1, 2)) {
+    if time_part.starts_with?(":") && time_part.length() == 3 && util.is_digits(time_part.substring(1, 2)) {
       const m = time_part.substring(1, 2).to_int64()
       if m >= 0 && m <= 59 {
         return (R.ok, schedule.every_hour(m))

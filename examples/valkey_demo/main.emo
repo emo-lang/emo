@@ -428,7 +428,7 @@ def collect_names(names Array[String], prefix String, i Int64, acc Array[String]
     return acc
   }
   const name = names[i]
-  if name.starts_with(prefix) {
+  if name.starts_with?(prefix) {
     return collect_names(names, prefix, i + 1, acc.append(name))
   }
   return collect_names(names, prefix, i + 1, acc)

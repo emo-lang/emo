@@ -2133,7 +2133,7 @@ def head_value(lines Array[String], name String, i Int64) String {
     return ""
   }
   const line = lines[i]
-  if line.starts_with(name) {
+  if line.starts_with?(name) {
     return line.substring(name.length(), line.length() - name.length())
   }
   return head_value(lines, name, i + 1)

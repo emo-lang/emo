@@ -401,7 +401,7 @@ def parse(text String) (R, Map[String, String]) {
 
 def prefix_path(path String, why String) String {
   const prefix = "dotenv: "
-  if why.starts_with(prefix) {
+  if why.starts_with?(prefix) {
     return "dotenv: " + path + ": " + why.substring(prefix.length(), why.length() - prefix.length())
   }
   return "dotenv: " + path + ": " + why

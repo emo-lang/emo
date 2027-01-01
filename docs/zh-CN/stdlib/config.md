@@ -18,7 +18,7 @@ import "config"
 - 标识符：解析到宿主 `Env` 里的常量与符号；
 - 构造器调用 `name(位置参数, key: value)`：名字解析到宿主的 `Ctor` 实现（命名参数是按名键控的数据，可任意顺序书写；位置参数在前）；
 - 运算符 `+ - * / % < <= > >= == != && || !` 与 `(` `)`；
-- `String`（`length`、`upper`、`lower`、`trim`、`split`、`starts_with`、`index_of`、`replace`）、`Array`（`length`、`append`、`join`）和 `Map`（`length`、`has`、`get`、`keys`、`values`）上的方法调用；
+- `String`（`length`、`upper`、`lower`、`trim`、`split`、`starts_with?`、`index_of`、`replace`）、`Array`（`length`、`append`、`join`）和 `Map`（`length`、`has`、`get`、`keys`、`values`）上的方法调用；
 - `//` 注释。
 
 profile 里没有循环、函数定义、import 和副作用：配置文件是数据。`eval_source` 接收一个预算，每个表达式、元素、调用和运算符都计数；越过预算返回 `(R.error, "config: step budget exceeded (N)")`。未知名字、构造器、参数，重复的键，尾逗号，畸形数字和字符串都是带行号列号的错误——不猜测，不修复。

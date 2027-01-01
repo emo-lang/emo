@@ -17,9 +17,12 @@
 | `s.trim()` | `String` | ASCII whitespace gone from both ends |
 | `s.lower()`, `s.upper()` | `String` | ASCII letters folded; everything else rides untouched |
 | `s.index_of(needle)` | `Int64` | the first byte index of `needle`, `-1` when absent |
-| `s.starts_with(prefix)` | `Bool` | whether the text opens with `prefix` |
+| `s.starts_with?(prefix)` | `Bool` | whether the text opens with `prefix` |
+| `s.ends_with?(suffix)` | `Bool` | whether the text closes with `suffix` |
+| `s.contains?(str)` | `Bool` | whether `str` occurs in the text |
 | `s.replace(needle, replacement)` | `String` | every occurrence swapped, left to right |
 | `s.to_int64()` | `Int64` | the text parsed, the whole of it |
+| `s.to_float64()` | `Float64` | the text parsed as a decimal float literal |
 | `s.to_bytes()` | `Bytes` | the UTF-8 bytes, as a buffer to edit |
 | `c.to_int64()` | `Int64` | the character's code point |
 | `c.to_string()` | `String` | the character as text |
@@ -122,14 +125,17 @@ The cut is by bytes, so a slice through the middle of a multi-byte character ans
 
 ## Finding and swapping
 
-`index_of` answers the first byte index of its needle, `-1` when absent; `split` answers the pieces between separators; `replace` swaps every occurrence, scanning left to right — the scan never re-enters what it has already replaced, so the pieces it lays down do not overlap:
+`index_of` answers the first byte index of its needle, `-1` when absent; `split` answers the pieces between separators; `replace` swaps every occurrence, scanning left to right — the scan never re-enters what it has already replaced, so the pieces it lays down do not overlap. `starts_with?`, `ends_with?`, and `contains?` are byte predicates: a prefix, a suffix, and a substring anywhere in the text. An empty prefix, suffix, or `str` always matches:
 
 ```emo run id=string-find
 const csv = "name,city"
 println(csv.split(",").length())
 println(csv.index_of("city"))
 println(csv.index_of("nope"))
-println(csv.starts_with("name"))
+println(csv.starts_with?("name"))
+println(csv.ends_with?("city"))
+println(csv.contains?("city"))
+println(csv.contains?("nope"))
 println(csv.replace(",", ";"))
 println("aaa".replace("aa", "x"))
 ```
@@ -139,6 +145,9 @@ println("aaa".replace("aa", "x"))
 5
 -1
 true
+true
+true
+false
 name;city
 xa
 ```
@@ -182,6 +191,22 @@ println("世".to_string())
 7
 3
 世
+```
+
+`to_float64` parses a decimal float literal, the whole of it: an optional leading `-`, one or more integer digits, an optional `.` with fraction digits, and an optional `e` or `E` exponent with an optional sign. It refuses an infinity or NaN result — a float overflow is an error, not a value:
+
+```emo run id=string-float
+println("3.14".to_float64())
+println("-0.5".to_float64())
+println("1.25e2".to_float64())
+println("42".to_float64())
+```
+
+```output
+3.14
+-0.5
+125.0
+42.0
 ```
 
 `to_bytes` hands the UTF-8 bytes to a `Bytes` buffer, editable in place — the buffer `hex.encode` feeds on, and the way to read a string one byte at a time.
@@ -254,6 +279,7 @@ true
 | `'a' < 'b'` | `` operator expects two strings or two numbers, got Char and Char `` (E4004) | at the check |
 | `"abc".substring(1, 3)` | `` substring (1, 3) is out of bounds for a length-3 String `` (E3004) | at the run |
 | `"x".to_int64()` | `` cannot parse `x` as an Int64 `` (E3007) | at the run |
+| `"x".to_float64()` | `` cannot parse `x` as a Float64 `` (E3007) | at the run |
 | `s.split("")` | `` the separator must not be empty `` (E3007) | at the run |
 | `s.replace("", "x")` | `` the needle must not be empty `` (E3007) | at the run |
 

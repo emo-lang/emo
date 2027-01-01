@@ -17,9 +17,12 @@
 | `s.trim()` | `String` | 两端的 ASCII 空白去掉 |
 | `s.lower()`、`s.upper()` | `String` | 折叠 ASCII 字母;其余字节原样保留 |
 | `s.index_of(needle)` | `Int64` | `needle` 首次出现的字节下标，没有则 `-1` |
-| `s.starts_with(prefix)` | `Bool` | 文本是否以 `prefix` 开头 |
+| `s.starts_with?(prefix)` | `Bool` | 文本是否以 `prefix` 开头 |
+| `s.ends_with?(suffix)` | `Bool` | 文本是否以 `suffix` 结尾 |
+| `s.contains?(str)` | `Bool` | `str` 是否出现在文本里 |
 | `s.replace(needle, replacement)` | `String` | 每处出现都替换，从左往右扫 |
 | `s.to_int64()` | `Int64` | 解析整段文本 |
+| `s.to_float64()` | `Float64` | 把文本解析为十进制浮点字面量 |
 | `s.to_bytes()` | `Bytes` | UTF-8 字节，装进可编辑的缓冲区 |
 | `c.to_int64()` | `Int64` | 字符的码点 |
 | `c.to_string()` | `String` | 字符作为文本 |
@@ -122,14 +125,17 @@ ll
 
 ## 查找与替换
 
-`index_of` 返回 needle 首次出现的字节下标，没有则 `-1`;`split` 返回分隔符之间的各段;`replace` 从左往右扫，替换每一处出现——扫过的地方不再回头，放下的片段互不重叠：
+`index_of` 返回 needle 首次出现的字节下标，没有则 `-1`;`split` 返回分隔符之间的各段;`replace` 从左往右扫，替换每一处出现——扫过的地方不再回头，放下的片段互不重叠。`starts_with?`、`ends_with?`、`contains?` 是按字节判断的谓词：分别判断前缀、后缀和任意位置的子串。空前缀、空后缀或空 `str` 恒匹配：
 
 ```emo run id=string-find
 const csv = "name,city"
 println(csv.split(",").length())
 println(csv.index_of("city"))
 println(csv.index_of("nope"))
-println(csv.starts_with("name"))
+println(csv.starts_with?("name"))
+println(csv.ends_with?("city"))
+println(csv.contains?("city"))
+println(csv.contains?("nope"))
 println(csv.replace(",", ";"))
 println("aaa".replace("aa", "x"))
 ```
@@ -139,6 +145,9 @@ println("aaa".replace("aa", "x"))
 5
 -1
 true
+true
+true
+false
 name;city
 xa
 ```
@@ -182,6 +191,22 @@ println("世".to_string())
 7
 3
 世
+```
+
+`to_float64` 把整段文本解析为一个十进制浮点字面量：可选的前导负号 `-`、至少一位整数数字、可选的小数点 `.` 与小数数字、可选的 `e` 或 `E` 指数（指数符号可选）。结果必须有限——溢出成无穷大也按错误拒绝，不会返回一个值：
+
+```emo run id=string-float
+println("3.14".to_float64())
+println("-0.5".to_float64())
+println("1.25e2".to_float64())
+println("42".to_float64())
+```
+
+```output
+3.14
+-0.5
+125.0
+42.0
 ```
 
 `to_bytes` 把 UTF-8 字节交给一个 `Bytes` 缓冲区，可以就地编辑——`hex.encode` 吃的就是它，也是逐字节读一个字符串的方式。
@@ -254,6 +279,7 @@ true
 | `'a' < 'b'` | `` operator expects two strings or two numbers, got Char and Char ``（E4004） | 检查时 |
 | `"abc".substring(1, 3)` | `` substring (1, 3) is out of bounds for a length-3 String ``（E3004） | 运行时 |
 | `"x".to_int64()` | `` cannot parse `x` as an Int64 ``（E3007） | 运行时 |
+| `"x".to_float64()` | `` cannot parse `x` as a Float64 ``（E3007） | 运行时 |
 | `s.split("")` | `` the separator must not be empty ``（E3007） | 运行时 |
 | `s.replace("", "x")` | `` the needle must not be empty ``（E3007） | 运行时 |
 
