@@ -49,7 +49,9 @@
  (deps
   (:gen ../../devtools/gen-man-data.sh)
   ../../docs/stdlib.md
-  (source_tree ../../docs/stdlib))
+  ../../docs/zh-CN/stdlib.md
+  (source_tree ../../docs/stdlib)
+  (source_tree ../../docs/zh-CN/stdlib))
  (action
   (with-stdout-to
    man_data.ml
@@ -63,7 +65,8 @@
  (target docs_data.ml)
  (deps
   (:gen ../../devtools/gen-docs-data.sh)
-  (source_tree ../../docs/intro))
+  (source_tree ../../docs/intro)
+  (source_tree ../../docs/zh-CN/intro))
  (action
   (with-stdout-to
    docs_data.ml
@@ -78,7 +81,8 @@
  (target lang_data.ml)
  (deps
   (:gen ../../devtools/gen-lang-data.sh)
-  (source_tree ../../docs/lang))
+  (source_tree ../../docs/lang)
+  (source_tree ../../docs/zh-CN/lang))
  (action
   (with-stdout-to
    lang_data.ml

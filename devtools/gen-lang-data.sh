@@ -53,3 +53,17 @@ done <<EOF
 $(find "$root/lang" \( -type f -o -type l \) -name '*.md' | LC_ALL=C sort)
 EOF
 echo ']'
+
+# Chinese mirrors keyed by the English page's heading name, so `Bytes`
+# resolves to docs/zh-CN/lang/bytes_type.md for `emo man Bytes --cn`.
+echo 'let zh_pages : (string * string) list = ['
+while IFS= read -r f; do
+  name=$(awk '/^# / { sub(/^# /, ""); sub(/[ \t\r]+$/, ""); print; exit }' "$f")
+  zh="$root/zh-CN/lang/$(basename "$f")"
+  if [ -f "$zh" ] || [ -L "$zh" ]; then
+    emit "$(printf '%s' "$name" | escape)" "$zh"
+  fi
+done <<EOF
+$(find "$root/lang" \( -type f -o -type l \) -name '*.md' | LC_ALL=C sort)
+EOF
+echo ']'

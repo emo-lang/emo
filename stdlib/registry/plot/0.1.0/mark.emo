@@ -3,7 +3,9 @@
 // range through `x_min`/`x_max`/`y_min`/`y_max`, a categorical x through
 // `bands` and `x_labels` — so the axes can scale to every mark at once.
 // `bar`, `line`, `scatter`, `area`, `hist`, `band`, `box`, `violin`,
-// `strip`, and `point` are the implementations so far.
+// `strip`, `point`, `Heatmap`, `TextMark`, and `Annotation` are the
+// implementations. Marks draw inside the plot rectangle (`internal.clip`)
+// and carry both `with_style` and per-field `with_*` copy methods.
 
 interface Mark {
   def draw(ctx internal.ctx.DrawContext) Void
@@ -19,28 +21,33 @@ interface Mark {
 }
 
 struct BarStyle {
-  def init(color (Int64, Int64, Int64), width Float64, opacity Float64, label String) {
+  def init(color (Int64, Int64, Int64), width Float64, opacity Float64, label String, palette_idx Int64) {
     self.color = color
     self.width = width
     self.opacity = opacity
     self.label = label
+    self.palette_idx = palette_idx
   }
 
   def with_color(c (Int64, Int64, Int64)) BarStyle {
-    return BarStyle.new(color: c, width: self.width, opacity: self.opacity, label: self.label)
+    return BarStyle.new(color: c, width: self.width, opacity: self.opacity, label: self.label, palette_idx: -1)
+  }
+
+  def with_palette_slot(i Int64, c (Int64, Int64, Int64)) BarStyle {
+    return BarStyle.new(color: c, width: self.width, opacity: self.opacity, label: self.label, palette_idx: i)
   }
 
   def with_width(w Float64) BarStyle {
-    return BarStyle.new(color: self.color, width: w, opacity: self.opacity, label: self.label)
+    return BarStyle.new(color: self.color, width: w, opacity: self.opacity, label: self.label, palette_idx: self.palette_idx)
   }
 
   def with_label(s String) BarStyle {
-    return BarStyle.new(color: self.color, width: self.width, opacity: self.opacity, label: s)
+    return BarStyle.new(color: self.color, width: self.width, opacity: self.opacity, label: s, palette_idx: self.palette_idx)
   }
 }
 
 def bar_style() BarStyle {
-  return BarStyle.new(color: (47, 111, 179), width: 0.8, opacity: 1.0, label: "")
+  return BarStyle.new(color: (47, 111, 179), width: 0.8, opacity: 1.0, label: "", palette_idx: -1)
 }
 
 struct Bar {
@@ -64,7 +71,10 @@ struct Bar {
         y = base
         h = 0.0 - h
       }
-      ctx.renderer.rect(cx - half, y, half * 2.0, h, self.style.color)
+      const rc = internal.clip.rect(cx - half, y, half * 2.0, h, ctx.x0, ctx.y0, ctx.x0 + ctx.plot_w, ctx.y0 + ctx.plot_h)
+      if rc[0] {
+        ctx.renderer.rect(rc[1], rc[2], rc[3], rc[4], self.style.color)
+      }
     }
   }
 
@@ -118,6 +128,18 @@ struct Bar {
 
   def with_style(s BarStyle) Bar {
     return Bar.new(labels: self.labels, values: self.values, style: s)
+  }
+
+  def with_color(c (Int64, Int64, Int64)) Bar {
+    return self.with_style(self.style.with_color(c))
+  }
+
+  def with_width(w Float64) Bar {
+    return self.with_style(self.style.with_width(w))
+  }
+
+  def with_label(s String) Bar {
+    return self.with_style(self.style.with_label(s))
   }
 }
 
@@ -175,7 +197,7 @@ def stamp_marker(r internal.svg.Renderer, cx Float64, cy Float64, m Marker, size
 }
 
 struct LineStyle {
-  def init(color (Int64, Int64, Int64), width Float64, dash Dash, marker Marker, marker_size Float64, opacity Float64, label String) {
+  def init(color (Int64, Int64, Int64), width Float64, dash Dash, marker Marker, marker_size Float64, opacity Float64, label String, palette_idx Int64) {
     self.color = color
     self.width = width
     self.dash = dash
@@ -183,39 +205,44 @@ struct LineStyle {
     self.marker_size = marker_size
     self.opacity = opacity
     self.label = label
+    self.palette_idx = palette_idx
   }
 
   def with_color(c (Int64, Int64, Int64)) LineStyle {
-    return LineStyle.new(color: c, width: self.width, dash: self.dash, marker: self.marker, marker_size: self.marker_size, opacity: self.opacity, label: self.label)
+    return LineStyle.new(color: c, width: self.width, dash: self.dash, marker: self.marker, marker_size: self.marker_size, opacity: self.opacity, label: self.label, palette_idx: -1)
+  }
+
+  def with_palette_slot(i Int64, c (Int64, Int64, Int64)) LineStyle {
+    return LineStyle.new(color: c, width: self.width, dash: self.dash, marker: self.marker, marker_size: self.marker_size, opacity: self.opacity, label: self.label, palette_idx: i)
   }
 
   def with_width(w Float64) LineStyle {
-    return LineStyle.new(color: self.color, width: w, dash: self.dash, marker: self.marker, marker_size: self.marker_size, opacity: self.opacity, label: self.label)
+    return LineStyle.new(color: self.color, width: w, dash: self.dash, marker: self.marker, marker_size: self.marker_size, opacity: self.opacity, label: self.label, palette_idx: self.palette_idx)
   }
 
   def with_dash(d Dash) LineStyle {
-    return LineStyle.new(color: self.color, width: self.width, dash: d, marker: self.marker, marker_size: self.marker_size, opacity: self.opacity, label: self.label)
+    return LineStyle.new(color: self.color, width: self.width, dash: d, marker: self.marker, marker_size: self.marker_size, opacity: self.opacity, label: self.label, palette_idx: self.palette_idx)
   }
 
   def with_marker(m Marker) LineStyle {
-    return LineStyle.new(color: self.color, width: self.width, dash: self.dash, marker: m, marker_size: self.marker_size, opacity: self.opacity, label: self.label)
+    return LineStyle.new(color: self.color, width: self.width, dash: self.dash, marker: m, marker_size: self.marker_size, opacity: self.opacity, label: self.label, palette_idx: self.palette_idx)
   }
 
   def with_marker_size(s Float64) LineStyle {
-    return LineStyle.new(color: self.color, width: self.width, dash: self.dash, marker: self.marker, marker_size: s, opacity: self.opacity, label: self.label)
+    return LineStyle.new(color: self.color, width: self.width, dash: self.dash, marker: self.marker, marker_size: s, opacity: self.opacity, label: self.label, palette_idx: self.palette_idx)
   }
 
   def with_opacity(o Float64) LineStyle {
-    return LineStyle.new(color: self.color, width: self.width, dash: self.dash, marker: self.marker, marker_size: self.marker_size, opacity: o, label: self.label)
+    return LineStyle.new(color: self.color, width: self.width, dash: self.dash, marker: self.marker, marker_size: self.marker_size, opacity: o, label: self.label, palette_idx: self.palette_idx)
   }
 
   def with_label(s String) LineStyle {
-    return LineStyle.new(color: self.color, width: self.width, dash: self.dash, marker: self.marker, marker_size: self.marker_size, opacity: self.opacity, label: s)
+    return LineStyle.new(color: self.color, width: self.width, dash: self.dash, marker: self.marker, marker_size: self.marker_size, opacity: self.opacity, label: s, palette_idx: self.palette_idx)
   }
 }
 
 def line_style() LineStyle {
-  return LineStyle.new(color: (192, 57, 43), width: 1.5, dash: Dash.solid, marker: Marker.none, marker_size: 6.0, opacity: 1.0, label: "")
+  return LineStyle.new(color: (192, 57, 43), width: 1.5, dash: Dash.solid, marker: Marker.none, marker_size: 6.0, opacity: 1.0, label: "", palette_idx: -1)
 }
 
 struct Line {
@@ -228,11 +255,22 @@ struct Line {
   def draw(ctx internal.ctx.DrawContext) Void {
     const n = self.y.length()
     const pattern = dash_array(self.style.dash)
+    const l = ctx.x0
+    const t = ctx.y0
+    const r = ctx.x0 + ctx.plot_w
+    const b = ctx.y0 + ctx.plot_h
     for var i = 0; i < n - 1; i = i + 1 {
-      ctx.renderer.line(ctx.px(self.x[i]), ctx.py(self.y[i]), ctx.px(self.x[i + 1]), ctx.py(self.y[i + 1]), self.style.color, self.style.width, pattern)
+      const seg = internal.clip.segment(ctx.px(self.x[i]), ctx.py(self.y[i]), ctx.px(self.x[i + 1]), ctx.py(self.y[i + 1]), l, t, r, b)
+      if seg[0] {
+        ctx.renderer.line(seg[1], seg[2], seg[3], seg[4], self.style.color, self.style.width, pattern)
+      }
     }
     for var i = 0; i < n; i = i + 1 {
-      stamp_marker(ctx.renderer, ctx.px(self.x[i]), ctx.py(self.y[i]), self.style.marker, self.style.marker_size, self.style.color)
+      const cx = ctx.px(self.x[i])
+      const cy = ctx.py(self.y[i])
+      if internal.clip.inside(cx, cy, l, t, r, b) {
+        stamp_marker(ctx.renderer, cx, cy, self.style.marker, self.style.marker_size, self.style.color)
+      }
     }
   }
 
@@ -312,44 +350,76 @@ struct Line {
   def with_style(s LineStyle) Line {
     return Line.new(x: self.x, y: self.y, style: s)
   }
+
+  def with_color(c (Int64, Int64, Int64)) Line {
+    return self.with_style(self.style.with_color(c))
+  }
+
+  def with_width(w Float64) Line {
+    return self.with_style(self.style.with_width(w))
+  }
+
+  def with_dash(d Dash) Line {
+    return self.with_style(self.style.with_dash(d))
+  }
+
+  def with_marker(m Marker) Line {
+    return self.with_style(self.style.with_marker(m))
+  }
+
+  def with_marker_size(s Float64) Line {
+    return self.with_style(self.style.with_marker_size(s))
+  }
+
+  def with_label(s String) Line {
+    return self.with_style(self.style.with_label(s))
+  }
 }
 
 def line(x Array[Float64], y Array[Float64]) Line {
+  if x.length() != y.length() {
+    raise Exception.new(message: "plot: a line's x and y must share one length, got ${x.length()} and ${y.length()}")
+  }
   return Line.new(x: x, y: y, style: line_style())
 }
 
 struct ScatterStyle {
-  def init(color (Int64, Int64, Int64), size Float64, marker Marker, opacity Float64, label String) {
+  def init(color (Int64, Int64, Int64), size Float64, marker Marker, opacity Float64, label String, palette_idx Int64) {
     self.color = color
     self.size = size
     self.marker = marker
     self.opacity = opacity
     self.label = label
+    self.palette_idx = palette_idx
   }
 
   def with_color(c (Int64, Int64, Int64)) ScatterStyle {
-    return ScatterStyle.new(color: c, size: self.size, marker: self.marker, opacity: self.opacity, label: self.label)
+    return ScatterStyle.new(color: c, size: self.size, marker: self.marker, opacity: self.opacity, label: self.label, palette_idx: -1)
+  }
+
+  def with_palette_slot(i Int64, c (Int64, Int64, Int64)) ScatterStyle {
+    return ScatterStyle.new(color: c, size: self.size, marker: self.marker, opacity: self.opacity, label: self.label, palette_idx: i)
   }
 
   def with_size(s Float64) ScatterStyle {
-    return ScatterStyle.new(color: self.color, size: s, marker: self.marker, opacity: self.opacity, label: self.label)
+    return ScatterStyle.new(color: self.color, size: s, marker: self.marker, opacity: self.opacity, label: self.label, palette_idx: self.palette_idx)
   }
 
   def with_marker(m Marker) ScatterStyle {
-    return ScatterStyle.new(color: self.color, size: self.size, marker: m, opacity: self.opacity, label: self.label)
+    return ScatterStyle.new(color: self.color, size: self.size, marker: m, opacity: self.opacity, label: self.label, palette_idx: self.palette_idx)
   }
 
   def with_opacity(o Float64) ScatterStyle {
-    return ScatterStyle.new(color: self.color, size: self.size, marker: self.marker, opacity: o, label: self.label)
+    return ScatterStyle.new(color: self.color, size: self.size, marker: self.marker, opacity: o, label: self.label, palette_idx: self.palette_idx)
   }
 
   def with_label(s String) ScatterStyle {
-    return ScatterStyle.new(color: self.color, size: self.size, marker: self.marker, opacity: self.opacity, label: s)
+    return ScatterStyle.new(color: self.color, size: self.size, marker: self.marker, opacity: self.opacity, label: s, palette_idx: self.palette_idx)
   }
 }
 
 def scatter_style() ScatterStyle {
-  return ScatterStyle.new(color: (85, 168, 104), size: 6.0, marker: Marker.circle, opacity: 1.0, label: "")
+  return ScatterStyle.new(color: (85, 168, 104), size: 6.0, marker: Marker.circle, opacity: 1.0, label: "", palette_idx: -1)
 }
 
 // A scatter carries two per-point overrides beside its style — the
@@ -375,7 +445,11 @@ struct Scatter {
       if i < self.sizes.length() {
         size = self.sizes[i]
       }
-      stamp_marker(ctx.renderer, ctx.px(self.x[i]), ctx.py(self.y[i]), self.style.marker, size, color)
+      const cx = ctx.px(self.x[i])
+      const cy = ctx.py(self.y[i])
+      if internal.clip.inside(cx, cy, ctx.x0, ctx.y0, ctx.x0 + ctx.plot_w, ctx.y0 + ctx.plot_h) {
+        stamp_marker(ctx.renderer, cx, cy, self.style.marker, size, color)
+      }
     }
   }
 
@@ -454,44 +528,76 @@ struct Scatter {
   def with_style(s ScatterStyle) Scatter {
     return Scatter.new(x: self.x, y: self.y, style: s, colors: self.colors, sizes: self.sizes)
   }
+
+  def with_color(c (Int64, Int64, Int64)) Scatter {
+    return self.with_style(self.style.with_color(c))
+  }
+
+  def with_size(s Float64) Scatter {
+    return self.with_style(self.style.with_size(s))
+  }
+
+  def with_marker(m Marker) Scatter {
+    return self.with_style(self.style.with_marker(m))
+  }
+
+  def with_label(s String) Scatter {
+    return self.with_style(self.style.with_label(s))
+  }
+
+  def with_colors(cs Array[(Int64, Int64, Int64)]) Scatter {
+    return Scatter.new(x: self.x, y: self.y, style: self.style, colors: cs, sizes: self.sizes)
+  }
+
+  def with_sizes(ss Array[Float64]) Scatter {
+    return Scatter.new(x: self.x, y: self.y, style: self.style, colors: self.colors, sizes: ss)
+  }
 }
 
 def scatter(x Array[Float64], y Array[Float64]) Scatter {
+  if x.length() != y.length() {
+    raise Exception.new(message: "plot: a scatter's x and y must share one length, got ${x.length()} and ${y.length()}")
+  }
   return Scatter.new(x: x, y: y, style: scatter_style(), colors: [], sizes: [])
 }
 
 struct AreaStyle {
-  def init(color (Int64, Int64, Int64), edge_color (Int64, Int64, Int64), edge_width Float64, opacity Float64, label String) {
+  def init(color (Int64, Int64, Int64), edge_color (Int64, Int64, Int64), edge_width Float64, opacity Float64, label String, palette_idx Int64) {
     self.color = color
     self.edge_color = edge_color
     self.edge_width = edge_width
     self.opacity = opacity
     self.label = label
+    self.palette_idx = palette_idx
   }
 
   def with_color(c (Int64, Int64, Int64)) AreaStyle {
-    return AreaStyle.new(color: c, edge_color: self.edge_color, edge_width: self.edge_width, opacity: self.opacity, label: self.label)
+    return AreaStyle.new(color: c, edge_color: self.edge_color, edge_width: self.edge_width, opacity: self.opacity, label: self.label, palette_idx: -1)
+  }
+
+  def with_palette_slot(i Int64, c (Int64, Int64, Int64)) AreaStyle {
+    return AreaStyle.new(color: c, edge_color: self.edge_color, edge_width: self.edge_width, opacity: self.opacity, label: self.label, palette_idx: i)
   }
 
   def with_edge_color(c (Int64, Int64, Int64)) AreaStyle {
-    return AreaStyle.new(color: self.color, edge_color: c, edge_width: self.edge_width, opacity: self.opacity, label: self.label)
+    return AreaStyle.new(color: self.color, edge_color: c, edge_width: self.edge_width, opacity: self.opacity, label: self.label, palette_idx: self.palette_idx)
   }
 
   def with_edge_width(w Float64) AreaStyle {
-    return AreaStyle.new(color: self.color, edge_color: self.edge_color, edge_width: w, opacity: self.opacity, label: self.label)
+    return AreaStyle.new(color: self.color, edge_color: self.edge_color, edge_width: w, opacity: self.opacity, label: self.label, palette_idx: self.palette_idx)
   }
 
   def with_opacity(o Float64) AreaStyle {
-    return AreaStyle.new(color: self.color, edge_color: self.edge_color, edge_width: self.edge_width, opacity: o, label: self.label)
+    return AreaStyle.new(color: self.color, edge_color: self.edge_color, edge_width: self.edge_width, opacity: o, label: self.label, palette_idx: self.palette_idx)
   }
 
   def with_label(s String) AreaStyle {
-    return AreaStyle.new(color: self.color, edge_color: self.edge_color, edge_width: self.edge_width, opacity: self.opacity, label: s)
+    return AreaStyle.new(color: self.color, edge_color: self.edge_color, edge_width: self.edge_width, opacity: self.opacity, label: s, palette_idx: self.palette_idx)
   }
 }
 
 def area_style() AreaStyle {
-  return AreaStyle.new(color: (148, 103, 189), edge_color: (74, 51, 95), edge_width: 0.0, opacity: 1.0, label: "")
+  return AreaStyle.new(color: (148, 103, 189), edge_color: (74, 51, 95), edge_width: 0.0, opacity: 1.0, label: "", palette_idx: -1)
 }
 
 struct Area {
@@ -514,10 +620,16 @@ struct Area {
       pys = pys.append(ctx.py(0.0))
       pxs = pxs.append(ctx.px(self.x[0]))
       pys = pys.append(ctx.py(0.0))
-      ctx.renderer.polygon(pxs, pys, self.style.color)
+      const poly = internal.clip.polygon(pxs, pys, ctx.x0, ctx.y0, ctx.x0 + ctx.plot_w, ctx.y0 + ctx.plot_h)
+      if poly[0].length() >= 3 {
+        ctx.renderer.polygon(poly[0], poly[1], self.style.color)
+      }
       if self.style.edge_width > 0.0 {
         for var i = 0; i < n - 1; i = i + 1 {
-          ctx.renderer.line(ctx.px(self.x[i]), ctx.py(self.y[i]), ctx.px(self.x[i + 1]), ctx.py(self.y[i + 1]), self.style.edge_color, self.style.edge_width, "")
+          const seg = internal.clip.segment(ctx.px(self.x[i]), ctx.py(self.y[i]), ctx.px(self.x[i + 1]), ctx.py(self.y[i + 1]), ctx.x0, ctx.y0, ctx.x0 + ctx.plot_w, ctx.y0 + ctx.plot_h)
+          if seg[0] {
+            ctx.renderer.line(seg[1], seg[2], seg[3], seg[4], self.style.edge_color, self.style.edge_width, "")
+          }
         }
       }
     }
@@ -592,44 +704,68 @@ struct Area {
   def with_style(s AreaStyle) Area {
     return Area.new(x: self.x, y: self.y, style: s)
   }
+
+  def with_color(c (Int64, Int64, Int64)) Area {
+    return self.with_style(self.style.with_color(c))
+  }
+
+  def with_edge_color(c (Int64, Int64, Int64)) Area {
+    return self.with_style(self.style.with_edge_color(c))
+  }
+
+  def with_edge_width(w Float64) Area {
+    return self.with_style(self.style.with_edge_width(w))
+  }
+
+  def with_label(s String) Area {
+    return self.with_style(self.style.with_label(s))
+  }
 }
 
 def area(x Array[Float64], y Array[Float64]) Area {
+  if x.length() != y.length() {
+    raise Exception.new(message: "plot: an area's x and y must share one length, got ${x.length()} and ${y.length()}")
+  }
   return Area.new(x: x, y: y, style: area_style())
 }
 
 struct HistStyle {
-  def init(color (Int64, Int64, Int64), edge_color (Int64, Int64, Int64), edge_width Float64, opacity Float64, label String) {
+  def init(color (Int64, Int64, Int64), edge_color (Int64, Int64, Int64), edge_width Float64, opacity Float64, label String, palette_idx Int64) {
     self.color = color
     self.edge_color = edge_color
     self.edge_width = edge_width
     self.opacity = opacity
     self.label = label
+    self.palette_idx = palette_idx
   }
 
   def with_color(c (Int64, Int64, Int64)) HistStyle {
-    return HistStyle.new(color: c, edge_color: self.edge_color, edge_width: self.edge_width, opacity: self.opacity, label: self.label)
+    return HistStyle.new(color: c, edge_color: self.edge_color, edge_width: self.edge_width, opacity: self.opacity, label: self.label, palette_idx: -1)
+  }
+
+  def with_palette_slot(i Int64, c (Int64, Int64, Int64)) HistStyle {
+    return HistStyle.new(color: c, edge_color: self.edge_color, edge_width: self.edge_width, opacity: self.opacity, label: self.label, palette_idx: i)
   }
 
   def with_edge_color(c (Int64, Int64, Int64)) HistStyle {
-    return HistStyle.new(color: self.color, edge_color: c, edge_width: self.edge_width, opacity: self.opacity, label: self.label)
+    return HistStyle.new(color: self.color, edge_color: c, edge_width: self.edge_width, opacity: self.opacity, label: self.label, palette_idx: self.palette_idx)
   }
 
   def with_edge_width(w Float64) HistStyle {
-    return HistStyle.new(color: self.color, edge_color: self.edge_color, edge_width: w, opacity: self.opacity, label: self.label)
+    return HistStyle.new(color: self.color, edge_color: self.edge_color, edge_width: w, opacity: self.opacity, label: self.label, palette_idx: self.palette_idx)
   }
 
   def with_opacity(o Float64) HistStyle {
-    return HistStyle.new(color: self.color, edge_color: self.edge_color, edge_width: self.edge_width, opacity: o, label: self.label)
+    return HistStyle.new(color: self.color, edge_color: self.edge_color, edge_width: self.edge_width, opacity: o, label: self.label, palette_idx: self.palette_idx)
   }
 
   def with_label(s String) HistStyle {
-    return HistStyle.new(color: self.color, edge_color: self.edge_color, edge_width: self.edge_width, opacity: self.opacity, label: s)
+    return HistStyle.new(color: self.color, edge_color: self.edge_color, edge_width: self.edge_width, opacity: self.opacity, label: s, palette_idx: self.palette_idx)
   }
 }
 
 def hist_style() HistStyle {
-  return HistStyle.new(color: (230, 145, 56), edge_color: (255, 255, 255), edge_width: 1.0, opacity: 1.0, label: "")
+  return HistStyle.new(color: (230, 145, 56), edge_color: (255, 255, 255), edge_width: 1.0, opacity: 1.0, label: "", palette_idx: -1)
 }
 
 // A histogram carries the counting, not the raw values: `counts` are the
@@ -645,21 +781,40 @@ struct Hist {
 
   def draw(ctx internal.ctx.DrawContext) Void {
     const base = ctx.py(0.0)
+    const l = ctx.x0
+    const t = ctx.y0
+    const r = ctx.x0 + ctx.plot_w
+    const b = ctx.y0 + ctx.plot_h
     for var i = 0; i < self.counts.length(); i = i + 1 {
       const x0 = ctx.px(self.lo + i.to_float64() * self.width)
       const x1 = ctx.px(self.lo + (i + 1).to_float64() * self.width)
       const top = ctx.py(self.counts[i])
-      ctx.renderer.rect(x0, top, x1 - x0, base - top, self.style.color)
+      const rc = internal.clip.rect(x0, top, x1 - x0, base - top, l, t, r, b)
+      if rc[0] {
+        ctx.renderer.rect(rc[1], rc[2], rc[3], rc[4], self.style.color)
+      }
     }
     if self.style.edge_width > 0.0 {
       for var i = 0; i < self.counts.length(); i = i + 1 {
         const x0 = ctx.px(self.lo + i.to_float64() * self.width)
         const x1 = ctx.px(self.lo + (i + 1).to_float64() * self.width)
         const top = ctx.py(self.counts[i])
-        ctx.renderer.line(x0, base, x0, top, self.style.edge_color, self.style.edge_width, "")
-        ctx.renderer.line(x0, top, x1, top, self.style.edge_color, self.style.edge_width, "")
-        ctx.renderer.line(x1, top, x1, base, self.style.edge_color, self.style.edge_width, "")
-        ctx.renderer.line(x1, base, x0, base, self.style.edge_color, self.style.edge_width, "")
+        const e1 = internal.clip.segment(x0, base, x0, top, l, t, r, b)
+        if e1[0] {
+          ctx.renderer.line(e1[1], e1[2], e1[3], e1[4], self.style.edge_color, self.style.edge_width, "")
+        }
+        const e2 = internal.clip.segment(x0, top, x1, top, l, t, r, b)
+        if e2[0] {
+          ctx.renderer.line(e2[1], e2[2], e2[3], e2[4], self.style.edge_color, self.style.edge_width, "")
+        }
+        const e3 = internal.clip.segment(x1, top, x1, base, l, t, r, b)
+        if e3[0] {
+          ctx.renderer.line(e3[1], e3[2], e3[3], e3[4], self.style.edge_color, self.style.edge_width, "")
+        }
+        const e4 = internal.clip.segment(x1, base, x0, base, l, t, r, b)
+        if e4[0] {
+          ctx.renderer.line(e4[1], e4[2], e4[3], e4[4], self.style.edge_color, self.style.edge_width, "")
+        }
       }
     }
   }
@@ -708,6 +863,22 @@ struct Hist {
 
   def with_style(s HistStyle) Hist {
     return Hist.new(counts: self.counts, lo: self.lo, width: self.width, style: s)
+  }
+
+  def with_color(c (Int64, Int64, Int64)) Hist {
+    return self.with_style(self.style.with_color(c))
+  }
+
+  def with_edge_color(c (Int64, Int64, Int64)) Hist {
+    return self.with_style(self.style.with_edge_color(c))
+  }
+
+  def with_edge_width(w Float64) Hist {
+    return self.with_style(self.style.with_edge_width(w))
+  }
+
+  def with_label(s String) Hist {
+    return self.with_style(self.style.with_label(s))
   }
 }
 
@@ -813,8 +984,9 @@ struct Band {
       pxs = pxs.append(ctx.px(self.xs[i]))
       pys = pys.append(ctx.py(self.lo[i]))
     }
-    if pxs.length() > 1 {
-      ctx.renderer.polygon(pxs, pys, self.style.color)
+    const poly = internal.clip.polygon(pxs, pys, ctx.x0, ctx.y0, ctx.x0 + ctx.plot_w, ctx.y0 + ctx.plot_h)
+    if poly[0].length() >= 3 {
+      ctx.renderer.polygon(poly[0], poly[1], self.style.color)
     }
   }
 
@@ -880,6 +1052,14 @@ struct Band {
 
   def with_style(s BandStyle) Band {
     return Band.new(xs: self.xs, lo: self.lo, hi: self.hi, style: s)
+  }
+
+  def with_color(c (Int64, Int64, Int64)) Band {
+    return self.with_style(self.style.with_color(c))
+  }
+
+  def with_label(s String) Band {
+    return self.with_style(self.style.with_label(s))
   }
 }
 
@@ -956,22 +1136,33 @@ struct BoxPlot {
     const n = self.labels.length()
     const band = ctx.plot_w / n.to_float64()
     const half = band * self.style.width / 2.0
+    const l = ctx.x0
+    const t = ctx.y0
+    const r = ctx.x0 + ctx.plot_w
+    const b = ctx.y0 + ctx.plot_h
     for var i = 0; i < n; i = i + 1 {
       const cx = ctx.px(i.to_float64() + 0.5)
       const q1y = ctx.py(self.q1s[i])
       const q3y = ctx.py(self.q3s[i])
       const my = ctx.py(self.medians[i])
-      ctx.renderer.line(cx, ctx.py(self.lows[i]), cx, q1y, self.style.edge_color, self.style.edge_width, "")
-      ctx.renderer.line(cx, q3y, cx, ctx.py(self.his[i]), self.style.edge_color, self.style.edge_width, "")
-      ctx.renderer.rect(cx - half, q3y, half * 2.0, q1y - q3y, self.style.color)
-      ctx.renderer.line(cx - half, q3y, cx + half, q3y, self.style.edge_color, self.style.edge_width, "")
-      ctx.renderer.line(cx - half, q1y, cx + half, q1y, self.style.edge_color, self.style.edge_width, "")
-      ctx.renderer.line(cx - half, q3y, cx - half, q1y, self.style.edge_color, self.style.edge_width, "")
-      ctx.renderer.line(cx + half, q3y, cx + half, q1y, self.style.edge_color, self.style.edge_width, "")
-      ctx.renderer.line(cx - half, my, cx + half, my, self.style.edge_color, self.style.edge_width, "")
+      stroke_seg(ctx, cx, ctx.py(self.lows[i]), cx, q1y, self.style.edge_color, self.style.edge_width)
+      stroke_seg(ctx, cx, q3y, cx, ctx.py(self.his[i]), self.style.edge_color, self.style.edge_width)
+      const rc = internal.clip.rect(cx - half, q3y, half * 2.0, q1y - q3y, l, t, r, b)
+      if rc[0] {
+        ctx.renderer.rect(rc[1], rc[2], rc[3], rc[4], self.style.color)
+      }
+      stroke_seg(ctx, cx - half, q3y, cx + half, q3y, self.style.edge_color, self.style.edge_width)
+      stroke_seg(ctx, cx - half, q1y, cx + half, q1y, self.style.edge_color, self.style.edge_width)
+      stroke_seg(ctx, cx - half, q3y, cx - half, q1y, self.style.edge_color, self.style.edge_width)
+      stroke_seg(ctx, cx + half, q3y, cx + half, q1y, self.style.edge_color, self.style.edge_width)
+      stroke_seg(ctx, cx - half, my, cx + half, my, self.style.edge_color, self.style.edge_width)
     }
     for var k = 0; k < self.fliers.length(); k = k + 1 {
-      stamp_marker(ctx.renderer, ctx.px(self.flier_xs[k]), ctx.py(self.fliers[k]), Marker.circle, 6.0, self.style.edge_color)
+      const fx = ctx.px(self.flier_xs[k])
+      const fy = ctx.py(self.fliers[k])
+      if internal.clip.inside(fx, fy, l, t, r, b) {
+        stamp_marker(ctx.renderer, fx, fy, Marker.circle, 6.0, self.style.edge_color)
+      }
     }
   }
 
@@ -1058,6 +1249,33 @@ struct BoxPlot {
   def with_style(s BoxStyle) BoxPlot {
     return BoxPlot.new(labels: self.labels, lows: self.lows, q1s: self.q1s, medians: self.medians, q3s: self.q3s, his: self.his, flier_xs: self.flier_xs, fliers: self.fliers, style: s)
   }
+
+  def with_color(c (Int64, Int64, Int64)) BoxPlot {
+    return self.with_style(self.style.with_color(c))
+  }
+
+  def with_edge_color(c (Int64, Int64, Int64)) BoxPlot {
+    return self.with_style(self.style.with_edge_color(c))
+  }
+
+  def with_edge_width(w Float64) BoxPlot {
+    return self.with_style(self.style.with_edge_width(w))
+  }
+
+  def with_width(w Float64) BoxPlot {
+    return self.with_style(self.style.with_width(w))
+  }
+
+  def with_label(s String) BoxPlot {
+    return self.with_style(self.style.with_label(s))
+  }
+}
+
+def stroke_seg(ctx internal.ctx.DrawContext, x1 Float64, y1 Float64, x2 Float64, y2 Float64, color (Int64, Int64, Int64), width Float64) Void {
+  const seg = internal.clip.segment(x1, y1, x2, y2, ctx.x0, ctx.y0, ctx.x0 + ctx.plot_w, ctx.y0 + ctx.plot_h)
+  if seg[0] {
+    ctx.renderer.line(seg[1], seg[2], seg[3], seg[4], color, width, "")
+  }
 }
 
 // The box factory: the five statistics arrays share the labels' length
@@ -1129,7 +1347,10 @@ struct Violin {
         rxs = rxs.append(cx - self.density[base + g] * half)
         rys = rys.append(ctx.py(self.xs[base + g]))
       }
-      ctx.renderer.polygon(rxs, rys, self.style.color)
+      const poly = internal.clip.polygon(rxs, rys, ctx.x0, ctx.y0, ctx.x0 + ctx.plot_w, ctx.y0 + ctx.plot_h)
+      if poly[0].length() >= 3 {
+        ctx.renderer.polygon(poly[0], poly[1], self.style.color)
+      }
     }
   }
 
@@ -1190,6 +1411,18 @@ struct Violin {
   def with_style(s ViolinStyle) Violin {
     return Violin.new(labels: self.labels, points: self.points, xs: self.xs, density: self.density, style: s)
   }
+
+  def with_color(c (Int64, Int64, Int64)) Violin {
+    return self.with_style(self.style.with_color(c))
+  }
+
+  def with_width(w Float64) Violin {
+    return self.with_style(self.style.with_width(w))
+  }
+
+  def with_label(s String) Violin {
+    return self.with_style(self.style.with_label(s))
+  }
 }
 
 // The violin factory: the grid and the density arrays each carry one
@@ -1216,7 +1449,11 @@ struct Strip {
 
   def draw(ctx internal.ctx.DrawContext) Void {
     for var i = 0; i < self.ys.length(); i = i + 1 {
-      stamp_marker(ctx.renderer, ctx.px(self.xs[i]), ctx.py(self.ys[i]), self.style.marker, self.style.size, self.style.color)
+      const cx = ctx.px(self.xs[i])
+      const cy = ctx.py(self.ys[i])
+      if internal.clip.inside(cx, cy, ctx.x0, ctx.y0, ctx.x0 + ctx.plot_w, ctx.y0 + ctx.plot_h) {
+        stamp_marker(ctx.renderer, cx, cy, self.style.marker, self.style.size, self.style.color)
+      }
     }
   }
 
@@ -1277,6 +1514,22 @@ struct Strip {
   def with_style(s ScatterStyle) Strip {
     return Strip.new(labels: self.labels, xs: self.xs, ys: self.ys, style: s)
   }
+
+  def with_color(c (Int64, Int64, Int64)) Strip {
+    return self.with_style(self.style.with_color(c))
+  }
+
+  def with_size(s Float64) Strip {
+    return self.with_style(self.style.with_size(s))
+  }
+
+  def with_marker(m Marker) Strip {
+    return self.with_style(self.style.with_marker(m))
+  }
+
+  def with_label(s String) Strip {
+    return self.with_style(self.style.with_label(s))
+  }
 }
 
 // The strip factory: the point arrays share their length.
@@ -1301,11 +1554,22 @@ struct Point {
   def draw(ctx internal.ctx.DrawContext) Void {
     const n = self.ys.length()
     const pattern = dash_array(self.style.dash)
+    const l = ctx.x0
+    const t = ctx.y0
+    const r = ctx.x0 + ctx.plot_w
+    const b = ctx.y0 + ctx.plot_h
     for var i = 0; i < n - 1; i = i + 1 {
-      ctx.renderer.line(ctx.px(self.xs[i]), ctx.py(self.ys[i]), ctx.px(self.xs[i + 1]), ctx.py(self.ys[i + 1]), self.style.color, self.style.width, pattern)
+      const seg = internal.clip.segment(ctx.px(self.xs[i]), ctx.py(self.ys[i]), ctx.px(self.xs[i + 1]), ctx.py(self.ys[i + 1]), l, t, r, b)
+      if seg[0] {
+        ctx.renderer.line(seg[1], seg[2], seg[3], seg[4], self.style.color, self.style.width, pattern)
+      }
     }
     for var i = 0; i < n; i = i + 1 {
-      stamp_marker(ctx.renderer, ctx.px(self.xs[i]), ctx.py(self.ys[i]), self.style.marker, self.style.marker_size, self.style.color)
+      const cx = ctx.px(self.xs[i])
+      const cy = ctx.py(self.ys[i])
+      if internal.clip.inside(cx, cy, l, t, r, b) {
+        stamp_marker(ctx.renderer, cx, cy, self.style.marker, self.style.marker_size, self.style.color)
+      }
     }
   }
 
@@ -1367,6 +1631,26 @@ struct Point {
   def with_style(s LineStyle) Point {
     return Point.new(labels: self.labels, xs: self.xs, ys: self.ys, style: s)
   }
+
+  def with_color(c (Int64, Int64, Int64)) Point {
+    return self.with_style(self.style.with_color(c))
+  }
+
+  def with_width(w Float64) Point {
+    return self.with_style(self.style.with_width(w))
+  }
+
+  def with_dash(d Dash) Point {
+    return self.with_style(self.style.with_dash(d))
+  }
+
+  def with_marker(m Marker) Point {
+    return self.with_style(self.style.with_marker(m))
+  }
+
+  def with_label(s String) Point {
+    return self.with_style(self.style.with_label(s))
+  }
 }
 
 // The point factory: the arrays share their length.
@@ -1378,7 +1662,7 @@ def point(labels Array[String], xs Array[Float64], ys Array[Float64]) Point {
 }
 
 def point_style() LineStyle {
-  return LineStyle.new(color: (47, 111, 179), width: 1.5, dash: Dash.solid, marker: Marker.circle, marker_size: 6.0, opacity: 1.0, label: "")
+  return LineStyle.new(color: (47, 111, 179), width: 1.5, dash: Dash.solid, marker: Marker.circle, marker_size: 6.0, opacity: 1.0, label: "", palette_idx: -1)
 }
 
 // A grid of cells: the values are row major over the column names
@@ -1406,7 +1690,14 @@ struct Heatmap {
     const nc = self.col_names.length()
     for var r = 0; r < nr; r = r + 1 {
       for var c = 0; c < nc; c = c + 1 {
-        ctx.renderer.rect(ctx.px(c.to_float64()), ctx.py((r + 1).to_float64()), ctx.px((c + 1).to_float64()) - ctx.px(c.to_float64()), ctx.py(r.to_float64()) - ctx.py((r + 1).to_float64()), self.colors[r * nc + c])
+        const x0 = ctx.px(c.to_float64())
+        const x1 = ctx.px((c + 1).to_float64())
+        const y0 = ctx.py((r + 1).to_float64())
+        const y1 = ctx.py(r.to_float64())
+        const rc = internal.clip.rect(x0, y0, x1 - x0, y1 - y0, ctx.x0, ctx.y0, ctx.x0 + ctx.plot_w, ctx.y0 + ctx.plot_h)
+        if rc[0] {
+          ctx.renderer.rect(rc[1], rc[2], rc[3], rc[4], self.colors[r * nc + c])
+        }
       }
     }
   }
@@ -1446,4 +1737,163 @@ struct Heatmap {
   def legend_sample(r internal.svg.Renderer, x Float64, y Float64) Void {
     r.rect(x, y - 5.0, 18.0, 10.0, self.colors[0])
   }
+}
+
+// Free text placed at a data coordinate, in the panel's anchor of
+// choice. Text stays out of the legend.
+struct TextMark {
+  def init(x Float64, y Float64, body String, size Float64, color (Int64, Int64, Int64), anchor AnchorText) {
+    self.x = x
+    self.y = y
+    self.body = body
+    self.size = size
+    self.color = color
+    self.anchor = anchor
+  }
+
+  def draw(ctx internal.ctx.DrawContext) Void {
+    var a = internal.svg.Anchor.start
+    case self.anchor {
+      AnchorText.start then { a = internal.svg.Anchor.start }
+      AnchorText.middle then { a = internal.svg.Anchor.middle }
+      AnchorText.end then { a = internal.svg.Anchor.end }
+    }
+    ctx.renderer.text(ctx.px(self.x), ctx.py(self.y), self.body, self.size, a, internal.svg.Weight.regular, self.color)
+  }
+
+  def x_min() Float64 {
+    return self.x
+  }
+
+  def x_max() Float64 {
+    return self.x
+  }
+
+  def y_min() Float64 {
+    return self.y
+  }
+
+  def y_max() Float64 {
+    return self.y
+  }
+
+  def bands() Int64 {
+    return 0
+  }
+
+  def x_labels() Array[String] {
+    return []
+  }
+
+  def y_labels() Array[String] {
+    return []
+  }
+
+  def legend_label() String {
+    return ""
+  }
+
+  def legend_sample(r internal.svg.Renderer, x Float64, y Float64) Void {
+  }
+
+  def with_color(c (Int64, Int64, Int64)) TextMark {
+    return TextMark.new(x: self.x, y: self.y, body: self.body, size: self.size, color: c, anchor: self.anchor)
+  }
+
+  def with_size(s Float64) TextMark {
+    return TextMark.new(x: self.x, y: self.y, body: self.body, size: s, color: self.color, anchor: self.anchor)
+  }
+}
+
+enum AnchorText { start, middle, end }
+
+def text(x Float64, y Float64, body String) TextMark {
+  return TextMark.new(x: x, y: y, body: body, size: 12.0, color: (34, 34, 34), anchor: AnchorText.start)
+}
+
+// Text at (tx, ty) pointing with an arrow to data point (x, y). The
+// arrowhead geometry is pure vector arithmetic, so no trig functions
+// or font metrics are needed. Draws directly in pixel space so the
+// text end can sit outside a tight fixed domain.
+struct Annotation {
+  def init(x Float64, y Float64, tx Float64, ty Float64, body String, size Float64, color (Int64, Int64, Int64)) {
+    self.x = x
+    self.y = y
+    self.tx = tx
+    self.ty = ty
+    self.body = body
+    self.size = size
+    self.color = color
+  }
+
+  def draw(ctx internal.ctx.DrawContext) Void {
+    const tip_x = ctx.px(self.x)
+    const tip_y = ctx.py(self.y)
+    const from_x = ctx.px(self.tx)
+    const from_y = ctx.py(self.ty) - self.size * 0.4
+    const dx = tip_x - from_x
+    const dy = tip_y - from_y
+    const len = (dx * dx + dy * dy).sqrt()
+    if len > 1.0 {
+      const ux = dx / len
+      const uy = dy / len
+      const head = 7.0
+      const wing = 3.5
+      const bx = tip_x - ux * head
+      const by = tip_y - uy * head
+      ctx.renderer.line(from_x + ux * (self.size * 0.3), from_y + uy * (self.size * 0.3), bx, by, self.color, 1.2, "")
+      ctx.renderer.polygon(
+        [tip_x, bx - uy * wing, bx + uy * wing],
+        [tip_y, by + ux * wing, by - ux * wing],
+        self.color)
+    }
+    ctx.renderer.text(from_x, from_y, self.body, self.size, internal.svg.Anchor.middle, internal.svg.Weight.regular, self.color)
+  }
+
+  def x_min() Float64 {
+    return self.x
+  }
+
+  def x_max() Float64 {
+    return self.x
+  }
+
+  def y_min() Float64 {
+    return self.y
+  }
+
+  def y_max() Float64 {
+    return self.y
+  }
+
+  def bands() Int64 {
+    return 0
+  }
+
+  def x_labels() Array[String] {
+    return []
+  }
+
+  def y_labels() Array[String] {
+    return []
+  }
+
+  def legend_label() String {
+    return ""
+  }
+
+  def legend_sample(r internal.svg.Renderer, x Float64, y Float64) Void {
+  }
+
+  def with_color(c (Int64, Int64, Int64)) Annotation {
+    return Annotation.new(x: self.x, y: self.y, tx: self.tx, ty: self.ty, body: self.body, size: self.size, color: c)
+  }
+
+  def with_size(s Float64) Annotation {
+    return Annotation.new(x: self.x, y: self.y, tx: self.tx, ty: self.ty, body: self.body, size: s, color: self.color)
+  }
+}
+
+def annotate(x Float64, y Float64, tx Float64, ty Float64, body String) Annotation {
+  return Annotation.new(x: x, y: y, tx: tx, ty: ty, body: body, size: 12.0, color: (34, 34, 34))
 }

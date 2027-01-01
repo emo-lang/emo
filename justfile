@@ -534,13 +534,14 @@ tour-selftest:
     devtools/tour-check-selftest.sh
 
 # man-check: the pages `emo man` carries are the files under docs/stdlib/,
-# docs/intro/, and docs/lang/, byte for byte. The pages ride the binary as
-# generated data, so this holds the chain to its one promise: piped, `emo
-# man <name>` prints the page's file unchanged, and the listing names
-# exactly the pages the directories hold. Run it after editing a page or a
-# generator.
+# docs/intro/, and docs/lang/ — and their `--cn` pages the mirrors under
+# docs/zh-CN/ — byte for byte. The pages ride the binary as generated data,
+# so this holds the chain to its one promise: piped, `emo man <name>` (and
+# `emo man <name> --cn`) prints the file unchanged, and the English and
+# `--cn` listings name exactly the pages the directories hold. Run it after
+# editing a page or a generator.
 #
-# man-check: verify `emo man` serves every page file unchanged
+# man-check: verify `emo man` serves every English and `--cn` page file unchanged
 man-check:
     dune build src/emo_cli/emo.exe
     devtools/check-man-data.sh

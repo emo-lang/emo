@@ -1,0 +1,9 @@
+package {
+  name = "emo/plot_canvas"
+  version = "0.1.0"
+  targets = ["c", "wasm"]
+
+  deps {
+    "plot" = "0.1.0"
+  }
+}

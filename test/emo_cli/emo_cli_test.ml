@@ -748,6 +748,7 @@ let wasm_goldens =
     "typed_sigs";
     "typed_methods";
     "plot_demo";
+    "plot_canvas";
     "png_demo";
     "sql_demo";
     "sql_edge";
@@ -918,6 +919,7 @@ let wasi_goldens =
     "typed_calls";
     "typed_methods";
     "plot_demo";
+    "plot_canvas";
   ]
 
 let wasi_examples_tests =
@@ -1071,6 +1073,7 @@ let c_goldens =
     "typed_sigs";
     "typed_methods";
     "plot_demo";
+    "plot_canvas";
     "png_demo";
     (* sqlite3_demo: the package's manifest `link` field and its
        package-carried C shim do the whole native link — the build here
@@ -6089,6 +6092,7 @@ let man_tests =
             "yaml";
             "toml";
             "stdlib";
+            "plot_guide";
             "websocket";
             "syntax";
             "type-system";
@@ -6146,6 +6150,38 @@ let man_tests =
                 "DECODE";
                 "def decode(text String) (R, Json)";
               ]);
+    tc "renders the plot_guide page with all main sections and no fake dep" (fun () ->
+        match Emo_cli.Man.find "plot_guide" with
+        | None -> Alcotest.fail "the plot_guide page is not in the binary"
+        | Some found ->
+            let page = Emo_cli.Man.page_text found in
+            List.iter
+              (fun text ->
+                Alcotest.(check bool)
+                  ("plot_guide renders " ^ text) true (contains page text))
+              [
+                "PLOT_GUIDE(3)";
+                "NAME";
+                "plot_guide — The complete guide and reference";
+                "SCOPE AND GUARANTEES";
+                "THE CANVAS SESSION LAYER";
+                "STYLE HANDLES";
+                "COLORS, ENUMS, AND CONSTANTS";
+                "THE DECLARATIVE VALUE LAYER";
+                "TABLES AND MISSING NUMBERS";
+                "CHANNELS AND PLOT.STAT";
+                "DATASET CHART FAMILIES";
+                "THE MARK LAYER";
+                "OUTPUT FORMATS";
+                "EXPECTED FAILURES VERSUS RAISES";
+                "CURRENT LIMITATIONS";
+              ];
+            Alcotest.(check bool)
+              "no nonexistent plot_guide package pin in SYNOPSIS" false
+              (contains page "deps { \"plot_guide\"");
+            Alcotest.(check bool)
+              "also keeps plot package page" true
+              (Emo_cli.Man.find "plot" <> None));
     tc "renders a language page the same way" (fun () ->
         let renders name heading =
           match Emo_cli.Man.find name with
@@ -6170,6 +6206,57 @@ let man_tests =
         in
         renders "syntax" "SYNTAX(7)";
         renders "Box" "BOX(7)");
+    tc "find_zh resolves Chinese mirrors by English page names on every shelf" (fun () ->
+        (match Emo_cli.Man.find_zh "plot_guide" with
+        | None -> Alcotest.fail "plot_guide has no Chinese page"
+        | Some page ->
+            Alcotest.(check bool) "kind stays package" true
+              (page.kind = Emo_cli.Man.Package);
+            let rendered = Emo_cli.Man.page_text ~zh:true page in
+            List.iter
+              (fun text ->
+                Alcotest.(check bool) ("zh plot_guide has " ^ text) true
+                  (contains rendered text))
+              [
+                "PLOT_GUIDE(3)";
+                "plot_guide — Emo plot 包的完整指南与参考";
+                "能力范围与保证";
+                "样式句柄";
+              ];
+            Alcotest.(check bool) "no fake plot_guide pin" false
+              (contains rendered "deps { \"plot_guide\""));
+        (match Emo_cli.Man.find_zh "plot" with
+        | None -> Alcotest.fail "plot has no Chinese page"
+        | Some page ->
+            let rendered = Emo_cli.Man.page_text ~zh:true page in
+            Alcotest.(check bool) "Chinese NAME summary from page body" true
+              (contains rendered "二维绘图包，支持直接传数组和传数据表两种用法");
+            Alcotest.(check bool) "package SYNOPSIS pin kept" true
+              (contains rendered "deps { \"plot\" = "));
+        (match Emo_cli.Man.find_zh "Bytes" with
+        | None -> Alcotest.fail "Bytes has no Chinese page"
+        | Some page ->
+            Alcotest.(check bool) "keyed by heading Bytes not file name" true
+              (contains page.markdown "# Bytes"));
+        (match Emo_cli.Man.find_zh "syntax" with
+        | None -> Alcotest.fail "syntax has no Chinese page"
+        | Some page ->
+            Alcotest.(check bool) "intro mirror loaded" true
+              (contains page.markdown "# Emo 语法"));
+        Alcotest.(check bool) "unknown page has no zh page" true
+          (Emo_cli.Man.find_zh "no-such-page" = None);
+        Alcotest.(check int) "unknown page --cn exits 65"
+          65 (Emo_cli.Man.run ~zh:true (Some "no-such-page")));
+    tc "Chinese listing summarizes pages from Chinese text" (fun () ->
+        let listing = Emo_cli.Man.list_page ~zh:true () in
+        Alcotest.(check bool) "Chinese overview listing summary present" true
+          (contains listing "二维绘图包");
+        Alcotest.(check bool) "plot_guide listed with Chinese summary" true
+          (contains listing "plot_guide");
+        Alcotest.(check bool) "English page names kept in listing" true
+          (contains listing "ArrayBuilder");
+        Alcotest.(check bool) "English listing unchanged summary" true
+          (contains (Emo_cli.Man.list_page ()) "The complete guide"));
     tc "a structure is read by its type's spelling alone" (fun () ->
         List.iter
           (fun name ->
@@ -11383,10 +11470,259 @@ let wasm_gc_registry_tests =
         check_run "c" (run_cmd (Filename.quote out)) expected);
   ]
 
+let plot_manifest =
+  {|package {
+  name = "emo/plot-test"
+  version = "0.1.0"
+  targets = ["c", "wasm"]
+
+  deps {
+    "plot" = "0.1.0"
+  }
+}
+|}
+
+let run_plot_source name source =
+  let file = fixture ~manifest:plot_manifest name source in
+  let out = Buffer.create 256 in
+  Emo_eval.set_output (Buffer.add_string out);
+  let code =
+    Fun.protect
+      ~finally:(fun () ->
+        Emo_eval.set_output (fun s ->
+            print_string s;
+            flush stdout))
+      (fun () -> run_fixture file)
+  in
+  (code, Buffer.contents out)
+
+let count_sub text sub =
+  let n = String.length sub in
+  let rec go i acc =
+    if i + n > String.length text then acc
+    else if String.sub text i n = sub then go (i + n) (acc + 1)
+    else go (i + 1) acc
+  in
+  go 0 0
+
+let plot_fixed_tests =
+  [
+    tc "canvas line and line_y accumulate and return styled handles" (fun () ->
+        let code, out =
+          run_plot_source "plot_accumulate.emo"
+            {|import "plot"
+const c = plot.canvas()
+c.line([0.0, 1.0, 2.0], [1.0, 3.0, 2.0]).color(plot.red).width(3.0).dash(plot.dashed).label("a")
+c.line_y([4.0, 5.0]).label("b")
+const f = c.figure()
+println(f.axes[0].marks.length())
+println(f.axes[0].marks[0].legend_label())
+println(f.axes[0].marks[1].legend_label())
+println(f.to_svg().index_of("stroke-dasharray=\"7 4\"") >= 0)
+|}
+        in
+        Alcotest.(check int) "exit" 0 code;
+        Alcotest.(check string) "output" "2\na\nb\ntrue\n" out);
+    tc "canvas snapshots never change under later edits" (fun () ->
+        let code, out =
+          run_plot_source "plot_snapshot.emo"
+            {|import "plot"
+const c = plot.canvas()
+c.line([0.0, 1.0], [1.0, 2.0])
+const before = c.figure()
+const s1 = before.to_svg()
+c.line([0.0, 1.0], [3.0, 4.0]).color(plot.green)
+println(before.to_svg() == s1)
+println(before.axes[0].marks.length())
+println(c.figure().axes[0].marks.length())
+|}
+        in
+        Alcotest.(check int) "exit" 0 code;
+        Alcotest.(check string) "output" "true\n1\n2\n" out);
+    tc "subplots select clear_panel and clear manage only local panels" (fun () ->
+        let code, out =
+          run_plot_source "plot_panels.emo"
+            {|import "plot"
+const c = plot.canvas()
+c.subplots(2, 2).select(1, 1).line([1.0, 2.0], [2.0, 3.0])
+c.select(0, 0).line([1.0, 2.0], [3.0, 4.0])
+println(c.figure().axes.length())
+println(c.figure().axes[3].marks.length())
+c.select(0, 0).clear_panel()
+println(c.figure().axes[3].marks.length())
+println(c.figure().axes[0].marks.length())
+c.clear()
+println(c.figure().axes[3].marks.length())
+|}
+        in
+        Alcotest.(check int) "exit" 0 code;
+        Alcotest.(check string) "output" "4\n1\n1\n0\n0\n" out);
+    tc "fixed domains clip out-of-bounds line segments" (fun () ->
+        let code, out =
+          run_plot_source "plot_clip.emo"
+            {|import "plot"
+const ax = plot.axes().with_x_domain(0.0, 1.0).with_y_domain(0.0, 1.0).with_mark(plot.mark.line([-1.0, 2.0], [-1.0, 2.0]).with_color(plot.blue))
+println(plot.figure().with_axes([ax]).to_svg())
+|}
+        in
+        Alcotest.(check int) "exit" 0 code;
+        Alcotest.(check bool)
+          "clipped endpoints on the plot corners" true
+          (contains out
+             "<line x1=\"64.0\" y1=\"408.0\" x2=\"616.0\" y2=\"64.0\"");
+        Alcotest.(check bool)
+          "no raw far endpoint" false (contains out "x2=\"768.0\""));
+    tc "with_theme recolors palette slots and keeps explicit colors" (fun () ->
+        let code, out =
+          run_plot_source "plot_theme_slots.emo"
+            {|import "plot"
+const c = plot.canvas()
+c.line([0.0, 1.0], [1.0, 2.0])
+c.line([0.0, 1.0], [2.0, 3.0]).color(plot.purple)
+const fig = c.figure().with_theme(plot.dark_theme().with_palette(plot.Palette.new(colors: [(11, 22, 33), (44, 55, 66)])))
+const s = fig.to_svg()
+println(s.index_of("rgb(11,22,33)") >= 0)
+println(s.index_of("rgb(148,103,189)") >= 0)
+println(s.index_of("rgb(47,111,179)") == -1)
+|}
+        in
+        Alcotest.(check int) "exit" 0 code;
+        Alcotest.(check string) "output" "true\ntrue\ntrue\n" out);
+    tc "per-Axes grid switch suppresses gridlines on its own panel" (fun () ->
+        let code_on, on_svg =
+          run_plot_source "plot_grid_on.emo"
+            "import \"plot\"\nconst ax = plot.axes().with_mark(plot.mark.line([0.0, 1.0], [0.0, 1.0]))\nprintln(plot.figure().with_axes([ax]).to_svg())\n"
+        in
+        let code_off, off_svg =
+          run_plot_source "plot_grid_off.emo"
+            "import \"plot\"\nconst ax = plot.axes().with_mark(plot.mark.line([0.0, 1.0], [0.0, 1.0])).with_grid(false)\nprintln(plot.figure().with_axes([ax]).to_svg())\n"
+        in
+        Alcotest.(check int) "on exit" 0 code_on;
+        Alcotest.(check int) "off exit" 0 code_off;
+        Alcotest.(check bool)
+          "grid ink present by default" true
+          (count_sub on_svg "rgb(230,230,230)" > 0);
+        Alcotest.(check int)
+          "grid ink absent when switched off" 0
+          (count_sub off_svg "rgb(230,230,230)"));
+    tc "with_added_axis grows grid rows when full" (fun () ->
+        let code, out =
+          run_plot_source "plot_added_axis.emo"
+            {|import "plot"
+const ax = plot.axes().with_mark(plot.mark.line([0.0, 1.0], [1.0, 2.0]))
+const f = plot.figure().with_added_axis(ax).with_added_axis(ax)
+println(f.axes.length())
+println(f.grid[0])
+println(f.grid[1])
+|}
+        in
+        Alcotest.(check int) "exit" 0 code;
+        Alcotest.(check string) "output" "3\n3\n1\n" out);
+    tc "session and plot.stat work with TableBuilder and Channels" (fun () ->
+        let code, out =
+          run_plot_source "plot_stat_channels.emo"
+            {|import "plot"
+const t = plot.table_builder().num("x", [1.0, 2.0, 3.0, 4.0]).num("y", [2.0, 4.0, 3.0, 5.0]).cat("g", ["a", "a", "b", "b"]).build()
+const f = plot.stat.scatter(t, plot.channels().x("x").y("y").color("g").facet_col("g"))
+println(f.axes.length())
+println(t.rows)
+println(t.presence("x")[0] == plot.Presence.present)
+const s = plot.session() -> (cv plot.Canvas) {
+  cv.scatter([1.0, 2.0], [3.0, 4.0]).sizes([4.0, 8.0]).colors([plot.red, plot.blue]).label("p")
+  return cv
+}
+println(s.axes[0].marks.length())
+println(s.to_png().length() > 100)
+|}
+        in
+        Alcotest.(check int) "exit" 0 code;
+        Alcotest.(check string) "output" "2\n4\ntrue\n1\ntrue\n" out);
+    tc "area polygons are clipped inside the fixed-domain plot rect" (fun () ->
+        let code, out =
+          run_plot_source "plot_area_clip.emo"
+            {|import "plot"
+const c = plot.canvas()
+c.area([-5.0, 5.0], [-5.0, 5.0]).color(plot.blue)
+c.domain(0.0, 1.0, 0.0, 1.0)
+println(c.to_svg())
+|}
+        in
+        Alcotest.(check int) "exit" 0 code;
+        let key = "<polygon points=\"" in
+        let rec seek i =
+          if i + String.length key > String.length out then
+            Alcotest.fail "clipped area emitted no polygon"
+          else if String.sub out i (String.length key) = key then
+            let start = i + String.length key in
+            let rec close j =
+              if j >= String.length out then
+                Alcotest.fail "unterminated polygon points"
+              else if out.[j] = '"' then String.sub out start (j - start)
+              else close (j + 1)
+            in
+            close start
+          else seek (i + 1)
+        in
+        let pts =
+          String.split_on_char ' ' (seek 0)
+          |> List.filter (fun tok -> tok <> "")
+          |> List.map (fun tok ->
+                 match String.split_on_char ',' tok with
+                 | [ xs; ys ] -> (float_of_string xs, float_of_string ys)
+                 | _ -> Alcotest.fail "bad polygon point token")
+        in
+        Alcotest.(check bool) "at least three vertices" true (List.length pts >= 3);
+        List.iter
+          (fun (x, y) ->
+            Alcotest.(check bool)
+              (Printf.sprintf "vertex (%f, %f) inside plot rect" x y)
+              true
+              (x >= 63.99 && x <= 616.01 && y >= 63.99 && y <= 408.01))
+          pts);
+  ]
+
+let plot_tests =
+  plot_fixed_tests
+  @ List.map
+      (fun (name, source) ->
+        tc ("contract violation raises: " ^ name) (fun () ->
+            let code, _out = run_plot_source name source in
+            Alcotest.(check int) "exit 1 on raise" 1 code))
+      [
+        ( "plot_err_line_len.emo",
+          "import \"plot\"\nplot.canvas().line([1.0, 2.0], [1.0])\n" );
+        ( "plot_err_select.emo",
+          "import \"plot\"\nplot.canvas().select(3, 0)\n" );
+        ( "plot_err_stale_handle.emo",
+          "import \"plot\"\nconst c = plot.canvas()\nconst h = c.line([1.0], [2.0])\nc.clear_panel()\nh.color(plot.red)\n"
+        );
+        ( "plot_err_hex.emo", "import \"plot\"\nprintln(plot.hex(\"zzzzzz\"))\n"
+        );
+        ( "plot_err_stat_missing_x.emo",
+          "import \"plot\"\nconst t = plot.table_builder().num(\"x\", [1.0]).build()\nplot.stat.hist(t, plot.channels())\n"
+        );
+        ( "plot_err_bar_labels.emo",
+          "import \"plot\"\nplot.canvas().bar([\"a\", \"b\"], [1.0])\n" );
+        ( "plot_err_set_axes_handle.emo",
+          "import \"plot\"\nconst c = plot.canvas()\nconst h = c.line([1.0], [2.0])\nc.set_axes(plot.axes())\nh.color(plot.red)\n"
+        );
+        ( "plot_err_mark_line_len.emo",
+          "import \"plot\"\nplot.mark.line([1.0], [1.0, 2.0])\n" );
+      ]
+  @ [
+      tc "Channels refuses an unknown channel method at check time" (fun () ->
+          let code, _out =
+            run_plot_source "plot_err_channel_method.emo"
+              "import \"plot\"\nplot.channels().colour(\"day\")\n"
+          in
+          Alcotest.(check int) "compile error exit 65" 65 code);
+  ]
+
 let () =
   let suite =
     [
       ("smoke", smoke_tests);
+      ("plot", plot_tests);
       ("run", run_tests);
       ("build_delivery", build_delivery_tests);
       ("curfew", curfew_tests);

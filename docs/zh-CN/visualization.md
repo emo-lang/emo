@@ -174,8 +174,10 @@ plot.save(chart, "chart.svg")
 
 刻意**不要 pyplot 式的全局状态**：Emo 的最小惊讶原则反对隐藏的
 "当前图"与"当前坐标轴"，而这恰是 Matplotlib 最受批评的设计决定。
-表面是声明式的(2026-10-12 决定)：一张图是一个值，不是对一块活
-画布的一串改动。
+底层表面是声明式的(2026-10-12 决定)：一张图是一个值，一次调用
+渲染出来。(2027-01-01 补充：现在这层值图之上提供了本地持有、显式
+的 `Canvas` 会话对象来承载 pyplot 式的增量拼装流程，`c.figure()`
+返回不可变快照——依然没有全局状态。见下文「API 演进」。)
 
 ### 第 3 层 —— Matplotlib 式的表面
 
@@ -736,7 +738,9 @@ Seaborn 对等”从目标表述中删掉，换成声明清楚的档位 T0 + T1�
     `plot.table(...)` 形状违例时 raise、通道用 `Map[String, String]`
     (接受运行期通道名校验)。
 11. **mark 不做直通。** mark 唯一的样式入口是 `with_style`;样式类保留
-    自己的 `with_*` 复制方法。
+    自己的 `with_*` 复制方法。**2027-01-01 起被取代**：本条预留的重开
+    条件已触发（真实图表代码中样式啰嗦占了主导）；mark 获得 `with_*`
+    直通方法，`Canvas` 方法返回样式句柄（见下方 2027-01-01 补充）。
 12. **渲染器先后——终端，然后 PNG。**
 13. **`math` 以绘图为限**：`exp`、`log`、`log10`、`pow`、`sqrt`、
     `min`、`max`、`abs`、`clamp`、`e`、`pi`;不做三角函数;
@@ -756,7 +760,9 @@ Seaborn 对等”从目标表述中删掉，换成声明清楚的档位 T0 + T1�
     `plot.mark.bars`)。
 18. **图表在根、mark 在 `plot.mark`。** 数据集图表表面占有 `plot.*`
     (它是这个包的本意);低层坐标 mark 放在 `plot.mark` 子模块，与
-    `Mark`/`Figure` 的类型划分一致(2026-10-12 决定)。
+    `Mark`/`Figure` 的类型划分一致(2026-10-12 决定)。**2027-01-01
+    扩展**：`plot.stat` 现在也提供接收类型化 `Channels` 的同一批数据集
+    图表；根上的 `Map[String, String]` 形式为兼容原样保留。
 19. **图与轴——工厂加 `with_*`。** `Figure` = 宽、高、标题、主题、轴、
     网格、share;`Axes` = 标签、比例尺、数据域、图例、mark;
     `Domain`/`Scale`/`Share` 枚举，`Domain.auto` 由 mark 推断。
@@ -776,6 +782,65 @@ Seaborn 对等”从目标表述中删掉，换成声明清楚的档位 T0 + T1�
 25. **缺失数值——存在性枚举，不是 `NaN`。** beam 目标的 Erlang 浮点
     无法表示 `NaN` 或无穷，所以数值列带一条并列的 `Array[Presence]`，
     统计跳过 `absent` 项;该类型放在 `plot` 里，不进语言核心。
+
+## API 演进 —— 无全局状态的 pyplot 手感(2027-01-01)
+
+T0+T1 的 `plot` 包把画图能力做全了，但日常调用点暴露出样式一节早已
+预言的摩擦：改一个选项要嵌套 `with_style(line_style()...)`；
+`Axes.with_marks` 只能整体替换；`plot.line(t, ch)`（表 + 字符串 map，
+返回整张 `Figure`）与数组折线共用一个动词，而 `plot.bar` 是求均值、
+`plot.mark.bar` 却画原始高度；构建时写死 `theme()` 导致分组色被提前
+烤死。对照 Matplotlib 的 pyplot 教程，得到的经验与决定如下：
+
+- **E1 决定——显式会话对象，绝不放全局。** `Canvas` 是由
+  `plot.canvas()` 创建的（或通过
+  `plot.session() -> (c plot.Canvas) { ... return c }` 限定作用域的）
+  可变 `class`。它的「当前面板」（在 `subplots(r, c)` 网格上用
+  `select(row, col)` 选择）是这个实例自己的字段：进程之间不会串图，
+  没有 `gca()`/`gcf()`，也没有必须靠 `close()` 释放的全局注册表。
+  mark 按绘制顺序累加。`c.figure()` 把面板数组拷贝成不可变 `Figure`
+  快照，之后的修改再也碰不到它。
+- **E2 决定——数据参数最短入口加类型化样式句柄。** 因为 Emo 没有
+  默认参数(E4009)、没有重载(E4039)、命名参数须按声明顺序传，序列方法
+  只收数据并返回类型化句柄（`LineHandle`、`ScatterHandle` 等）。句柄
+  只暴露该 mark 真正绘制的属性，并就地更新 `Canvas` 上的那条 mark。
+  元数不同的函数用各自明确的名字（隐式 `0..n-1` x 用 `line_y`，直方图
+  分 `hist` 与 `hist_bins`）。拒绝 MATLAB 格式串（`'ro'`）和字符串键
+  `setp`：Emo 里 `'r'` 是 `Char`，用类型化枚举/常量（`plot.red`、
+  `plot.dashed`、`plot.circle`）让样式在编译期受检。
+- **E3 决定——同一层里一个名字只对应一种语义。** 在 `Canvas` 上，
+  `bar` 画给定高度，`box` 从原始值算 Tukey 统计量。数据集统计图新增
+  `plot.stat.*` 函数及对应 `*_axes`，接收类型化 `Channels`
+  （`plot.channels().x(...).y(...)`，写 `.colour` 直接编译报错）与
+  `TableBuilder` 建出的 `Table`。原有的根 `Table` + `Map` 函数在
+  `0.1.x` 原样保留，不在同一个 `0.1.0` 版本号下破坏既有用户。
+- **E4 决定——mark 直通 `with_*` 与值图追加辅助。** 取代决策 #11：
+  mark 增加 `with_color` 等直通方法；`Axes` 增加 `with_mark`、
+  `with_grid`、`with_auto_domain`；`Figure` 增加 `with_added_axis`
+  （网格满时自动加行）以及 `to_svg`/`to_terminal`/`to_png`。`Figure`
+  仍然是唯一的渲染通行货币。
+- **E5 决定——主题调色板槽位，在主题变更时解析。** 自动样式和分组
+  着色的系列在样式里带 `palette_idx >= 0`；`Figure.with_theme` 和
+  `Canvas.set_theme` 会从新主题调色板重写这些槽位的颜色。显式
+  `with_color`（或句柄 `.color`）把 `palette_idx` 重置为 `-1`，在换
+  主题后保留自己的颜色。色图映射出的逐点颜色保持显式颜色。
+- **E6 决定——像素空间裁剪，诚实的能力表面。** mark 现在会被裁剪进
+  绘图矩形（`internal/clip`：Liang-Barsky 线段裁剪、
+  Sutherland-Hodgman 多边形裁剪、矩形裁剪），域内图元走原样快路径，
+  自动域 golden 保持逐字节不变。`Axes.grid` 让网格可见性既能按面板
+  控制也能由主题控制。新增 `TextMark` 与 `Annotation` mark 支撑 `text`
+  和 `annotate`，箭头头部用纯向量几何计算（不需要 TeX 引擎，不进图例）。
+  `opacity` 目前仍未参与渲染，所以句柄不提供它——一个悄悄忽略参数的
+  API 比没有这个方法更糟。
+- **不从 pyplot 借来的东西。** 全局当前图/当前坐标轴、格式字符串、
+  `subplot(211)` 魔法整数（行/列 `select` 用 0 起始下标，与 Emo 数组
+  一致）、字符串键 `setp`、TeX 数学公式，以及在还没有 GUI 窗口后端时
+  名不副实的 `show()`。输出是显式的：`svg`/`to_svg`、
+  `terminal`/`to_terminal`、`png`/`to_png`；写文件留给调用者用
+  `file.write` 完成，使 `plot` 本身不含 IO，在 `c` 与 `wasm` 上逐字节
+  一致。
+- **依然不需要语言改动。** 默认参数仍是独立的语言议题；这套表面不
+  依赖它。
 
 ## 剩余的开放问题
 

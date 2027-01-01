@@ -1,0 +1,118 @@
+// The dataset-oriented statistical charts under `plot.stat`: one
+// function per chart kind, taking a validating `Table` and a typed
+// `Channels` mapping and answering a whole `Figure` (or one `Axes` via
+// the `*_axes` twins). These delegate to the package root's tested
+// builders, so the root `Map[String, String]` forms keep working
+// unchanged.
+
+def scatter(t plot.Table, ch plot.Channels) plot.Figure {
+  return plot.scatter(t, ch.to_map())
+}
+
+def line(t plot.Table, ch plot.Channels) plot.Figure {
+  return plot.line(t, ch.to_map())
+}
+
+def reg(t plot.Table, ch plot.Channels) plot.Figure {
+  return plot.reg(t, ch.to_map())
+}
+
+def hist(t plot.Table, ch plot.Channels) plot.Figure {
+  return plot.hist(t, ch.to_map())
+}
+
+def kde(t plot.Table, ch plot.Channels) plot.Figure {
+  return plot.kde(t, ch.to_map())
+}
+
+def ecdf(t plot.Table, ch plot.Channels) plot.Figure {
+  return plot.ecdf(t, ch.to_map())
+}
+
+def box(t plot.Table, ch plot.Channels) plot.Figure {
+  return plot.box(t, ch.to_map())
+}
+
+def violin(t plot.Table, ch plot.Channels) plot.Figure {
+  return plot.violin(t, ch.to_map())
+}
+
+def bar(t plot.Table, ch plot.Channels) plot.Figure {
+  return plot.bar(t, ch.to_map())
+}
+
+def count(t plot.Table, ch plot.Channels) plot.Figure {
+  return plot.count(t, ch.to_map())
+}
+
+def strip(t plot.Table, ch plot.Channels) plot.Figure {
+  return plot.strip(t, ch.to_map())
+}
+
+def point(t plot.Table, ch plot.Channels) plot.Figure {
+  return plot.point(t, ch.to_map())
+}
+
+def heatmap(t plot.Table, ch plot.Channels) plot.Figure {
+  return plot.heatmap(t, ch.to_map())
+}
+
+def clustermap(t plot.Table, ch plot.Channels) plot.Figure {
+  return plot.clustermap(t, ch.to_map())
+}
+
+def scatter_axes(t plot.Table, ch plot.Channels) plot.Axes {
+  return plot.scatter_axes(t, ch.to_map())
+}
+
+def line_axes(t plot.Table, ch plot.Channels) plot.Axes {
+  return plot.line_axes(t, ch.to_map())
+}
+
+def reg_axes(t plot.Table, ch plot.Channels) plot.Axes {
+  return plot.reg_axes(t, ch.to_map())
+}
+
+def hist_axes(t plot.Table, ch plot.Channels) plot.Axes {
+  return plot.hist_axes(t, ch.to_map())
+}
+
+def kde_axes(t plot.Table, ch plot.Channels) plot.Axes {
+  return plot.kde_axes(t, ch.to_map())
+}
+
+def ecdf_axes(t plot.Table, ch plot.Channels) plot.Axes {
+  return plot.ecdf_axes(t, ch.to_map())
+}
+
+def box_axes(t plot.Table, ch plot.Channels) plot.Axes {
+  return plot.box_axes(t, ch.to_map())
+}
+
+def violin_axes(t plot.Table, ch plot.Channels) plot.Axes {
+  return plot.violin_axes(t, ch.to_map())
+}
+
+def bar_axes(t plot.Table, ch plot.Channels) plot.Axes {
+  return plot.bar_axes(t, ch.to_map())
+}
+
+def count_axes(t plot.Table, ch plot.Channels) plot.Axes {
+  return plot.count_axes(t, ch.to_map())
+}
+
+def strip_axes(t plot.Table, ch plot.Channels) plot.Axes {
+  return plot.strip_axes(t, ch.to_map())
+}
+
+def point_axes(t plot.Table, ch plot.Channels) plot.Axes {
+  return plot.point_axes(t, ch.to_map())
+}
+
+def heatmap_axes(t plot.Table, ch plot.Channels) plot.Axes {
+  return plot.heatmap_axes(t, ch.to_map())
+}
+
+def clustermap_axes(t plot.Table, ch plot.Channels) plot.Axes {
+  return plot.clustermap_axes(t, ch.to_map())
+}

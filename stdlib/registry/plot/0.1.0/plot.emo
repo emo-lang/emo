@@ -1,6 +1,8 @@
-// The declarative figure surface, the dataset charts, and the SVG entry
-// point. A chart is a value — `figure`/`axes`/marks — rendered in one
-// call.
+// The plot package root: the declarative `Figure`/`Axes` value graph and
+// its SVG/terminal/PNG renderers, the pyplot-style `Canvas` session object
+// with typed style handles, `TableBuilder`/`Channels` builders, and the
+// Table-driven dataset charts. `plot.stat` re-exposes the dataset charts
+// under typed `Channels`.
 
 const scale = internal.scale
 
@@ -528,7 +530,7 @@ def scatter_axes(t Table, ch Map[String, String]) Axes {
     const at = idxs[0]
     var style = mark.scatter_style()
     if g.color_idx[at] >= 0 {
-      style = style.with_color(t0.palette.color(g.color_idx[at]))
+      style = style.with_palette_slot(g.color_idx[at], t0.palette.color(g.color_idx[at]))
     }
     if g.marker_idx[at] >= 0 {
       style = style.with_marker(marker_at(g.marker_idx[at]))
@@ -600,7 +602,7 @@ def line_axes(t Table, ch Map[String, String]) Axes {
     const at = idxs[0]
     var style = mark.line_style()
     if g.color_idx[at] >= 0 {
-      style = style.with_color(t0.palette.color(g.color_idx[at]))
+      style = style.with_palette_slot(g.color_idx[at], t0.palette.color(g.color_idx[at]))
     }
     if g.marker_idx[at] >= 0 {
       style = style.with_marker(marker_at(g.marker_idx[at]))
@@ -791,7 +793,7 @@ def hist_axes(t Table, ch Map[String, String]) Axes {
     const at = idxs[0]
     var style = mark.hist_style()
     if g.color_idx[at] >= 0 {
-      style = style.with_color(t0.palette.color(g.color_idx[at]))
+      style = style.with_palette_slot(g.color_idx[at], t0.palette.color(g.color_idx[at]))
       style = style.with_label(g.colors[g.color_idx[at]])
     }
     var tally Map[Int64, Float64] = {}
@@ -846,7 +848,7 @@ def kde_axes(t Table, ch Map[String, String]) Axes {
     const at = idxs[0]
     var style = mark.line_style()
     if g.color_idx[at] >= 0 {
-      style = style.with_color(t0.palette.color(g.color_idx[at]))
+      style = style.with_palette_slot(g.color_idx[at], t0.palette.color(g.color_idx[at]))
       style = style.with_label(g.colors[g.color_idx[at]])
     }
     const vals = column_values(xs, rows_at(idxs, rows))
@@ -906,7 +908,7 @@ def ecdf_axes(t Table, ch Map[String, String]) Axes {
     const at = idxs[0]
     var style = mark.line_style()
     if g.color_idx[at] >= 0 {
-      style = style.with_color(t0.palette.color(g.color_idx[at]))
+      style = style.with_palette_slot(g.color_idx[at], t0.palette.color(g.color_idx[at]))
       style = style.with_label(g.colors[g.color_idx[at]])
     }
     const vals = column_values(xs, rows_at(idxs, rows))
@@ -1172,7 +1174,7 @@ def strip_axes(t Table, ch Map[String, String]) Axes {
     const at = idxs[0]
     var style = mark.scatter_style()
     if g.color_idx[at] >= 0 {
-      style = style.with_color(t0.palette.color(g.color_idx[at]))
+      style = style.with_palette_slot(g.color_idx[at], t0.palette.color(g.color_idx[at]))
       style = style.with_label(g.colors[g.color_idx[at]])
     }
     var sx = []
@@ -1493,8 +1495,11 @@ struct Figure {
     return Figure.new(width: w, height: h, title: self.title, theme: self.theme, axes: self.axes, grid: self.grid, share: self.share, shared_legend: self.shared_legend)
   }
 
+  // Swaps the theme and re-dresses every mark that still follows the
+  // palette (its `palette_idx` >= 0). Explicit `with_color` marks keep
+  // their own ink.
   def with_theme(t Theme) Figure {
-    return Figure.new(width: self.width, height: self.height, title: self.title, theme: t, axes: self.axes, grid: self.grid, share: self.share, shared_legend: self.shared_legend)
+    return Figure.new(width: self.width, height: self.height, title: self.title, theme: t, axes: redress_axes_theme(self.axes, t), grid: self.grid, share: self.share, shared_legend: self.shared_legend)
   }
 
   def with_grid(rows Int64, cols Int64) Figure {
@@ -1503,6 +1508,18 @@ struct Figure {
 
   def with_axes(a Array[Axes]) Figure {
     return Figure.new(width: self.width, height: self.height, title: self.title, theme: self.theme, axes: a, grid: self.grid, share: self.share, shared_legend: self.shared_legend)
+  }
+
+  // Appends one axes, growing the grid's row count (keeping its column
+  // count) only when the current grid has no free cell left.
+  def with_added_axis(ax Axes) Figure {
+    const next_axes = self.axes.append(ax)
+    var rows = self.grid[0]
+    const cols = self.grid[1]
+    if next_axes.length() > rows * cols {
+      rows = (next_axes.length() + cols - 1) / cols
+    }
+    return Figure.new(width: self.width, height: self.height, title: self.title, theme: self.theme, axes: next_axes, grid: (rows, cols), share: self.share, shared_legend: self.shared_legend)
   }
 
   def with_share(s Share) Figure {
@@ -1514,6 +1531,18 @@ struct Figure {
   // legend, in place of the panels' own.
   def with_shared_legend(on Bool) Figure {
     return Figure.new(width: self.width, height: self.height, title: self.title, theme: self.theme, axes: self.axes, grid: self.grid, share: self.share, shared_legend: on)
+  }
+
+  def to_svg() String {
+    return svg(self)
+  }
+
+  def to_terminal() String {
+    return terminal(self)
+  }
+
+  def to_png() Bytes {
+    return png(self)
   }
 }
 
@@ -1771,6 +1800,10 @@ struct Theme {
   def with_spacing(s Float64) Theme {
     return Theme.new(background: self.background, foreground: self.foreground, grid: self.grid, axis: self.axis, title: self.title, label: self.label, palette: self.palette, cmap: self.cmap, spacing: s, width: self.width, height: self.height)
   }
+
+  def with_size(w Float64, h Float64) Theme {
+    return Theme.new(background: self.background, foreground: self.foreground, grid: self.grid, axis: self.axis, title: self.title, label: self.label, palette: self.palette, cmap: self.cmap, spacing: self.spacing, width: w, height: h)
+  }
 }
 
 def theme() Theme {
@@ -1793,7 +1826,7 @@ def dark_theme() Theme {
 struct Axes {
   def init(x_label String, y_label String, x_scale Scale, y_scale Scale,
            x_domain (Domain, Float64, Float64), y_domain (Domain, Float64, Float64),
-           legend Bool, title String, marks Array[mark.Mark]) {
+           legend Bool, title String, marks Array[mark.Mark], grid Bool) {
     self.x_label = x_label
     self.y_label = y_label
     self.x_scale = x_scale
@@ -1803,44 +1836,58 @@ struct Axes {
     self.legend = legend
     self.title = title
     self.marks = marks
+    self.grid = grid
   }
 
   def with_x_label(s String) Axes {
-    return Axes.new(x_label: s, y_label: self.y_label, x_scale: self.x_scale, y_scale: self.y_scale, x_domain: self.x_domain, y_domain: self.y_domain, legend: self.legend, title: self.title, marks: self.marks)
+    return Axes.new(x_label: s, y_label: self.y_label, x_scale: self.x_scale, y_scale: self.y_scale, x_domain: self.x_domain, y_domain: self.y_domain, legend: self.legend, title: self.title, marks: self.marks, grid: self.grid)
   }
 
   def with_y_label(s String) Axes {
-    return Axes.new(x_label: self.x_label, y_label: s, x_scale: self.x_scale, y_scale: self.y_scale, x_domain: self.x_domain, y_domain: self.y_domain, legend: self.legend, title: self.title, marks: self.marks)
+    return Axes.new(x_label: self.x_label, y_label: s, x_scale: self.x_scale, y_scale: self.y_scale, x_domain: self.x_domain, y_domain: self.y_domain, legend: self.legend, title: self.title, marks: self.marks, grid: self.grid)
   }
 
   def with_x_scale(s Scale) Axes {
-    return Axes.new(x_label: self.x_label, y_label: self.y_label, x_scale: s, y_scale: self.y_scale, x_domain: self.x_domain, y_domain: self.y_domain, legend: self.legend, title: self.title, marks: self.marks)
+    return Axes.new(x_label: self.x_label, y_label: self.y_label, x_scale: s, y_scale: self.y_scale, x_domain: self.x_domain, y_domain: self.y_domain, legend: self.legend, title: self.title, marks: self.marks, grid: self.grid)
   }
 
   def with_y_scale(s Scale) Axes {
-    return Axes.new(x_label: self.x_label, y_label: self.y_label, x_scale: self.x_scale, y_scale: s, x_domain: self.x_domain, y_domain: self.y_domain, legend: self.legend, title: self.title, marks: self.marks)
+    return Axes.new(x_label: self.x_label, y_label: self.y_label, x_scale: self.x_scale, y_scale: s, x_domain: self.x_domain, y_domain: self.y_domain, legend: self.legend, title: self.title, marks: self.marks, grid: self.grid)
   }
 
   def with_x_domain(a Float64, b Float64) Axes {
-    return Axes.new(x_label: self.x_label, y_label: self.y_label, x_scale: self.x_scale, y_scale: self.y_scale, x_domain: (Domain.fixed, a, b), y_domain: self.y_domain, legend: self.legend, title: self.title, marks: self.marks)
+    return Axes.new(x_label: self.x_label, y_label: self.y_label, x_scale: self.x_scale, y_scale: self.y_scale, x_domain: (Domain.fixed, a, b), y_domain: self.y_domain, legend: self.legend, title: self.title, marks: self.marks, grid: self.grid)
   }
 
   def with_y_domain(a Float64, b Float64) Axes {
-    return Axes.new(x_label: self.x_label, y_label: self.y_label, x_scale: self.x_scale, y_scale: self.y_scale, x_domain: self.x_domain, y_domain: (Domain.fixed, a, b), legend: self.legend, title: self.title, marks: self.marks)
+    return Axes.new(x_label: self.x_label, y_label: self.y_label, x_scale: self.x_scale, y_scale: self.y_scale, x_domain: self.x_domain, y_domain: (Domain.fixed, a, b), legend: self.legend, title: self.title, marks: self.marks, grid: self.grid)
+  }
+
+  def with_auto_domain() Axes {
+    return Axes.new(x_label: self.x_label, y_label: self.y_label, x_scale: self.x_scale, y_scale: self.y_scale, x_domain: (Domain.auto, 0.0, 0.0), y_domain: (Domain.auto, 0.0, 0.0), legend: self.legend, title: self.title, marks: self.marks, grid: self.grid)
   }
 
   def with_marks(m Array[mark.Mark]) Axes {
-    return Axes.new(x_label: self.x_label, y_label: self.y_label, x_scale: self.x_scale, y_scale: self.y_scale, x_domain: self.x_domain, y_domain: self.y_domain, legend: self.legend, title: self.title, marks: m)
+    return Axes.new(x_label: self.x_label, y_label: self.y_label, x_scale: self.x_scale, y_scale: self.y_scale, x_domain: self.x_domain, y_domain: self.y_domain, legend: self.legend, title: self.title, marks: m, grid: self.grid)
+  }
+
+  // One mark appended after the existing ones (draw order preserved).
+  def with_mark(m mark.Mark) Axes {
+    return self.with_marks(self.marks.append(m))
   }
 
   def with_legend(on Bool) Axes {
-    return Axes.new(x_label: self.x_label, y_label: self.y_label, x_scale: self.x_scale, y_scale: self.y_scale, x_domain: self.x_domain, y_domain: self.y_domain, legend: on, title: self.title, marks: self.marks)
+    return Axes.new(x_label: self.x_label, y_label: self.y_label, x_scale: self.x_scale, y_scale: self.y_scale, x_domain: self.x_domain, y_domain: self.y_domain, legend: on, title: self.title, marks: self.marks, grid: self.grid)
+  }
+
+  def with_grid(on Bool) Axes {
+    return Axes.new(x_label: self.x_label, y_label: self.y_label, x_scale: self.x_scale, y_scale: self.y_scale, x_domain: self.x_domain, y_domain: self.y_domain, legend: self.legend, title: self.title, marks: self.marks, grid: on)
   }
 
   // The panel's own title, drawn centered over its plot area — the
   // chart layer labels a faceted panel from its levels through it.
   def with_title(s String) Axes {
-    return Axes.new(x_label: self.x_label, y_label: self.y_label, x_scale: self.x_scale, y_scale: self.y_scale, x_domain: self.x_domain, y_domain: self.y_domain, legend: self.legend, title: s, marks: self.marks)
+    return Axes.new(x_label: self.x_label, y_label: self.y_label, x_scale: self.x_scale, y_scale: self.y_scale, x_domain: self.x_domain, y_domain: self.y_domain, legend: self.legend, title: s, marks: self.marks, grid: self.grid)
   }
 }
 
@@ -1850,7 +1897,7 @@ def figure() Figure {
 }
 
 def axes() Axes {
-  return Axes.new(x_label: "", y_label: "", x_scale: Scale.linear, y_scale: Scale.linear, x_domain: (Domain.auto, 0.0, 0.0), y_domain: (Domain.auto, 0.0, 0.0), legend: true, title: "", marks: [])
+  return Axes.new(x_label: "", y_label: "", x_scale: Scale.linear, y_scale: Scale.linear, x_domain: (Domain.auto, 0.0, 0.0), y_domain: (Domain.auto, 0.0, 0.0), legend: true, title: "", marks: [], grid: true)
 }
 
 // A tick label: an integral value loses its trailing ".0".
@@ -2064,7 +2111,7 @@ def draw_axes(r internal.svg.Renderer, fig Figure, ax Axes, x0 Float64, y0 Float
     }
   }
   const gs = t.grid
-  if gs.visible {
+  if ax.grid && gs.visible {
     const pattern = mark.dash_array(gs.dash)
     for var k = 0; k < yt.length(); k = k + 1 {
       const y = ctx.py(yt[k])
@@ -2335,4 +2382,1027 @@ def png(fig Figure) Bytes {
   const r = internal.png.PngRenderer.new(fig.width, fig.height, fig.theme.background)
   render(r, fig)
   return r.finish()
+}
+
+
+// ---- palette-aware recoloring ----
+
+// A style with `palette_idx >= 0` follows the figure theme's palette at
+// that slot; `with_color` resets `palette_idx` to -1 so explicit colors
+// never get overwritten by a later `with_theme`.
+def redress_marks_palette(ms Array[mark.Mark], p Palette) Array[mark.Mark] {
+  var out Array[mark.Mark] = []
+  for var i = 0; i < ms.length(); i = i + 1 {
+    const m = ms[i]
+    if m.is(mark.Line) {
+      if m.style.palette_idx >= 0 {
+        out = out.append(m.with_style(m.style.with_palette_slot(m.style.palette_idx, p.color(m.style.palette_idx))))
+      } else {
+        out = out.append(m)
+      }
+    } else {
+      if m.is(mark.Scatter) {
+        if m.style.palette_idx >= 0 {
+          out = out.append(m.with_style(m.style.with_palette_slot(m.style.palette_idx, p.color(m.style.palette_idx))))
+        } else {
+          out = out.append(m)
+        }
+      } else {
+        if m.is(mark.Bar) {
+          if m.style.palette_idx >= 0 {
+            out = out.append(m.with_style(m.style.with_palette_slot(m.style.palette_idx, p.color(m.style.palette_idx))))
+          } else {
+            out = out.append(m)
+          }
+        } else {
+          if m.is(mark.Area) {
+            if m.style.palette_idx >= 0 {
+              out = out.append(m.with_style(m.style.with_palette_slot(m.style.palette_idx, p.color(m.style.palette_idx))))
+            } else {
+              out = out.append(m)
+            }
+          } else {
+            if m.is(mark.Hist) {
+              if m.style.palette_idx >= 0 {
+                out = out.append(m.with_style(m.style.with_palette_slot(m.style.palette_idx, p.color(m.style.palette_idx))))
+              } else {
+                out = out.append(m)
+              }
+            } else {
+              out = out.append(m)
+            }
+          }
+        }
+      }
+    }
+  }
+  return out
+}
+
+def redress_axes_theme(axs Array[Axes], t Theme) Array[Axes] {
+  var out Array[Axes] = []
+  for var i = 0; i < axs.length(); i = i + 1 {
+    out = out.append(axs[i].with_marks(redress_marks_palette(axs[i].marks, t.palette)))
+  }
+  return out
+}
+
+// ---- colors, dashes, markers as short typed constants ----
+
+const red = (192, 57, 43)
+const blue = (47, 111, 179)
+const green = (85, 168, 104)
+const orange = (230, 145, 56)
+const purple = (148, 103, 189)
+const black = (34, 34, 34)
+const white = (255, 255, 255)
+const gray = (136, 136, 136)
+
+const solid = mark.Dash.solid
+const dashed = mark.Dash.dashed
+const dotted = mark.Dash.dotted
+const dash_dot = mark.Dash.dash_dot
+
+const circle = mark.Marker.circle
+const square = mark.Marker.square
+const triangle = mark.Marker.triangle
+const diamond = mark.Marker.diamond
+const cross = mark.Marker.cross
+const plus = mark.Marker.plus
+
+def hex_digit(b Int64) Int64 {
+  if b >= 48 && b <= 57 {
+    return b - 48
+  }
+  if b >= 97 && b <= 102 {
+    return b - 87
+  }
+  if b >= 65 && b <= 70 {
+    return b - 55
+  }
+  return 0 - 1
+}
+
+// `"#c0392b"` or `"c0392b"` -> an sRGB triple, with every character
+// checked.
+def hex(s String) (Int64, Int64, Int64) {
+  const bytes = s.to_bytes()
+  var start = 0
+  if bytes.length() == 7 && bytes.get(0) == 35 {
+    start = 1
+  } else {
+    if bytes.length() != 6 {
+      raise Exception.new(message: "plot: a hex color needs #rrggbb or rrggbb, got \"${s}\"")
+    }
+  }
+  if bytes.length() != start + 6 {
+    raise Exception.new(message: "plot: a hex color needs #rrggbb or rrggbb, got \"${s}\"")
+  }
+  var ch Array[Int64] = []
+  for var i = 0; i < 6; i = i + 1 {
+    const v = hex_digit(bytes.get(start + i))
+    if v < 0 {
+      raise Exception.new(message: "plot: invalid hex digit in color \"${s}\"")
+    }
+    ch = ch.append(v)
+  }
+  return (ch[0] * 16 + ch[1], ch[2] * 16 + ch[3], ch[4] * 16 + ch[5])
+}
+
+// ---- typed table and channel builders ----
+
+// Builds a `Table` column by column, filling all-present presence
+// arrays beside every numeric column that did not name its own. Shape
+// validation is the one `table_missing` check.
+class TableBuilder {
+  def init() {
+    self.numbers Map[String, Array[Float64]] = {}
+    self.presence Map[String, Array[Presence]] = {}
+    self.labels Map[String, Array[String]] = {}
+  }
+
+  def num(name String, values Array[Float64]) TableBuilder {
+    self.numbers.set(name, values)
+    return self
+  }
+
+  def num_missing(name String, values Array[Float64], present Array[Presence]) TableBuilder {
+    self.numbers.set(name, values)
+    self.presence.set(name, present)
+    return self
+  }
+
+  def cat(name String, labels Array[String]) TableBuilder {
+    self.labels.set(name, labels)
+    return self
+  }
+
+  def build() Table {
+    var pres Map[String, Array[Presence]] = {}
+    const keys = self.presence.keys()
+    for var i = 0; i < keys.length(); i = i + 1 {
+      pres.set(keys[i], self.presence.get(keys[i]))
+    }
+    const nkeys = self.numbers.keys()
+    for var i = 0; i < nkeys.length(); i = i + 1 {
+      const name = nkeys[i]
+      if !pres.has(name) {
+        const col = self.numbers.get(name)
+        var all Array[Presence] = []
+        for var j = 0; j < col.length(); j = j + 1 {
+          all = all.append(Presence.present)
+        }
+        pres.set(name, all)
+      }
+    }
+    return table_missing(self.numbers, pres, self.labels)
+  }
+}
+
+def table_builder() TableBuilder {
+  return TableBuilder.new()
+}
+
+// The eight channel names as methods, so a misspelled channel is a
+// compile error instead of a runtime raise. Column names stay strings.
+class Channels {
+  def init() {
+    self.m Map[String, String] = {}
+  }
+
+  def x(name String) Channels {
+    self.m.set("x", name)
+    return self
+  }
+
+  def y(name String) Channels {
+    self.m.set("y", name)
+    return self
+  }
+
+  def color(name String) Channels {
+    self.m.set("color", name)
+    return self
+  }
+
+  def size(name String) Channels {
+    self.m.set("size", name)
+    return self
+  }
+
+  def marker(name String) Channels {
+    self.m.set("marker", name)
+    return self
+  }
+
+  def dash(name String) Channels {
+    self.m.set("dash", name)
+    return self
+  }
+
+  def facet_row(name String) Channels {
+    self.m.set("facet_row", name)
+    return self
+  }
+
+  def facet_col(name String) Channels {
+    self.m.set("facet_col", name)
+    return self
+  }
+
+  def to_map() Map[String, String] {
+    var out Map[String, String] = {}
+    const keys = self.m.keys()
+    for var i = 0; i < keys.length(); i = i + 1 {
+      out.set(keys[i], self.m.get(keys[i]))
+    }
+    return out
+  }
+}
+
+def channels() Channels {
+  return Channels.new()
+}
+
+// ---- style handles ----
+// Each handle points at one mark on a Canvas by id and restyles it in
+// place, returning `self` so overrides chain without default parameters.
+
+class LineHandle {
+  def init(owner Canvas, mark_id Int64) {
+    self.owner = owner
+    self.mark_id = mark_id
+  }
+
+  def color(c (Int64, Int64, Int64)) LineHandle {
+    const m = self.owner.get_mark(self.mark_id)
+    if m.is(mark.Line) {
+      self.owner.put_mark(self.mark_id, m.with_color(c))
+      return self
+    }
+    raise Exception.new(message: "plot: handle no longer refers to a line")
+  }
+
+  def width(w Float64) LineHandle {
+    const m = self.owner.get_mark(self.mark_id)
+    if m.is(mark.Line) {
+      self.owner.put_mark(self.mark_id, m.with_width(w))
+      return self
+    }
+    raise Exception.new(message: "plot: handle no longer refers to a line")
+  }
+
+  def dash(d mark.Dash) LineHandle {
+    const m = self.owner.get_mark(self.mark_id)
+    if m.is(mark.Line) {
+      self.owner.put_mark(self.mark_id, m.with_dash(d))
+      return self
+    }
+    raise Exception.new(message: "plot: handle no longer refers to a line")
+  }
+
+  def marker(mk mark.Marker) LineHandle {
+    const m = self.owner.get_mark(self.mark_id)
+    if m.is(mark.Line) {
+      self.owner.put_mark(self.mark_id, m.with_marker(mk))
+      return self
+    }
+    raise Exception.new(message: "plot: handle no longer refers to a line")
+  }
+
+  def marker_size(s Float64) LineHandle {
+    const m = self.owner.get_mark(self.mark_id)
+    if m.is(mark.Line) {
+      self.owner.put_mark(self.mark_id, m.with_marker_size(s))
+      return self
+    }
+    raise Exception.new(message: "plot: handle no longer refers to a line")
+  }
+
+  def label(s String) LineHandle {
+    const m = self.owner.get_mark(self.mark_id)
+    if m.is(mark.Line) {
+      self.owner.put_mark(self.mark_id, m.with_label(s))
+      return self
+    }
+    raise Exception.new(message: "plot: handle no longer refers to a line")
+  }
+}
+
+class ScatterHandle {
+  def init(owner Canvas, mark_id Int64) {
+    self.owner = owner
+    self.mark_id = mark_id
+  }
+
+  def color(c (Int64, Int64, Int64)) ScatterHandle {
+    const m = self.owner.get_mark(self.mark_id)
+    if m.is(mark.Scatter) {
+      self.owner.put_mark(self.mark_id, m.with_color(c))
+      return self
+    }
+    raise Exception.new(message: "plot: handle no longer refers to a scatter")
+  }
+
+  def size(s Float64) ScatterHandle {
+    const m = self.owner.get_mark(self.mark_id)
+    if m.is(mark.Scatter) {
+      self.owner.put_mark(self.mark_id, m.with_size(s))
+      return self
+    }
+    raise Exception.new(message: "plot: handle no longer refers to a scatter")
+  }
+
+  def marker(mk mark.Marker) ScatterHandle {
+    const m = self.owner.get_mark(self.mark_id)
+    if m.is(mark.Scatter) {
+      self.owner.put_mark(self.mark_id, m.with_marker(mk))
+      return self
+    }
+    raise Exception.new(message: "plot: handle no longer refers to a scatter")
+  }
+
+  def label(s String) ScatterHandle {
+    const m = self.owner.get_mark(self.mark_id)
+    if m.is(mark.Scatter) {
+      self.owner.put_mark(self.mark_id, m.with_label(s))
+      return self
+    }
+    raise Exception.new(message: "plot: handle no longer refers to a scatter")
+  }
+
+  def colors(cs Array[(Int64, Int64, Int64)]) ScatterHandle {
+    const m = self.owner.get_mark(self.mark_id)
+    if m.is(mark.Scatter) {
+      self.owner.put_mark(self.mark_id, m.with_colors(cs))
+      return self
+    }
+    raise Exception.new(message: "plot: handle no longer refers to a scatter")
+  }
+
+  def sizes(ss Array[Float64]) ScatterHandle {
+    const m = self.owner.get_mark(self.mark_id)
+    if m.is(mark.Scatter) {
+      self.owner.put_mark(self.mark_id, m.with_sizes(ss))
+      return self
+    }
+    raise Exception.new(message: "plot: handle no longer refers to a scatter")
+  }
+}
+
+class BarHandle {
+  def init(owner Canvas, mark_id Int64) {
+    self.owner = owner
+    self.mark_id = mark_id
+  }
+
+  def color(c (Int64, Int64, Int64)) BarHandle {
+    const m = self.owner.get_mark(self.mark_id)
+    if m.is(mark.Bar) {
+      self.owner.put_mark(self.mark_id, m.with_color(c))
+      return self
+    }
+    raise Exception.new(message: "plot: handle no longer refers to a bar")
+  }
+
+  def width(w Float64) BarHandle {
+    const m = self.owner.get_mark(self.mark_id)
+    if m.is(mark.Bar) {
+      self.owner.put_mark(self.mark_id, m.with_width(w))
+      return self
+    }
+    raise Exception.new(message: "plot: handle no longer refers to a bar")
+  }
+
+  def label(s String) BarHandle {
+    const m = self.owner.get_mark(self.mark_id)
+    if m.is(mark.Bar) {
+      self.owner.put_mark(self.mark_id, m.with_label(s))
+      return self
+    }
+    raise Exception.new(message: "plot: handle no longer refers to a bar")
+  }
+}
+
+class AreaHandle {
+  def init(owner Canvas, mark_id Int64) {
+    self.owner = owner
+    self.mark_id = mark_id
+  }
+
+  def color(c (Int64, Int64, Int64)) AreaHandle {
+    const m = self.owner.get_mark(self.mark_id)
+    if m.is(mark.Area) {
+      self.owner.put_mark(self.mark_id, m.with_color(c))
+      return self
+    }
+    raise Exception.new(message: "plot: handle no longer refers to an area")
+  }
+
+  def edge_color(c (Int64, Int64, Int64)) AreaHandle {
+    const m = self.owner.get_mark(self.mark_id)
+    if m.is(mark.Area) {
+      self.owner.put_mark(self.mark_id, m.with_edge_color(c))
+      return self
+    }
+    raise Exception.new(message: "plot: handle no longer refers to an area")
+  }
+
+  def edge_width(w Float64) AreaHandle {
+    const m = self.owner.get_mark(self.mark_id)
+    if m.is(mark.Area) {
+      self.owner.put_mark(self.mark_id, m.with_edge_width(w))
+      return self
+    }
+    raise Exception.new(message: "plot: handle no longer refers to an area")
+  }
+
+  def label(s String) AreaHandle {
+    const m = self.owner.get_mark(self.mark_id)
+    if m.is(mark.Area) {
+      self.owner.put_mark(self.mark_id, m.with_label(s))
+      return self
+    }
+    raise Exception.new(message: "plot: handle no longer refers to an area")
+  }
+}
+
+class HistHandle {
+  def init(owner Canvas, mark_id Int64) {
+    self.owner = owner
+    self.mark_id = mark_id
+  }
+
+  def color(c (Int64, Int64, Int64)) HistHandle {
+    const m = self.owner.get_mark(self.mark_id)
+    if m.is(mark.Hist) {
+      self.owner.put_mark(self.mark_id, m.with_color(c))
+      return self
+    }
+    raise Exception.new(message: "plot: handle no longer refers to a histogram")
+  }
+
+  def edge_color(c (Int64, Int64, Int64)) HistHandle {
+    const m = self.owner.get_mark(self.mark_id)
+    if m.is(mark.Hist) {
+      self.owner.put_mark(self.mark_id, m.with_edge_color(c))
+      return self
+    }
+    raise Exception.new(message: "plot: handle no longer refers to a histogram")
+  }
+
+  def edge_width(w Float64) HistHandle {
+    const m = self.owner.get_mark(self.mark_id)
+    if m.is(mark.Hist) {
+      self.owner.put_mark(self.mark_id, m.with_edge_width(w))
+      return self
+    }
+    raise Exception.new(message: "plot: handle no longer refers to a histogram")
+  }
+
+  def label(s String) HistHandle {
+    const m = self.owner.get_mark(self.mark_id)
+    if m.is(mark.Hist) {
+      self.owner.put_mark(self.mark_id, m.with_label(s))
+      return self
+    }
+    raise Exception.new(message: "plot: handle no longer refers to a histogram")
+  }
+}
+
+class BandHandle {
+  def init(owner Canvas, mark_id Int64) {
+    self.owner = owner
+    self.mark_id = mark_id
+  }
+
+  def color(c (Int64, Int64, Int64)) BandHandle {
+    const m = self.owner.get_mark(self.mark_id)
+    if m.is(mark.Band) {
+      self.owner.put_mark(self.mark_id, m.with_color(c))
+      return self
+    }
+    raise Exception.new(message: "plot: handle no longer refers to a band")
+  }
+
+  def label(s String) BandHandle {
+    const m = self.owner.get_mark(self.mark_id)
+    if m.is(mark.Band) {
+      self.owner.put_mark(self.mark_id, m.with_label(s))
+      return self
+    }
+    raise Exception.new(message: "plot: handle no longer refers to a band")
+  }
+}
+
+class BoxHandle {
+  def init(owner Canvas, mark_id Int64) {
+    self.owner = owner
+    self.mark_id = mark_id
+  }
+
+  def color(c (Int64, Int64, Int64)) BoxHandle {
+    const m = self.owner.get_mark(self.mark_id)
+    if m.is(mark.BoxPlot) {
+      self.owner.put_mark(self.mark_id, m.with_color(c))
+      return self
+    }
+    raise Exception.new(message: "plot: handle no longer refers to a box plot")
+  }
+
+  def edge_color(c (Int64, Int64, Int64)) BoxHandle {
+    const m = self.owner.get_mark(self.mark_id)
+    if m.is(mark.BoxPlot) {
+      self.owner.put_mark(self.mark_id, m.with_edge_color(c))
+      return self
+    }
+    raise Exception.new(message: "plot: handle no longer refers to a box plot")
+  }
+
+  def edge_width(w Float64) BoxHandle {
+    const m = self.owner.get_mark(self.mark_id)
+    if m.is(mark.BoxPlot) {
+      self.owner.put_mark(self.mark_id, m.with_edge_width(w))
+      return self
+    }
+    raise Exception.new(message: "plot: handle no longer refers to a box plot")
+  }
+
+  def width(w Float64) BoxHandle {
+    const m = self.owner.get_mark(self.mark_id)
+    if m.is(mark.BoxPlot) {
+      self.owner.put_mark(self.mark_id, m.with_width(w))
+      return self
+    }
+    raise Exception.new(message: "plot: handle no longer refers to a box plot")
+  }
+
+  def label(s String) BoxHandle {
+    const m = self.owner.get_mark(self.mark_id)
+    if m.is(mark.BoxPlot) {
+      self.owner.put_mark(self.mark_id, m.with_label(s))
+      return self
+    }
+    raise Exception.new(message: "plot: handle no longer refers to a box plot")
+  }
+}
+
+class TextHandle {
+  def init(owner Canvas, mark_id Int64) {
+    self.owner = owner
+    self.mark_id = mark_id
+  }
+
+  def color(c (Int64, Int64, Int64)) TextHandle {
+    const m = self.owner.get_mark(self.mark_id)
+    if m.is(mark.TextMark) {
+      self.owner.put_mark(self.mark_id, m.with_color(c))
+      return self
+    }
+    raise Exception.new(message: "plot: handle no longer refers to a text mark")
+  }
+
+  def size(s Float64) TextHandle {
+    const m = self.owner.get_mark(self.mark_id)
+    if m.is(mark.TextMark) {
+      self.owner.put_mark(self.mark_id, m.with_size(s))
+      return self
+    }
+    raise Exception.new(message: "plot: handle no longer refers to a text mark")
+  }
+}
+
+class AnnotationHandle {
+  def init(owner Canvas, mark_id Int64) {
+    self.owner = owner
+    self.mark_id = mark_id
+  }
+
+  def color(c (Int64, Int64, Int64)) AnnotationHandle {
+    const m = self.owner.get_mark(self.mark_id)
+    if m.is(mark.Annotation) {
+      self.owner.put_mark(self.mark_id, m.with_color(c))
+      return self
+    }
+    raise Exception.new(message: "plot: handle no longer refers to an annotation")
+  }
+
+  def size(s Float64) AnnotationHandle {
+    const m = self.owner.get_mark(self.mark_id)
+    if m.is(mark.Annotation) {
+      self.owner.put_mark(self.mark_id, m.with_size(s))
+      return self
+    }
+    raise Exception.new(message: "plot: handle no longer refers to an annotation")
+  }
+}
+
+// ---- the explicit pyplot-style session object ----
+
+def canvas_check_pair(x Array[Float64], y Array[Float64], kind String) Void {
+  if x.length() != y.length() {
+    raise Exception.new(message: "plot: ${kind} needs x and y of equal length, got ${x.length()} and ${y.length()}")
+  }
+}
+
+// Raw category values -> a Tukey box mark, computing quartiles and
+// whiskers for the caller instead of demanding precomputed arrays.
+def box_mark_from_raw(labels Array[String], values Array[Float64]) mark.BoxPlot {
+  if labels.length() != values.length() {
+    raise Exception.new(message: "plot: box needs labels and values of equal length, got ${labels.length()} and ${values.length()}")
+  }
+  if labels.length() == 0 {
+    raise Exception.new(message: "plot: box has no rows to draw")
+  }
+  const levels = internal.channels.sorted_levels(labels)
+  var lows Array[Float64] = []
+  var q1s Array[Float64] = []
+  var medians Array[Float64] = []
+  var q3s Array[Float64] = []
+  var his Array[Float64] = []
+  var flier_xs Array[Float64] = []
+  var fliers Array[Float64] = []
+  for var k = 0; k < levels.length(); k = k + 1 {
+    var vals Array[Float64] = []
+    for var j = 0; j < labels.length(); j = j + 1 {
+      if labels[j] == levels[k] {
+        vals = vals.append(values[j])
+      }
+    }
+    const s = internal.stats.box_stats(vals)
+    lows = lows.append(s.lo)
+    q1s = q1s.append(s.q1)
+    medians = medians.append(s.median)
+    q3s = q3s.append(s.q3)
+    his = his.append(s.hi)
+    for var f = 0; f < s.fliers.length(); f = f + 1 {
+      flier_xs = flier_xs.append(k.to_float64() + 0.5)
+      fliers = fliers.append(s.fliers[f])
+    }
+  }
+  return mark.box(levels, lows, q1s, medians, q3s, his, flier_xs, fliers)
+}
+
+// The pyplot-like front end: an explicit, locally owned mutable object
+// whose methods accumulate marks into its current panel. There is no
+// process-global current figure. `figure()` snapshots an immutable
+// value graph that later edits on the Canvas never touch.
+class Canvas {
+  def init() {
+    const t = theme()
+    self.th = t
+    self.w = t.width
+    self.h = t.height
+    self.fig_title = ""
+    self.panels = [axes()]
+    self.cycles = [0]
+    self.grid_rows = 1
+    self.grid_cols = 1
+    self.share_mode = Share.all
+    self.use_shared_legend = false
+    self.current = 0
+    self.locations Map[Int64, (Int64, Int64)] = {}
+    self.next_id = 1
+  }
+
+  def cur_axes() Axes {
+    return self.panels[self.current]
+  }
+
+  def set_cur_axes(ax Axes) Void {
+    self.panels[self.current] = ax
+  }
+
+  def store_mark(m mark.Mark) Int64 {
+    const id = self.next_id
+    self.next_id = self.next_id + 1
+    const ax = self.cur_axes()
+    self.locations.set(id, (self.current, ax.marks.length()))
+    self.set_cur_axes(ax.with_mark(m))
+    return id
+  }
+
+  def get_mark(id Int64) mark.Mark {
+    if !self.locations.has(id) {
+      raise Exception.new(message: "plot: this mark is no longer on the canvas (it was cleared or replaced)")
+    }
+    const pos = self.locations.get(id)
+    return self.panels[pos[0]].marks[pos[1]]
+  }
+
+  def put_mark(id Int64, m mark.Mark) Void {
+    if !self.locations.has(id) {
+      raise Exception.new(message: "plot: this mark is no longer on the canvas (it was cleared or replaced)")
+    }
+    const pos = self.locations.get(id)
+    const p = pos[0]
+    const idx = pos[1]
+    const old = self.panels[p].marks
+    var next Array[mark.Mark] = []
+    for var i = 0; i < old.length(); i = i + 1 {
+      if i == idx {
+        next = next.append(m)
+      } else {
+        next = next.append(old[i])
+      }
+    }
+    self.panels[p] = self.panels[p].with_marks(next)
+  }
+
+  def next_cycle() Int64 {
+    const slot = self.cycles[self.current]
+    self.cycles[self.current] = slot + 1
+    return slot
+  }
+
+  def line(x Array[Float64], y Array[Float64]) LineHandle {
+    canvas_check_pair(x, y, "line")
+    const slot = self.next_cycle()
+    const m = mark.line(x, y).with_style(mark.line_style().with_palette_slot(slot, self.th.palette.color(slot)))
+    return LineHandle.new(owner: self, mark_id: self.store_mark(m))
+  }
+
+  def line_y(y Array[Float64]) LineHandle {
+    var xs Array[Float64] = []
+    for var i = 0; i < y.length(); i = i + 1 {
+      xs = xs.append(i.to_float64())
+    }
+    return self.line(xs, y)
+  }
+
+  def scatter(x Array[Float64], y Array[Float64]) ScatterHandle {
+    canvas_check_pair(x, y, "scatter")
+    const slot = self.next_cycle()
+    const m = mark.scatter(x, y).with_style(mark.scatter_style().with_palette_slot(slot, self.th.palette.color(slot)))
+    return ScatterHandle.new(owner: self, mark_id: self.store_mark(m))
+  }
+
+  def bar(labels Array[String], values Array[Float64]) BarHandle {
+    if labels.length() != values.length() {
+      raise Exception.new(message: "plot: bar needs labels and values of equal length, got ${labels.length()} and ${values.length()}")
+    }
+    const slot = self.next_cycle()
+    const m = mark.bar(labels, values).with_style(mark.bar_style().with_palette_slot(slot, self.th.palette.color(slot)))
+    return BarHandle.new(owner: self, mark_id: self.store_mark(m))
+  }
+
+  def area(x Array[Float64], y Array[Float64]) AreaHandle {
+    canvas_check_pair(x, y, "area")
+    const slot = self.next_cycle()
+    const m = mark.area(x, y).with_style(mark.area_style().with_palette_slot(slot, self.th.palette.color(slot)))
+    return AreaHandle.new(owner: self, mark_id: self.store_mark(m))
+  }
+
+  def band(xs Array[Float64], lo Array[Float64], hi Array[Float64]) BandHandle {
+    return BandHandle.new(owner: self, mark_id: self.store_mark(mark.band(xs, lo, hi)))
+  }
+
+  def hist(values Array[Float64]) HistHandle {
+    var bins = values.length().to_float64().sqrt().ceil().to_int64()
+    if bins < 1 {
+      bins = 1
+    }
+    return self.hist_bins(values, bins)
+  }
+
+  def hist_bins(values Array[Float64], bins Int64) HistHandle {
+    const slot = self.next_cycle()
+    const m = mark.hist(values, bins).with_style(mark.hist_style().with_palette_slot(slot, self.th.palette.color(slot)))
+    return HistHandle.new(owner: self, mark_id: self.store_mark(m))
+  }
+
+  def box(labels Array[String], values Array[Float64]) BoxHandle {
+    return BoxHandle.new(owner: self, mark_id: self.store_mark(box_mark_from_raw(labels, values)))
+  }
+
+  // Least squares line with points and the 95% confidence band, added
+  // to the current panel. Returns `self` for chaining decorations.
+  def reg(x Array[Float64], y Array[Float64]) Canvas {
+    canvas_check_pair(x, y, "reg")
+    if x.length() < 2 {
+      raise Exception.new(message: "plot: reg needs at least two points, got ${x.length()}")
+    }
+    const fit = internal.stats.ols(x, y)
+    var xlo = x[0]
+    var xhi = x[0]
+    for var i = 1; i < x.length(); i = i + 1 {
+      if x[i] < xlo {
+        xlo = x[i]
+      }
+      if x[i] > xhi {
+        xhi = x[i]
+      }
+    }
+    const points = 50
+    var bx Array[Float64] = []
+    var blo Array[Float64] = []
+    var bhi Array[Float64] = []
+    for var s = 0; s < points; s = s + 1 {
+      const x0 = xlo + (xhi - xlo) * s.to_float64() / (points - 1).to_float64()
+      const ends = internal.stats.ols_band(fit, x0, 0.95)
+      bx = bx.append(x0)
+      blo = blo.append(ends[0])
+      bhi = bhi.append(ends[2])
+    }
+    self.store_mark(mark.band(bx, blo, bhi).with_label("95% band"))
+    self.store_mark(mark.scatter(x, y))
+    self.store_mark(mark.line([xlo, xhi], [fit.slope * xlo + fit.intercept, fit.slope * xhi + fit.intercept]).with_label("fit"))
+    return self
+  }
+
+  def text(x Float64, y Float64, body String) TextHandle {
+    return TextHandle.new(owner: self, mark_id: self.store_mark(mark.text(x, y, body).with_color(self.th.foreground)))
+  }
+
+  def annotate(body String, x Float64, y Float64, tx Float64, ty Float64) AnnotationHandle {
+    const a = mark.annotate(x, y, tx, ty, body)
+    return AnnotationHandle.new(owner: self, mark_id: self.store_mark(a.with_color(self.th.foreground)))
+  }
+
+  // Appends already-built marks (for example from `plot.mark`) to the
+  // current panel without giving up their styles.
+  def add_marks(ms Array[mark.Mark]) Canvas {
+    for var i = 0; i < ms.length(); i = i + 1 {
+      self.store_mark(ms[i])
+    }
+    return self
+  }
+
+  // Replaces the current panel wholesale with a value `Axes`, dropping
+  // the handles that pointed at marks in the old panel.
+  def set_axes(ax Axes) Canvas {
+    self.set_cur_axes(ax)
+    self.drop_current_locations()
+    return self
+  }
+
+  def title(s String) Canvas {
+    self.set_cur_axes(self.cur_axes().with_title(s))
+    return self
+  }
+
+  def figure_title(s String) Canvas {
+    self.fig_title = s
+    return self
+  }
+
+  def x_label(s String) Canvas {
+    self.set_cur_axes(self.cur_axes().with_x_label(s))
+    return self
+  }
+
+  def y_label(s String) Canvas {
+    self.set_cur_axes(self.cur_axes().with_y_label(s))
+    return self
+  }
+
+  def domain(xlo Float64, xhi Float64, ylo Float64, yhi Float64) Canvas {
+    self.set_cur_axes(self.cur_axes().with_x_domain(xlo, xhi).with_y_domain(ylo, yhi))
+    return self
+  }
+
+  def x_domain(lo Float64, hi Float64) Canvas {
+    self.set_cur_axes(self.cur_axes().with_x_domain(lo, hi))
+    return self
+  }
+
+  def y_domain(lo Float64, hi Float64) Canvas {
+    self.set_cur_axes(self.cur_axes().with_y_domain(lo, hi))
+    return self
+  }
+
+  def auto_domain() Canvas {
+    self.set_cur_axes(self.cur_axes().with_auto_domain())
+    return self
+  }
+
+  def x_scale(s Scale) Canvas {
+    self.set_cur_axes(self.cur_axes().with_x_scale(s))
+    return self
+  }
+
+  def y_scale(s Scale) Canvas {
+    self.set_cur_axes(self.cur_axes().with_y_scale(s))
+    return self
+  }
+
+  def grid(on Bool) Canvas {
+    self.set_cur_axes(self.cur_axes().with_grid(on))
+    return self
+  }
+
+  def legend(on Bool) Canvas {
+    self.set_cur_axes(self.cur_axes().with_legend(on))
+    return self
+  }
+
+  def size(w Float64, h Float64) Canvas {
+    self.w = w
+    self.h = h
+    return self
+  }
+
+  def set_theme(t Theme) Canvas {
+    self.th = t
+    var next Array[Axes] = []
+    for var i = 0; i < self.panels.length(); i = i + 1 {
+      next = next.append(self.panels[i].with_marks(redress_marks_palette(self.panels[i].marks, t.palette)))
+    }
+    self.panels = next
+    return self
+  }
+
+  def subplots(rows Int64, cols Int64) Canvas {
+    if rows < 1 || cols < 1 {
+      raise Exception.new(message: "plot: subplots needs rows and cols of at least 1, got ${rows} × ${cols}")
+    }
+    var ps Array[Axes] = []
+    var cs Array[Int64] = []
+    for var i = 0; i < rows * cols; i = i + 1 {
+      ps = ps.append(axes())
+      cs = cs.append(0)
+    }
+    self.panels = ps
+    self.cycles = cs
+    self.grid_rows = rows
+    self.grid_cols = cols
+    self.current = 0
+    self.locations = {}
+    return self
+  }
+
+  def select(row Int64, col Int64) Canvas {
+    if row < 0 || row >= self.grid_rows || col < 0 || col >= self.grid_cols {
+      raise Exception.new(message: "plot: select(${row}, ${col}) outside the ${self.grid_rows} × ${self.grid_cols} subplot grid")
+    }
+    self.current = row * self.grid_cols + col
+    return self
+  }
+
+  def share_domains(s Share) Canvas {
+    self.share_mode = s
+    return self
+  }
+
+  def shared_legend(on Bool) Canvas {
+    self.use_shared_legend = on
+    return self
+  }
+
+  def drop_current_locations() Void {
+    const ids = self.locations.keys()
+    for var i = 0; i < ids.length(); i = i + 1 {
+      const id = ids[i]
+      if self.locations.get(id)[0] == self.current {
+        self.locations.remove(id)
+      }
+    }
+  }
+
+  def clear_panel() Canvas {
+    self.set_cur_axes(axes())
+    self.cycles[self.current] = 0
+    self.drop_current_locations()
+    return self
+  }
+
+  def clear() Canvas {
+    self.subplots(self.grid_rows, self.grid_cols)
+    self.fig_title = ""
+    return self
+  }
+
+  // An immutable snapshot: copies the panel array and never shares
+  // mutable marks arrays with future Canvas edits.
+  def figure() Figure {
+    var axs Array[Axes] = []
+    for var i = 0; i < self.panels.length(); i = i + 1 {
+      axs = axs.append(self.panels[i])
+    }
+    return Figure.new(width: self.w, height: self.h, title: self.fig_title, theme: self.th, axes: axs, grid: (self.grid_rows, self.grid_cols), share: self.share_mode, shared_legend: self.use_shared_legend)
+  }
+
+  def to_svg() String {
+    return svg(self.figure())
+  }
+
+  def to_terminal() String {
+    return terminal(self.figure())
+  }
+
+  def to_png() Bytes {
+    return png(self.figure())
+  }
+}
+
+def canvas() Canvas {
+  return Canvas.new()
+}
+
+// Scoped pyplot-style block without any global state: the caller's
+// block receives a fresh `Canvas` and returns it; `session` answers the
+// resulting immutable `Figure`.
+def session(fn Block[(Canvas), Canvas]) Figure {
+  const c = canvas()
+  return fn(c).figure()
 }

@@ -1,0 +1,49 @@
+// The pyplot-style front end of `plot`: an explicit `Canvas` object
+// accumulates series into its current panel, style handles refine one
+// series at a time, and `plot.stat` keeps the Table-driven charts under
+// typed `Channels`. Everything still snapshots an immutable `Figure`.
+//
+//   emo run main.emo
+
+import "plot"
+
+const years = [2019.0, 2020.0, 2021.0, 2022.0, 2023.0, 2024.0]
+const plan = [30.0, 42.0, 39.0, 51.0, 47.0, 62.0]
+const actual = [28.0, 46.0, 41.0, 48.0, 55.0, 71.0]
+
+const c = plot.canvas()
+c.subplots(2, 1)
+c.select(0, 0)
+c.line(years, plan).color(plot.blue).width(2.0).label("plan")
+c.line(years, actual).color(plot.red).dash(plot.dashed).marker(plot.circle).label("actual")
+c.annotate("peak", 2024.0, 71.0, 2022.0, 75.0)
+c.title("Revenue").x_label("Year").y_label("USD m").domain(2018.0, 2025.0, 0.0, 80.0)
+
+c.select(1, 0)
+c.bar(["Q1", "Q2", "Q3", "Q4"], [20.0, 28.0, 26.0, 34.0]).label("units")
+c.title("Units by quarter").x_label("Quarter").y_label("Units").legend(false)
+c.figure_title("Quarterly review").size(520.0, 640.0)
+
+println(c.to_svg())
+
+// y-only input: x defaults to 0, 1, 2, ...; drawn here as terminal text.
+const trend = plot.session() -> (cv plot.Canvas) {
+  cv.line_y([1.0, 4.0, 9.0, 16.0, 25.0, 36.0]).color(plot.blue).marker(plot.circle)
+  cv.x_label("step").y_label("value").size(320.0, 240.0)
+  return cv
+}
+println(trend.to_terminal())
+
+// The Table layer with a column-by-column builder and typed channels.
+const meals = plot.table_builder()
+  .num("bill", [16.99, 10.34, 21.01, 23.68])
+  .num("tip", [1.01, 1.66, 3.50, 3.31])
+  .cat("day", ["Sun", "Sat", "Sun", "Sat"])
+  .cat("time", ["Dinner", "Dinner", "Lunch", "Dinner"])
+  .build()
+const sf = plot.stat.scatter(meals, plot.channels().x("bill").y("tip").color("day"))
+println("stat marks ${sf.axes[0].marks.length()}")
+
+// A theme swap re-dresses palette-backed series while explicit colors stay.
+const themed = sf.with_theme(plot.dark_theme().with_palette(plot.Palette.new(colors: [plot.blue, plot.green, plot.orange, plot.purple, plot.red]))).to_svg()
+println("themed palette color present ${themed.index_of("rgb(47,111,179)") >= 0}")

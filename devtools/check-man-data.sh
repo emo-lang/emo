@@ -1,6 +1,7 @@
 #!/bin/sh
 # check-man-data — the pages `emo man` carries are the files under
-# docs/stdlib/, docs/intro/, and docs/lang/, byte for byte.
+# docs/stdlib/, docs/intro/, and docs/lang/, byte for byte, and each
+# `--cn` page matches its docs/zh-CN mirror byte for byte.
 #
 # The pages ride the binary as generated data (man_data.ml, docs_data.ml,
 # and lang_data.ml, built by devtools/gen-*-data.sh). This checker holds
@@ -61,7 +62,7 @@ page_names() {
 # the seven-space indent, where no continuation of a wrapped entry
 # begins, since those start past the shelf's name column.
 listing_names() {
-  "$EMO" man | awk '
+  "$EMO" man "$@" | awk '
     /^(STANDARD LIBRARY|INTRODUCTION|CORE STRUCTURES)$/ { on = 1; next }
     /^$/ { on = 0 }
     on && /^       [^ ]/ { print $1 }
@@ -85,6 +86,16 @@ check_page() {
     pass=$((pass + 1))
   else
     report "$name" "the binary's page differs from ${file#"$ROOT"/}"
+  fi
+  rel=${file#"$ROOT"/}
+  zh_file="$ROOT/docs/zh-CN/${rel#docs/}"
+  if [ -f "$zh_file" ] || [ -L "$zh_file" ]; then
+    if "$EMO" man "$name" --cn </dev/null 2>/dev/null | cmp -s "$zh_file" -; then
+      printf 'ok   %s --cn\n' "$name"
+      pass=$((pass + 1))
+    else
+      report "$name --cn" "the binary's Chinese page differs from ${zh_file#"$ROOT"/}"
+    fi
   fi
 }
 
@@ -118,6 +129,14 @@ else
     printf '  pages:   %s\n' "$(printf '%s' "$want" | tr '\n' ' ')"
   else
     printf 'ok   listing\n'
+    pass=$((pass + 1))
+  fi
+
+  got_cn=$(listing_names --cn)
+  if [ "$want" != "$got_cn" ]; then
+    report listing-cn "the binary's --cn listing names other pages"
+  else
+    printf 'ok   listing --cn\n'
     pass=$((pass + 1))
   fi
 

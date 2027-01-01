@@ -2755,12 +2755,24 @@ let man_cmd =
              (`ArrayBuilder`, `Bytes` — `bytes` is the package). Without one, \
              the pages the binary carries are listed.")
   in
+  let cn =
+    Arg.(
+      value & flag
+      & info [ "cn" ]
+          ~doc:
+            "Show the Chinese translation under docs/zh-CN for the page (or \
+             the listing when no PAGE is given), laid out for a terminal or \
+             printed as Chinese markdown when piped. A page without a \
+             Chinese translation exits 65 rather than falling back.")
+  in
   Cmd.v
     (Cmd.info "man" ~doc:"Read the manual pages the binary carries.")
     Term.(
-      const (fun page ->
-          match Emo_man.run page with 0 -> Cmd.Exit.ok | code -> exit code)
-      $ page)
+      const (fun page cn ->
+          match Emo_man.run ~zh:cn page with
+          | 0 -> Cmd.Exit.ok
+          | code -> exit code)
+      $ page $ cn)
 
 (* ---- `emo emoji`: the shared-package lifecycle ----
 

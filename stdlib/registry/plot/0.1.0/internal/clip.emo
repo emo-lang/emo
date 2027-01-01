@@ -1,0 +1,153 @@
+// Plot-rectangle clipping in pixel space. Geometry already inside the
+// rectangle is returned untouched so the auto-domain path keeps its
+// exact primitives (and byte-identical goldens); only out-of-bounds
+// segments, rectangles, and polygons are cut.
+
+def inside(x Float64, y Float64, l Float64, t Float64, r Float64, b Float64) Bool {
+  return x >= l && x <= r && y >= t && y <= b
+}
+
+// Liang-Barsky segment clip against [l, r] x [t, b]. Answers
+// `(draw, x1, y1, x2, y2)`; `draw` is false when the segment misses.
+def segment(x1 Float64, y1 Float64, x2 Float64, y2 Float64, l Float64, t Float64, r Float64, b Float64) (Bool, Float64, Float64, Float64, Float64) {
+  if inside(x1, y1, l, t, r, b) && inside(x2, y2, l, t, r, b) {
+    return (true, x1, y1, x2, y2)
+  }
+  const dx = x2 - x1
+  const dy = y2 - y1
+  var t0 = 0.0
+  var t1 = 1.0
+  var ok = true
+  // Clip against each half-plane: p * u <= q form.
+  const ps = [-dx, dx, -dy, dy]
+  const qs = [x1 - l, r - x1, y1 - t, b - y1]
+  for var i = 0; i < 4; i = i + 1 {
+    const p = ps[i]
+    const q = qs[i]
+    if p == 0.0 {
+      if q < 0.0 {
+        ok = false
+      }
+    } else {
+      const u = q / p
+      if p < 0.0 {
+        if u > t1 {
+          ok = false
+        } else {
+          if u > t0 {
+            t0 = u
+          }
+        }
+      } else {
+        if u < t0 {
+          ok = false
+        } else {
+          if u < t1 {
+            t1 = u
+          }
+        }
+      }
+    }
+  }
+  if !ok || t0 > t1 {
+    return (false, x1, y1, x2, y2)
+  }
+  return (true, x1 + t0 * dx, y1 + t0 * dy, x1 + t1 * dx, y1 + t1 * dy)
+}
+
+// One edge pass of Sutherland-Hodgman: keep points inside the half-plane
+// selected by `axis` (0 = x, 1 = y), `keep_low` selecting >= vs <=.
+def clip_edge(xs Array[Float64], ys Array[Float64], bound Float64, axis Int64, keep_low Bool) (Array[Float64], Array[Float64]) {
+  var ox Array[Float64] = []
+  var oy Array[Float64] = []
+  const n = xs.length()
+  if n == 0 {
+    return (ox, oy)
+  }
+  for var i = 0; i < n; i = i + 1 {
+    const j = (i + 1) % n
+    const xi = xs[i]
+    const yi = ys[i]
+    const xj = xs[j]
+    const yj = ys[j]
+    var vi = yi
+    var vj = yj
+    if axis == 0 {
+      vi = xi
+      vj = xj
+    }
+    var ini = vi >= bound
+    var inj = vj >= bound
+    if !keep_low {
+      ini = vi <= bound
+      inj = vj <= bound
+    }
+    if ini {
+      ox = ox.append(xi)
+      oy = oy.append(yi)
+    }
+    if ini != inj {
+      var f = 0.0
+      if vj != vi {
+        f = (bound - vi) / (vj - vi)
+      }
+      ox = ox.append(xi + f * (xj - xi))
+      oy = oy.append(yi + f * (yj - yi))
+    }
+  }
+  return (ox, oy)
+}
+
+// Polygon clip; answers empty arrays when nothing survives. Returns
+// fewer than 3 vertices only for caller-discard checks.
+def polygon(xs Array[Float64], ys Array[Float64], l Float64, t Float64, r Float64, b Float64) (Array[Float64], Array[Float64]) {
+  var all_in = xs.length() > 0
+  for var i = 0; i < xs.length(); i = i + 1 {
+    if !inside(xs[i], ys[i], l, t, r, b) {
+      all_in = false
+    }
+  }
+  if all_in {
+    return (xs, ys)
+  }
+  var p = clip_edge(xs, ys, l, 0, true)
+  p = clip_edge(p[0], p[1], r, 0, false)
+  p = clip_edge(p[0], p[1], t, 1, true)
+  p = clip_edge(p[0], p[1], b, 1, false)
+  return (p[0], p[1])
+}
+
+// Rectangle clip against [l, r] x [t, b]. Answers `(draw, x, y, w, h)`;
+// a rectangle already inside (including zero height or width) is kept
+// verbatim.
+def rect(x Float64, y Float64, w Float64, h Float64, l Float64, t Float64, r Float64, b Float64) (Bool, Float64, Float64, Float64, Float64) {
+  if x >= l && x + w <= r && y >= t && y + h <= b {
+    return (true, x, y, w, h)
+  }
+  var x0 = x
+  var x1 = x + w
+  var y0 = y
+  var y1 = y + h
+  if x0 < l {
+    x0 = l
+  }
+  if x1 > r {
+    x1 = r
+  }
+  if y0 < t {
+    y0 = t
+  }
+  if y1 > b {
+    y1 = b
+  }
+  if x1 < x0 || y1 < y0 {
+    return (false, x, y, w, h)
+  }
+  if x1 == x0 && (x < l || x > r) {
+    return (false, x, y, w, h)
+  }
+  if y1 == y0 && (y < t || y > b) {
+    return (false, x, y, w, h)
+  }
+  return (true, x0, y0, x1 - x0, y1 - y0)
+}

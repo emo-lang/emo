@@ -1,25 +1,38 @@
 # The `plot` Guide
 
 How to draw charts with the `plot` package — the whole public API,
-organized by what you are building. The package is declarative: a
-chart is a value, built once, rendered many times. A `Figure` holds
-`Axes`, each axes holds marks, and one call walks the whole graph into
-SVG, terminal text, or PNG. Everything is pure Emo, so both hosted
-targets answer byte-for-byte.
+organized by what you are building. Every chart ends up as one
+declarative value graph: a `Figure` holds `Axes`, each `Axes` holds
+marks, and one call walks the whole graph into SVG, terminal text, or
+PNG. Everything is pure Emo, so both hosted targets answer
+byte-for-byte.
 
-Three layers sit behind one `import`:
+Four entry points sit behind one `import`, and they compose:
 
-- **the figure layer** — `figure()` / `axes()` and their `with_*`
-  refinements, the theme that dresses it all, and the three render
-  entry points;
-- **the dataset layer** — a validating `Table`, an eight-word channel
-  vocabulary, and fourteen chart functions that answer whole figures;
-- **the mark layer** — `plot.mark`, the marks a hand-built axes draws
-  when there is no table to read.
+- **the `Canvas` session layer (the quick pyplot-like path)** —
+  `plot.canvas()` and `plot.session()` create a locally owned mutable
+  object; `line`, `scatter`, `bar`, `hist`, and friends accumulate marks
+  into its current panel and return typed style handles. No process-global
+  current figure exists;
+- **the figure value layer** — `Figure` / `Axes` structs and their
+  immutable `with_*` refinements, the theme that dresses it all, and the
+  three render entry points (`svg`/`to_svg`, `terminal`/`to_terminal`,
+  `png`/`to_png`);
+- **the dataset layer** — a validating `Table` and statistical charts:
+  `plot.stat.*` takes typed `Channels` built by `plot.channels()`, and the
+  original root functions (`plot.scatter(t, ch_map)` and friends) take a
+  `Map[String, String]`. Both answer whole `Figure` values (or `Axes`
+  through `*_axes`);
+- **the mark layer** — `plot.mark`, the coordinate marks and their styles
+  for hand-built axes or `Canvas.add_marks`.
 
-For the concise reference, see [`docs/stdlib/plot.md`](stdlib/plot.md);
-for the design note, [`docs/visualization.md`](visualization.md); for a
-runnable program covering every chart kind, `examples/plot_demo`.
+For the concise reference, see [`docs/stdlib/plot.md`](stdlib/plot.md)
+(or `emo man plot`). The complete guide covering every implemented
+layer, signature, rule, and limit is served by `emo man plot_guide` from
+[`docs/stdlib/plot_guide.md`](stdlib/plot_guide.md). For the design note,
+see [`docs/visualization.md`](visualization.md); for runnable programs,
+`examples/plot_canvas` (the `Canvas` surface) and `examples/plot_demo`
+(every declarative and dataset chart kind).
 
 ## Getting started
 
@@ -40,17 +53,181 @@ import "plot"
 const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"]
 const sales = [12.0, 18.0, 15.0, 24.0, 21.0, 30.0]
 
-const ax = plot.axes().with_x_label("Month").with_y_label("Sales").with_marks([plot.mark.bar(months, sales)])
-const fig = plot.figure().with_title("Monthly sales").with_axes([ax])
+const c = plot.canvas()
+c.bar(months, sales).color(plot.blue).label("sales")
+c.title("Monthly sales").x_label("Month").y_label("Sales")
 
-println(plot.svg(fig))
+println(c.to_terminal())
 ```
 
-One `import "plot"` brings both public modules into scope: `plot` (the
-figure surface and the dataset charts) and `plot.mark` (the marks).
-Every struct is immutable — a `with_*` method answers a new value and
-leaves the old one alone, so a figure is assembled by chained
-refinement and nothing mutates underneath you.
+To save files on a native target, `import "file"` with `"file" = "0.1.0"`
+in `deps` and write the returned value yourself:
+`file.write("chart.svg", c.to_svg())`. Keeping file I/O in the caller
+keeps `plot` itself pure and byte-identical on every target.
+
+One `import "plot"` brings `plot` and `plot.mark` into scope and makes
+the `plot.stat` child module reachable as `plot.stat.*`. Value structs
+(`Figure`, `Axes`, marks, styles) stay immutable — their `with_*`
+methods answer new values. The `Canvas` class is the deliberate
+exception during assembly: it mutates only itself, and `c.figure()`
+returns an immutable snapshot that later `Canvas` edits never touch.
+
+## The `Canvas` session surface
+
+`Canvas` borrows pyplot's *mechanisms* — one-call series entry, default
+palette cycling, overlay by accumulation, and a returned handle for
+line properties — without copying pyplot's global current figure,
+format strings (`'ro'` is not a String in Emo, where `'r'` is a `Char`),
+or `subplot(211)` magic integers.
+
+### Why handles and separate names
+
+Emo has no default parameters (E4009) and no function overloading
+(E4039), and named arguments must follow declaration order. Rather
+than a ten-parameter `line` signature, plotting methods take only data
+and return a handle; styling chains on the handle:
+
+```emo
+const h = c.line(xs, ys)
+h.color(plot.red).width(2.0).dash(plot.dash_dot).label("fit")
+```
+
+And because `line(y)` and `line(x, y)` cannot share one function name,
+the y-only form is `line_y(y)` and explicit-bin histograms use
+`hist_bins(values, bins)`.
+
+### Drawing methods on `Canvas`
+
+Every method mutates `self` (or adds one mark to the current panel) and
+returns either `self` or a handle:
+
+```emo
+// Series — x and y are Array[Float64] unless stated; equal lengths are checked
+def line(x Array[Float64], y Array[Float64]) LineHandle
+def line_y(y Array[Float64]) LineHandle                    // x = 0, 1, ..., n-1
+def scatter(x Array[Float64], y Array[Float64]) ScatterHandle
+def bar(labels Array[String], values Array[Float64]) BarHandle  // exact heights, no mean aggregation
+def area(x Array[Float64], y Array[Float64]) AreaHandle
+def band(xs Array[Float64], lo Array[Float64], hi Array[Float64]) BandHandle
+def hist(values Array[Float64]) HistHandle                 // ceil(sqrt(n)) bins, at least 1
+def hist_bins(values Array[Float64], bins Int64) HistHandle
+def box(labels Array[String], values Array[Float64]) BoxHandle  // Tukey stats from raw values
+def reg(x Array[Float64], y Array[Float64]) Canvas          // points, OLS fit line, 95% band
+def text(x Float64, y Float64, body String) TextHandle
+def annotate(body String, x Float64, y Float64, tx Float64, ty Float64) AnnotationHandle
+```
+
+`Canvas.bar` draws the heights you pass (pyplot's `bar`); mean
+aggregation over a `Table` belongs to `plot.stat.bar`. `Canvas.box`
+computes quartiles, whiskers, and fliers from raw values — you never
+hand-count the seven statistics arrays the low-level `plot.mark.box`
+takes.
+
+```emo
+// Panel and figure decoration (applied to the current panel unless noted)
+def title(s String) Canvas          // panel title
+def figure_title(s String) Canvas   // whole-figure title
+def x_label(s String) Canvas
+def y_label(s String) Canvas
+def domain(xlo Float64, xhi Float64, ylo Float64, yhi Float64) Canvas
+def x_domain(lo Float64, hi Float64) Canvas
+def y_domain(lo Float64, hi Float64) Canvas
+def auto_domain() Canvas
+def x_scale(s Scale) Canvas         // Scale.linear / Scale.log
+def y_scale(s Scale) Canvas
+def grid(on Bool) Canvas            // gridlines on this panel only
+def legend(on Bool) Canvas
+def size(w Float64, h Float64) Canvas
+def set_theme(t Theme) Canvas
+
+// Panels, composition, cleanup
+def subplots(rows Int64, cols Int64) Canvas
+def select(row Int64, col Int64) Canvas       // 0-based row and column
+def share_domains(s Share) Canvas            // Share.all (default) or Share.none
+def shared_legend(on Bool) Canvas
+def add_marks(ms Array[mark.Mark]) Canvas    // append existing marks to current panel
+def set_axes(ax Axes) Canvas                 // place a value Axes into the current slot
+def clear_panel() Canvas                     // resets current panel (pyplot cla)
+def clear() Canvas                           // resets all panels and figure title (clf)
+
+// Immutable export
+def figure() Figure
+def to_svg() String
+def to_terminal() String
+def to_png() Bytes
+```
+
+`subplots(rows, cols)` creates `rows × cols` empty panels in row-major
+order; `select(row, col)` chooses which one subsequent drawing methods
+and decorations touch. Domains default to `Share.all` (every panel
+draws on the union of resolved domains, except matrix charts you place
+with `set_axes` — set `share_domains(Share.none)` when combining
+independent grids). `clear_panel` also invalidates style handles that
+pointed at marks in that panel: restyling a cleared mark raises instead
+of silently doing nothing.
+
+### Style handles
+
+Each handle only exposes properties its mark family actually draws —
+unknown properties are compile-time errors, never ignored keys:
+
+| Handle | Methods (all return the same handle) |
+|---|---|
+| `LineHandle` | `color`, `width`, `dash`, `marker`, `marker_size`, `label` |
+| `ScatterHandle` | `color`, `size`, `marker`, `label`, `colors(cs)`, `sizes(ss)` (per-point overrides) |
+| `BarHandle` | `color`, `width`, `label` |
+| `AreaHandle` | `color`, `edge_color`, `edge_width`, `label` |
+| `HistHandle` | `color`, `edge_color`, `edge_width`, `label` |
+| `BandHandle` | `color`, `label` |
+| `BoxHandle` | `color`, `edge_color`, `edge_width`, `width`, `label` |
+| `TextHandle` | `color`, `size` |
+| `AnnotationHandle` | `color`, `size` |
+
+Colors are still `(Int64, Int64, Int64)` sRGB triples. Short constants
+and helpers avoid long paths:
+
+- colors: `plot.red`, `plot.blue`, `plot.green`, `plot.orange`,
+  `plot.purple`, `plot.black`, `plot.white`, `plot.gray`, plus
+  `plot.hex("#c0392b")` (also accepts `"c0392b"`, raises on malformed
+  input) and `plot.rgb(r, g, b)`;
+- dashes: `plot.solid`, `plot.dashed`, `plot.dotted`, `plot.dash_dot`
+  (values of `plot.mark.Dash`);
+- markers: `plot.circle`, `plot.square`, `plot.triangle`, `plot.diamond`,
+  `plot.cross`, `plot.plus` (values of `plot.mark.Marker`).
+
+`opacity` is deliberately **not** exposed on handles: the renderers do
+not draw opacity yet, so a handle method for it would silently do
+nothing.
+
+### Shortcuts that never use globals
+
+`plot.session()` runs an arrow block with a fresh `Canvas` and answers
+its immutable `Figure` — sequential, pyplot-like flow with an explicit
+receiver and lexical scope:
+
+```emo
+const fig = plot.session() -> (cv plot.Canvas) {
+  cv.line([1.0, 2.0, 3.0, 4.0], [1.0, 4.0, 9.0, 16.0]).color(plot.red)
+  cv.x_label("x").y_label("y²").title("Squares")
+  return cv
+}
+println(fig.to_svg())
+```
+
+To place a Table-driven statistical chart into a `Canvas` panel, use
+its `plot.stat.*_axes` form with `c.set_axes`:
+
+```emo
+c.select(0, 1)
+c.set_axes(plot.stat.scatter_axes(meals, plot.channels().x("bill").y("tip").color("day")))
+```
+
+And `plot.figure()` snapshots from `Canvas` interop with every existing
+renderer and value function. On native targets, write PNG bytes via
+`file.write("chart.png", c.to_png().to_string())` — `Bytes.to_string()`
+preserves the raw bytes, and `file.write` takes a `String`.
+
+## Figures and axes (the declarative value layer)
 
 ## Figures and axes
 
@@ -70,12 +247,16 @@ Both are starting points — the `with_*` methods refine them:
 // Figure — every method answers a new Figure
 with_title(t String)              // drawn once, above the grid
 with_size(w Float64, h Float64)   // pixel size; 640 × 480 by default
-with_theme(t Theme)
+with_theme(t Theme)               // also recolors palette-backed series
 with_grid(rows Int64, cols Int64) // panel layout, (1, 1) by default
-with_axes(a Array[Axes])          // fills the grid row major
+with_axes(a Array[Axes])          // replaces the axes array, row major
+with_added_axis(ax Axes)          // appends one Axes, growing rows if full
 with_share(s Share)               // Share.all (default) or Share.none
 with_shared_legend(on Bool)       // one legend at the figure's right
 ```
+
+`Figure` also has `to_svg()`, `to_terminal()`, and `to_png()` matching
+the three top-level render functions.
 
 ```emo
 // Axes — every method answers a new Axes
@@ -85,7 +266,10 @@ with_x_scale(s Scale)             // Scale.linear (default) or Scale.log
 with_y_scale(s Scale)
 with_x_domain(a Float64, b Float64)   // Domain.auto (default) → Domain.fixed
 with_y_domain(a Float64, b Float64)
-with_marks(m Array[Mark])
+with_auto_domain()                // back to Domain.auto on both axes
+with_marks(m Array[Mark])         // replaces the mark list
+with_mark(m Mark)                 // appends one mark
+with_grid(on Bool)                // per-panel gridlines, on by default
 with_legend(on Bool)              // on by default
 with_title(s String)              // the panel's own title, centered
 ```
@@ -129,8 +313,10 @@ enum Domain { auto, fixed }
 `Domain.auto` — the default — infers each axis's span from every
 mark's declared range, so both axes scale to what is drawn. A fixed
 domain carries the caller's ends verbatim; ticks respect them, and an
-inverted domain (`lo >= hi`) raises. Marks are not clipped to the axes
-rectangle yet, so data outside a fixed domain draws past it.
+inverted domain (`lo >= hi`) raises. Marks are clipped to the plot
+rectangle in pixel space (line segments, marker centers, rectangles,
+and polygons), so data outside a fixed domain no longer spills across
+neighboring panels or labels.
 
 ```emo
 const fixed_ax = plot.axes().with_x_label("Year").with_y_label("Revenue").with_y_domain(40.0, 80.0).with_marks([
@@ -167,25 +353,44 @@ solid, sparsely dotted, or not at all by the same level.
 `png` rasterizes the same graph onto 2 × 2 supersamples a pixel, sets
 text in the Hershey Simplex stroke font, and frames the result with
 the package's own DEFLATE, CRC-32, and Adler-32 — no host image
-library. The answer is `Bytes` because a PNG is binary; write it with
-`file.write("chart.png", plot.png(fig))` on a native target.
+library. The answer is `Bytes` because a PNG is binary; `file.write`
+takes a `String` and `Bytes.to_string()` converts byte-for-byte, so
+write it with `file.write("chart.png", fig.to_png().to_string())`.
 
 ```emo
-println(plot.terminal(fig))
-file.write("chart.png", plot.png(fig))
+println(fig.to_terminal())
+// with import "file" and "file" = "0.1.0" pinned:
+// file.write("chart.png", fig.to_png().to_string())
 ```
 
 ## Tables and missing numbers
 
 The dataset charts read a `Table` — the one data structure the package
-owns: column-oriented, minimal, built only through two validating
-constructors.
+owns: column-oriented, minimal, immutable once built. Three validating
+entry points build one: `table`, `table_missing`, and the column-by-column
+`TableBuilder`.
 
 ```emo
 def table(numbers Map[String, Array[Float64]], labels Map[String, Array[String]]) Table
 def table_missing(numbers Map[String, Array[Float64]], presence Map[String, Array[Presence]], labels Map[String, Array[String]]) Table
+def table_builder() TableBuilder
 
 enum Presence { present, absent }
+```
+
+`TableBuilder` avoids assembling parallel maps by hand. `.num(name, values)`
+adds an all-present numeric column, `.num_missing(name, values, present)`
+adds one with explicit missing slots, and `.cat(name, labels)` adds a
+label column; `.build()` fills any remaining all-present presence arrays
+and runs the exact same shape checks (and raises on the same violations)
+as `table_missing`:
+
+```emo
+const meals = plot.table_builder()
+  .num("bill", [16.99, 10.34, 21.01])
+  .num("tip", [1.01, 1.66, 3.50])
+  .cat("time", ["Lunch", "Dinner", "Dinner"])
+  .build()
 ```
 
 Numeric columns and categorical columns live in maps keyed by column
@@ -226,9 +431,25 @@ costs its row, not the chart.
 
 ## Channels
 
-The dataset charts name their columns through a channel mapping — a
-`Map[String, String]` whose keys are channels and whose values are
-column names, so a key left out is simply a channel unused:
+There are two equivalent ways to name channels:
+
+- **`Channels` (the `plot.stat` form)** — a chainable typed value with
+  the eight channel names as methods: `x`, `y`, `color`, `size`,
+  `marker`, `dash`, `facet_row`, `facet_col`. A misspelled channel
+  method (`.colour("day")`) is a **compile error**, never a runtime
+  raise. Pass it to `plot.stat.scatter(t, ch)` and the other thirteen
+  `plot.stat.*` functions (or their `plot.stat.*_axes` twins).
+- **`Map[String, String]` (the root `plot.*` form)** — a map whose keys
+  are channels and whose values are column names, kept for full
+  compatibility with existing 0.1.0 code.
+
+```emo
+const ch = plot.channels().x("bill").y("tip").color("day").size("party")
+const f1 = plot.stat.scatter(meals, ch)
+const f2 = plot.scatter(meals, ch.to_map())   // identical Figure
+```
+
+The map form's vocabulary is still eight words:
 
 ```emo
 { "x": "bill", "y": "tip", "color": "day", "size": "party" }
@@ -239,6 +460,9 @@ The vocabulary is eight words — `x`, `y`, `color`, `size`, `marker`,
 else raises, as does a channel its chart does not read. Channel values
 are column names only: a constant belongs in the mark style, never in
 the mapping.
+
+Every chart in the table below also has a typed-`Channels` twin at
+`plot.stat.<name>(t, ch) Figure` and `plot.stat.<name>_axes(t, ch) Axes`.
 
 What each chart reads:
 
@@ -333,8 +557,9 @@ const study = plot.table(
 plot.svg(plot.reg(study, { "x": "hours", "y": "score" }))
 ```
 
-The group colors resolve through the default theme while the figure is
-built; `with_theme` after the call re-dresses the figure's own inks.
+Group colors carry a palette slot, so `with_theme` (and `Canvas.set_theme`)
+re-dresses them from the new theme's palette; per-point numeric colormap
+colors are resolved over their observed span at build time and stay fixed.
 
 ## Distribution charts: hist, kde, ecdf, box, violin
 
@@ -539,7 +764,7 @@ plot.svg(plot.figure().with_theme(plot.dark_theme()).with_axes([dark_ax]))
 
 `Theme` refines field by field — `with_background`, `with_foreground`,
 `with_grid`, `with_axis`, `with_title`, `with_label`, `with_palette`,
-`with_cmap`, `with_spacing` — over the fields `background`,
+`with_cmap`, `with_spacing`, `with_size` — over the fields `background`,
 `foreground`, `grid`, `axis`, `title`, `label`, `palette`, `cmap`,
 `spacing`, and `width` / `height`. The piece styles:
 
@@ -589,9 +814,13 @@ def rgb(r Int64, g Int64, b Int64) (Int64, Int64, Int64)
 
 `plot.rgb` builds one with the range checked — an out-of-range channel
 raises — and a raw triple is accepted and validated when it is drawn.
-Opacity is a separate `Float64` on the style; it rides every style but
-is not rendered yet. The theme only supplies defaults — what a mark
-finally draws is still a `plot.mark` style value.
+`plot.hex("#c0392b")` (or `"c0392b"`) parses hex, and `plot.red`,
+`plot.blue`, `plot.green`, `plot.orange`, `plot.purple`, `plot.black`,
+`plot.white`, `plot.gray` give ready-made sRGB triples. Opacity is a
+separate `Float64` on the style; it rides every style but is not rendered
+yet. Palette-backed styles (`palette_idx >= 0`) follow `with_theme` and
+`Canvas.set_theme`; explicit `with_color` styles carry `palette_idx = -1`
+and keep their own ink.
 
 ## Marks: drawing without a table
 
@@ -614,8 +843,16 @@ def point(labels Array[String], xs Array[Float64], ys Array[Float64]) Point
 ```
 
 Each factory validates its arrays and answers a mark carrying its
-default style; `with_style` swaps the style, and the style's `with_*`
-methods refine it — all copies, never mutations:
+default style. Besides `with_style(s)`, marks now also carry direct
+`with_*` pass-throughs for their common options (`with_color`,
+`with_width`, `with_dash`, `with_marker`, `with_label` on `Line`;
+`with_size`, `with_colors`, `with_sizes` on `Scatter`, and so on), so
+refining one option no longer needs a separate `line_style()` call.
+Every call still answers a copy, never a mutation:
+
+```emo
+plot.mark.line(years, revenue).with_color(plot.rgb(47, 111, 179)).with_dash(plot.dash_dot).with_label("revenue")
+```
 
 ```emo
 plot.mark.line(years, revenue).with_style(
@@ -694,6 +931,22 @@ fill and edge `color`s, `edge_width`, the band fraction `width`
 grids and densities are flat, one run of `points` entries per label,
 the densities fractions of the band's half width (0.0 to 1.0), and the
 arrays carry exactly `labels × points` entries or the factory raises.
+
+`plot.mark.box` and `plot.mark.violin` are the *precomputed geometry*
+factories: when you have raw observations rather than Tukey statistics
+or density grids, use `Canvas.box(labels, values)` (which computes the
+Tukey summary itself) or `plot.stat.box` / `plot.stat.violin` on a
+`Table`.
+
+### text and annotate
+
+`plot.mark.text(x, y, body)` places free text at a data coordinate in a
+default 12 pt size and dark ink, refinable with `.with_color(c)` and
+`.with_size(s)`; it stays out of the legend. `plot.mark.annotate(x, y, tx, ty, body)`
+puts `body` at `(tx, ty)` and draws an arrow to the data point `(x, y)`
+using pure vector arrowhead geometry (no TeX or font engine needed).
+Both are available directly on `Canvas` as `c.text(x, y, body)` and
+`c.annotate(body, x, y, tx, ty)`.
 `ViolinStyle` carries the fill `color`, the band fraction `width`
 (default 0.9), `opacity`, and `label`.
 

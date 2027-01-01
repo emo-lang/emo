@@ -208,8 +208,12 @@ plot.save(chart, "chart.svg")
 Deliberately **no pyplot-style global state**: Emo's principle of
 least surprise argues against a hidden current figure and current
 axes, which are Matplotlib's most-criticized design decision. The
-surface is declarative (decision 2026-10-12): a chart is a value, not
-a sequence of mutations against a live canvas.
+underlying surface is declarative (decision 2026-10-12): a chart is a
+value, rendered in one call. (2027-01-01 addendum: a locally owned,
+explicit `Canvas` session object now offers pyplot's incremental
+assembly flow *over* those values, with `c.figure()` returning an
+immutable snapshot — still zero global state. See "API evolution"
+below.)
 
 ### Layer 3 — the Matplotlib-like surface
 
@@ -862,6 +866,10 @@ T0 + T1.
     checks accepted).
 11. **No mark pass-throughs.** A mark's only styling verb is
     `with_style`; style classes keep their `with_*` copy methods.
+    **Superseded 2027-01-01:** its own reopen clause fired (real chart
+    code showed the verbosity dominating); marks carry `with_*`
+    pass-throughs and `Canvas` methods return style handles (see the
+    2027-01-01 addendum below).
 12. **Renderer order — terminal, then PNG.**
 13. **`math` scoped to plot**: `exp`, `log`, `log10`, `pow`, `sqrt`,
     `min`, `max`, `abs`, `clamp`, `e`, `pi`; no trigonometry;
@@ -886,7 +894,10 @@ T0 + T1.
 18. **Charts at the root, marks in `plot.mark`.** The dataset chart
     surface owns `plot.*` (it is the package's point); the low-level
     coordinate marks live in the `plot.mark` submodule, matching the
-    `Mark`/`Figure` type split (decision 2026-10-12).
+    `Mark`/`Figure` type split (decision 2026-10-12). **Extended
+    2027-01-01:** `plot.stat` now also offers the same dataset charts
+    with typed `Channels`; the root `Map[String, String]` functions
+    stay unchanged for compatibility.
 19. **Figure and axes — factory plus `with_*`.** `Figure` = width,
     height, title, theme, axes, grid, share; `Axes` = labels, scales,
     domains, legend, marks; `Domain`/`Scale`/`Share` enums, with
@@ -910,6 +921,75 @@ T0 + T1.
     Erlang floats cannot represent `NaN` or infinity, so a numeric
     column carries a parallel `Array[Presence]` and the statistics skip
     `absent` entries; the type lives in `plot`, not the language core.
+
+## API evolution — pyplot ergonomics without global state (2027-01-01)
+
+The T0+T1 `plot` package landed its full capability set, but everyday
+call sites showed the friction predicted in the style section: nested
+`with_style(line_style()...)` chains for one option, `Axes.with_marks`
+only replacing, `plot.line(t, ch)` (Table + string map, whole `Figure`)
+sharing a verb with array-based line drawing while `plot.bar` meant
+mean aggregation and `plot.mark.bar` meant raw heights, and hardcoded
+`theme()` calls baking group colors at build time. Measured against
+Matplotlib's pyplot tutorial, the lessons were:
+
+- **Decided E1 — explicit session object, never a global.** `Canvas` is
+  a mutable `class` created by `plot.canvas()` (or scoped via
+  `plot.session() -> (c plot.Canvas) { ... return c }`). Its "current
+  panel" (`select(row, col)` on a `subplots(r, c)` grid) is a field on
+  that instance, so processes never share a current figure, there is
+  no `gca()`/`gcf()`, and no global registry requires `close()`. Marks
+  accumulate in draw order. `c.figure()` copies the panel array into an
+  immutable `Figure` snapshot that later edits cannot touch.
+- **Decided E2 — data-minimal entry plus typed style handles.** Because
+  Emo has no default parameters (E4009), no overloading (E4039), and
+  positional-ordered named arguments, series methods take data only
+  and return a typed handle (`LineHandle`, `ScatterHandle`, ...).
+  Handles expose only properties their mark draws and mutate that
+  mark in place on the `Canvas`. Functions of different arity get
+  distinct explicit names (`line_y` for implicit `0..n-1` x, `hist` vs
+  `hist_bins`). MATLAB format strings (`'ro'`) and stringly `setp` are
+  refused: `'r'` is a `Char` in Emo, and typed enums/constants
+  (`plot.red`, `plot.dashed`, `plot.circle`) keep style compile-checked.
+- **Decided E3 — one semantics per name in a given layer.** On
+  `Canvas`, `bar` draws exact heights and `box` computes Tukey stats
+  from raw values. Dataset statistical charts gain `plot.stat.*`
+  functions and `*_axes` twins that take typed `Channels`
+  (`plot.channels().x(...).y(...)`, where `.colour` fails to compile)
+  built from `TableBuilder` (`plot.table_builder().num(...).cat(...)`).
+  The original root `Table` + `Map` functions remain intact in 0.1.x
+  rather than breaking users under the same `0.1.0` pin.
+- **Decided E4 — pass-through `with_*` on marks and append helpers on
+  values.** Decision #11 is superseded; marks gain `with_color` and
+  siblings, `Axes` gains `with_mark`, `with_grid`, and `with_auto_domain`,
+  and `Figure` gains `with_added_axis` (growing grid rows if full) plus
+  `to_svg`/`to_terminal`/`to_png`. `Figure` is still the only render
+  currency.
+- **Decided E5 — theme palette slots, resolved when theme changes.**
+  Auto-styled and group-colored series carry `palette_idx >= 0` on
+  their style; `Figure.with_theme` and `Canvas.set_theme` rewrite those
+  slots' colors from the new theme palette. Explicit `with_color` (or
+  handle `.color`) resets `palette_idx` to `-1` and survives theme
+  changes. Colormap-derived per-point colors stay explicit colors.
+- **Decided E6 — pixel-space clipping, honest feature surface.** Marks
+  are now clipped to the plot rectangle (`internal/clip`: Liang-Barsky
+  segments, Sutherland-Hodgman polygons, rectangle clipping), with an
+  inside-rectangle fast path that leaves auto-domain goldens
+  byte-identical. `Axes.grid` makes grid visibility per-panel as well
+  as theme-level. New `TextMark` and `Annotation` marks back `text` and
+  `annotate` with pure vector arrowheads (no TeX engine, staying out of
+  the legend). `opacity` is still not rendered, so style handles do not
+  expose it — an API that silently ignores its argument is worse than
+  an absent one.
+- **Not borrowed from pyplot.** Global `current figure/axes`, format
+  strings, `subplot(211)` magic integers (row/column `select` is
+  0-based, matching Emo arrays), string-keyed `setp`, TeX math text,
+  and a misnamed `show()` when no GUI window backend exists. Output is
+  explicit: `svg`/`to_svg`, `terminal`/`to_terminal`, `png`/`to_png`,
+  with file writing left to `file.write` in the caller so `plot` stays
+  I/O-free and byte-identical across `c` and `wasm`.
+- **Still no language change required.** Default parameters remain an
+  independent language question; this surface does not depend on them.
 
 ## Remaining open questions
 

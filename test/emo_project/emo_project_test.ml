@@ -6222,6 +6222,12 @@ let bootstrap_tests =
         bootstrap_example
           (Filename.concat (examples_dir ()) "plot_demo")
           "plot_demo" "main.emo");
+    tc "plot_canvas compiles to a binary with the interpreter's output"
+      (fun () ->
+        use_workspace_registry () |> ignore;
+        bootstrap_example
+          (Filename.concat (examples_dir ()) "plot_canvas")
+          "plot_canvas" "main.emo");
     tc "string_methods compiles to a binary with the interpreter's output"
       (fun () ->
         bootstrap_example

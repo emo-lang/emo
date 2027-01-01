@@ -1,7 +1,8 @@
 #!/bin/sh
 # Generates the embedded docs data module from the introduction pages:
-# one (name, markdown) pair per page, each docs/intro/*.md under its
-# base name. The pages ride the compiler binary the way the stdlib
+# `pages` pairs each docs/intro/*.md with its base name, and `zh_pages`
+# pairs the same names with their docs/zh-CN/intro/*.md mirrors where
+# present. The pages ride the compiler binary the way the stdlib
 # sources do (T24.2), so `emo man` answers on an installed binary with
 # nothing beside it. Edit the docs, then rebuild.
 #
@@ -25,5 +26,16 @@ echo 'let pages : (string * string) list = ['
 find "$root/intro" \( -type f -o -type l \) -name '*.md' | LC_ALL=C sort |
   while IFS= read -r f; do
     emit "$(basename "$f" .md)" "$f"
+  done
+echo ']'
+
+echo 'let zh_pages : (string * string) list = ['
+find "$root/intro" \( -type f -o -type l \) -name '*.md' | LC_ALL=C sort |
+  while IFS= read -r f; do
+    name=$(basename "$f" .md)
+    zh="$root/zh-CN/intro/$name.md"
+    if [ -f "$zh" ] || [ -L "$zh" ]; then
+      emit "$name" "$zh"
+    fi
   done
 echo ']'

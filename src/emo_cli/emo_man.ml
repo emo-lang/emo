@@ -65,6 +65,22 @@ let pages : page list =
 let find (name : string) : page option =
   List.find_opt (fun page -> page.name = name) pages
 
+(* The Chinese mirror text embedded beside each English page, keyed by
+   the English page's name. *)
+let zh_markdown (item : page) : string option =
+  match item.kind with
+  | Package -> List.assoc_opt item.name Man_data.zh_pages
+  | Introduction -> List.assoc_opt item.name Docs_data.zh_pages
+  | Structure -> List.assoc_opt item.name Lang_data.zh_pages
+
+let find_zh (name : string) : page option =
+  match find name with
+  | None -> None
+  | Some item -> (
+      match zh_markdown item with
+      | Some markdown -> Some { item with markdown }
+      | None -> None)
+
 (* ---- the text ---- *)
 
 let is_space c = c = ' ' || c = '\t' || c = '\r'
@@ -590,6 +606,41 @@ let summary (page : page) : string =
   | Introduction -> introduction_summary page.markdown
   | Structure -> structure_summary page.name page.markdown
 
+(* A Chinese summary comes from the translated page itself: the first
+   sentence ending at `。` (never cut at a dot inside `0.1.0`), with the
+   Markdown inline marks stripped. *)
+let first_sentence_zh (markdown : string) : string =
+  let rec skip = function
+    | [] -> []
+    | l :: rest when blank l || heading l -> skip rest
+    | ls -> ls
+  in
+  let rec until_blank acc = function
+    | [] -> List.rev acc
+    | l :: rest when blank l -> List.rev acc
+    | l :: rest -> until_blank (l :: acc) rest
+  in
+  let text = inline (String.concat " " (until_blank [] (skip (lines markdown)))) in
+  let stop = ref (String.length text) in
+  let n = String.length text in
+  let found = ref false in
+  for i = 0 to n - 3 do
+    if (not !found) && text.[i] = '\xe3' && text.[i + 1] = '\x80'
+       && text.[i + 2] = '\x82'
+    then begin
+      found := true;
+      stop := i
+    end
+  done;
+  String.trim (String.sub text 0 !stop)
+
+let summary_for ~(zh : bool) (page : page) : string =
+  if not zh then summary page
+  else
+    match page.kind with
+    | Introduction -> introduction_summary page.markdown
+    | Package | Structure -> first_sentence_zh page.markdown
+
 let targets_of name =
   match List.find_opt (fun (n, _, _) -> n = name) (overview_rows ()) with
   | Some (_, _, targets) -> targets
@@ -597,12 +648,13 @@ let targets_of name =
 
 (* What the listing says of a page: its summary, a package's followed by
    the targets the overview's table names for it. *)
-let listing_text (page : page) : string =
+let listing_text ?(zh = false) (page : page) : string =
   match page.kind with
   | Package ->
       let targets = targets_of page.name in
-      if targets = "" then summary page else summary page ^ " (" ^ targets ^ ")"
-  | Introduction | Structure -> summary page
+      let s = summary_for ~zh page in
+      if targets = "" then s else s ^ " (" ^ targets ^ ")"
+  | Introduction | Structure -> summary_for ~zh page
 
 (* ---- the pages ---- *)
 
@@ -687,8 +739,8 @@ let see_also (page : page) : string list =
   | Introduction | Structure -> [ "emo man — list the pages" ]
 
 (* The page laid out for a terminal. *)
-let page_text (item : page) : string =
-  page ~kind:item.kind ~name:item.name ~summary:(summary item)
+let page_text ?(zh = false) (item : page) : string =
+  page ~kind:item.kind ~name:item.name ~summary:(summary_for ~zh item)
     ~synopsis:(synopsis item)
     ~body:(render_body item.markdown)
     ~see_also:(see_also item)
@@ -702,60 +754,78 @@ let shelf_title = function
 
 (* One line per page, the names padded to the shelf's widest with a
    gutter after it, each entry wrapped to the page. *)
-let entries (shelf : page list) : string list =
+let entries ?(zh = false) (shelf : page list) : string list =
   let width =
     List.fold_left (fun m page -> max m (String.length page.name)) 0 shelf
   in
   List.concat_map
     (fun page ->
+      let item =
+        if not zh then page
+        else
+          match zh_markdown page with
+          | Some markdown -> { page with markdown }
+          | None -> page
+      in
       let padded =
-        page.name ^ String.make (width - String.length page.name + 2) ' '
+        item.name ^ String.make (width - String.length item.name + 2) ' '
       in
       let first = indent ^ padded in
       wrap ~first
         ~rest:(String.make (String.length first) ' ')
         ~width:(columns ())
-        (split_ws (listing_text page)))
+        (split_ws (listing_text ~zh item)))
     shelf
 
-let list_page () =
+let list_page ?(zh = false) () =
   let b = Buffer.create 4096 in
   emit b (header ~title:"emo-man" ~section:1 ~center:"Emo Toolchain");
   emit b "";
   emit b "NAME";
   List.iter (emit b)
     (reflow ~first:indent ~rest:indent
-       [ "emo man — read the manual pages the binary carries" ]);
+       [
+         (if zh then "emo man — 按中文摘要列出编译器内嵌的手册页"
+         else "emo man — read the manual pages the binary carries");
+       ]);
   emit b "";
   emit b "SYNOPSIS";
   emit b (indent ^ "emo man");
   emit b (indent ^ "emo man <page>");
+  emit b (indent ^ "emo man --cn <page>");
   emit b "";
   emit b "DESCRIPTION";
   List.iter (emit b)
     (reflow ~first:indent ~rest:indent
        [
-         "The binary carries its own manual on three shelves: a reference page \
-          for every package of the bundled standard library, the language's \
-          introduction pages, and one page for each of its core structures. \
-          Without a page named, the pages it carries are listed; with one, \
-          that page is laid out for a terminal, and a piped run prints it as \
-          the markdown it is written in.";
+         (if zh then
+           "本列表列出编译器内嵌的手册页及其 docs/zh-CN 中文译文摘要。页名与英文手册完全一致（区分大小写）。加 --cn 并给页名（如 emo man plot_guide --cn）时，中文页面在终端上按 man 页排版，在管道中原样输出中文 Markdown；某页没有中文译文时报错退出 65，不静默回退英文。"
+         else
+           "The binary carries its own manual on three shelves: a reference page \
+            for every package of the bundled standard library, the language's \
+            introduction pages, and one page for each of its core structures. \
+            Without one, the pages it carries are listed; with one, that page \
+            is laid out for a terminal, and a piped run prints it as the \
+            markdown it is written in. `--cn` reads a page's Chinese mirror \
+            from docs/zh-CN the same way, or lists pages with Chinese summaries.");
        ]);
   emit b "";
   List.iter (emit b)
     (reflow ~first:indent ~rest:indent
        [
-         "A page is asked for by the name the listing shows, exactly: a \
-          package in lowercase (emo man bytes), a core structure as its type \
-          is spelled (emo man Bytes). A structure's page is not read by its \
-          file's name — emo man string has no entry, emo man String does.";
+         (if zh then
+           "页名按列表所示精确书写：包名小写（如 emo man bytes --cn），核心结构按类型拼写（如 emo man Bytes --cn；emo man string 无条目，emo man String 才有）。"
+         else
+           "A page is asked for by the name the listing shows, exactly: a \
+            package in lowercase (emo man bytes), a core structure as its type \
+            is spelled (emo man Bytes). A structure's page is not read by its \
+            file's name — emo man string has no entry, emo man String does.");
        ]);
   List.iter
     (fun (title, shelf) ->
       emit b "";
       emit b title;
-      List.iter (emit b) (entries shelf))
+      List.iter (emit b) (entries ~zh shelf))
     [
       ( shelf_title Package,
         List.sort (fun a b -> String.compare a.name b.name) packages );
@@ -836,22 +906,35 @@ let show text =
 
 (* A terminal reads a page laid out like a man page; a pipe reads it as
    written, the markdown a program — an AI harness, a script — is after. *)
-let run (arg : string option) : int =
+let serve ~(zh : bool) (page : page) : int =
+  if Unix.isatty Unix.stdout then show (page_text ~zh page)
+  else begin
+    print_string page.markdown;
+    flush stdout
+  end;
+  0
+
+let run ?(zh = false) (arg : string option) : int =
   match arg with
   | None ->
-      show (list_page ());
+      show (list_page ~zh ());
       0
   | Some name -> (
       match find name with
-      | Some page when Unix.isatty Unix.stdout ->
-          show (page_text page);
-          0
-      | Some page ->
-          print_string page.markdown;
-          flush stdout;
-          0
       | None ->
           prerr_endline
             (Printf.sprintf "emo man: no manual entry for `%s`" name);
           prerr_endline "The binary carries the pages `emo man` lists.";
-          65)
+          65
+      | Some base ->
+          if zh then (
+            match find_zh name with
+            | Some page -> serve ~zh:true page
+            | None ->
+                prerr_endline
+                  (Printf.sprintf
+                     "emo man: no Chinese translation for `%s`" name);
+                prerr_endline
+                  ("Run `emo man " ^ name ^ "` without `--cn` for the English page.");
+                65)
+          else serve ~zh:false base)

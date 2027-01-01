@@ -1,14 +1,15 @@
 # `plot` 指南
 
-如何用 `plot` 包画图——整个公开 API，按你要构建的东西分节组织。这个包是声明式的：一张图就是一个值，建一次，渲染多次。`Figure` 持有 `Axes`，每个 `Axes` 持有 mark，一次调用就把整张值图走成 SVG、终端文本或 PNG。全部是纯 Emo，所以两个托管目标逐字节相同。
+如何用 `plot` 包画图——整个公开 API，按你要构建的东西分节组织。每张图最终都是一张声明式值图：`Figure` 持有 `Axes`，每个 `Axes` 持有 mark，一次调用就把整张值图渲染成 SVG、终端文本或 PNG。全部是纯 Emo，所以两个托管目标逐字节相同。
 
-一个 `import` 背后是三层：
+一个 `import` 背后有四种可以互相组合的入口：
 
-- **图这一层**——`figure()` / `axes()` 与它们的 `with_*` 细化、给整张图定妆的主题、三个渲染入口;
-- **数据集这一层**——一个带校验的 `Table`、八个词的通道词汇表、十四个直接回答整张图的图表函数;
-- **mark 这一层**——`plot.mark`，手搭的 axes 在没有表可读时画的那些 mark。
+- **`Canvas` 会话层（pyplot 式的快捷路径）**——`plot.canvas()` 与 `plot.session()` 建一个本地持有的可变对象；`line`、`scatter`、`bar`、`hist` 等方法往它的当前面板累加 mark，并返回类型化样式句柄。没有进程级全局当前图;
+- **图值层**——不可变 struct `Figure`/`Axes` 及其 `with_*` 细化、给整张图定妆的主题、三个渲染入口（`svg`/`to_svg`、`terminal`/`to_terminal`、`png`/`to_png`）;
+- **数据集层**——带校验的 `Table` 与统计图表：`plot.stat.*` 接收由 `plot.channels()` 建出的类型化 `Channels`；原有的根函数（`plot.scatter(t, ch_map)` 等）继续接收 `Map[String, String]`。两者都返回整张 `Figure`（或经 `*_axes` 返回 `Axes`）;
+- **mark 层**——`plot.mark` 里的坐标 mark 与样式，供手搭 `Axes` 或 `Canvas.add_marks` 使用。
 
-简明的参考文档见 [`docs/zh-CN/stdlib/plot.md`](stdlib/plot.md);设计笔记见 [`docs/zh-CN/visualization.md`](visualization.md);覆盖每种图表的可运行程序见 `examples/plot_demo`。
+简明的参考文档见 [`docs/zh-CN/stdlib/plot.md`](stdlib/plot.md)（或 `emo man plot`）。覆盖全部已实现层、签名、规则和边界的完整英文指南由 `emo man plot_guide` 提供（源文件 [`docs/stdlib/plot_guide.md`](stdlib/plot_guide.md)）。设计笔记见 [`docs/zh-CN/visualization.md`](visualization.md);可运行程序见 `examples/plot_canvas`(`Canvas` 表面)与 `examples/plot_demo`(全部声明式和数据集图型)。
 
 ## 入门
 
@@ -27,15 +28,137 @@ import "plot"
 const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"]
 const sales = [12.0, 18.0, 15.0, 24.0, 21.0, 30.0]
 
-const ax = plot.axes().with_x_label("Month").with_y_label("Sales").with_marks([plot.mark.bar(months, sales)])
-const fig = plot.figure().with_title("Monthly sales").with_axes([ax])
+const c = plot.canvas()
+c.bar(months, sales).color(plot.blue).label("sales")
+c.title("Monthly sales").x_label("Month").y_label("Sales")
 
-println(plot.svg(fig))
+println(c.to_terminal())
 ```
 
-一个 `import "plot"` 把两个公开模块都带进作用域：`plot`(图的表面与数据集图表)和 `plot.mark`(mark)。所有 struct 都不可变——`with_*` 方法返回一个新值、原值原封不动，所以图靠链式细化拼装，底下没有任何东西在你脚下变。
+要把文件写到磁盘上，在 `deps` 里钉上 `"file" = "0.1.0"` 并 `import "file"`，再自己写出返回的值即可，例如 `file.write("chart.svg", c.to_svg())`。文件 IO 放在调用者一侧，让 `plot` 本身保持纯函数、跨目标字节一致。
 
-## 图与坐标轴
+一个 `import "plot"` 绑定 `plot` 和 `plot.mark`，并可通过 `plot.stat.*` 使用 `plot.stat` 子模块。值 struct（`Figure`、`Axes`、mark、样式）不可变，`with_*` 返回新值；`Canvas` 这个 class 是拼装阶段的刻意例外——它只修改自己，而 `c.figure()` 返回的不可变快照不会受到后续修改影响。
+
+## `Canvas` 会话层
+
+`Canvas` 借的是 pyplot 的**机制**——一行画一条序列、默认调色板循环、靠追加叠加多条系列、返回句柄改线属性——而不照搬 pyplot 的全局当前图、格式字符串（Emo 里 `'r'` 是 `Char`，写不出 `'ro'`）或 `subplot(211)` 魔法整数。
+
+### 为什么用句柄和分开的名字
+
+Emo 没有默认参数(E4009)、没有函数重载(E4039)，命名参数还必须按声明顺序传递。所以与其设计一个十个参数的 `line` 签名，不如让绘图方法只收数据并返回句柄，样式在句柄上链式补：
+
+```emo
+const h = c.line(xs, ys)
+h.color(plot.red).width(2.0).dash(plot.dash_dot).label("fit")
+```
+
+同样因为 `line(y)` 和 `line(x, y)` 不能同名共存，只给 y 的形式叫 `line_y(y)`，显式指定箱数的直方图叫 `hist_bins(values, bins)`。
+
+### `Canvas` 方法签名
+
+除返回句柄的方法外都返回 `self`：
+
+```emo
+// 序列——x、y 为 Array[Float64]，长度不等在调用时 raise
+def line(x Array[Float64], y Array[Float64]) LineHandle
+def line_y(y Array[Float64]) LineHandle                    // x = 0, 1, ..., n-1
+def scatter(x Array[Float64], y Array[Float64]) ScatterHandle
+def bar(labels Array[String], values Array[Float64]) BarHandle  // 精确高度，不求均值
+def area(x Array[Float64], y Array[Float64]) AreaHandle
+def band(xs Array[Float64], lo Array[Float64], hi Array[Float64]) BandHandle
+def hist(values Array[Float64]) HistHandle                 // ceil(sqrt(n)) 箱，至少 1
+def hist_bins(values Array[Float64], bins Int64) HistHandle
+def box(labels Array[String], values Array[Float64]) BoxHandle  // 从原始值算 Tukey 统计
+def reg(x Array[Float64], y Array[Float64]) Canvas          // 散点、OLS 拟合线、95% 置信带
+def text(x Float64, y Float64, body String) TextHandle
+def annotate(body String, x Float64, y Float64, tx Float64, ty Float64) AnnotationHandle
+```
+
+`Canvas.bar` 画传入的高度（pyplot 的 `bar`）；对 `Table` 按类别求均值属于 `plot.stat.bar`。`Canvas.box` 自己算四分位数、须和离群点——不需要手工整理底层 `plot.mark.box` 要的七组预计算数组。
+
+```emo
+// 装饰（除注明外作用于当前面板）
+def title(s String) Canvas          // 面板标题
+def figure_title(s String) Canvas   // 整图标题
+def x_label(s String) Canvas
+def y_label(s String) Canvas
+def domain(xlo Float64, xhi Float64, ylo Float64, yhi Float64) Canvas
+def x_domain(lo Float64, hi Float64) Canvas
+def y_domain(lo Float64, hi Float64) Canvas
+def auto_domain() Canvas
+def x_scale(s Scale) Canvas         // Scale.linear / Scale.log
+def y_scale(s Scale) Canvas
+def grid(on Bool) Canvas            // 只开关当前面板的网格线
+def legend(on Bool) Canvas
+def size(w Float64, h Float64) Canvas
+def set_theme(t Theme) Canvas
+
+// 面板、组合与清理
+def subplots(rows Int64, cols Int64) Canvas
+def select(row Int64, col Int64) Canvas       // 0 起始的行、列
+def share_domains(s Share) Canvas            // Share.all(默认)或 Share.none
+def shared_legend(on Bool) Canvas
+def add_marks(ms Array[mark.Mark]) Canvas    // 往当前面板追加已有 mark
+def set_axes(ax Axes) Canvas                 // 把一张值 Axes 放进当前格位
+def clear_panel() Canvas                     // 重置当前面板(对应 cla)
+def clear() Canvas                           // 重置全部面板和图题(对应 clf)
+
+// 不可变导出
+def figure() Figure
+def to_svg() String
+def to_terminal() String
+def to_png() Bytes
+```
+
+`subplots(rows, cols)` 按行主序建出 `rows × cols` 个空面板；`select(row, col)` 决定后续绘制与装饰落到哪一格。域默认 `Share.all`（所有面板共享解析后域的并集；若用 `set_axes` 混入独立矩阵网格，可设 `share_domains(Share.none)`）。`clear_panel` 也会作废指向该面板已清除 mark 的句柄：给失效句柄调样式会 raise，绝不静默什么都不做。
+
+### 样式句柄
+
+每个句柄只暴露它那种 mark 真正画的属性——属性名写错是编译期错误，不存在被静默忽略的键：
+
+| 句柄 | 方法（全部返回该句柄自身） |
+|---|---|
+| `LineHandle` | `color`、`width`、`dash`、`marker`、`marker_size`、`label` |
+| `ScatterHandle` | `color`、`size`、`marker`、`label`、`colors(cs)`、`sizes(ss)`（逐点覆盖） |
+| `BarHandle` | `color`、`width`、`label` |
+| `AreaHandle` | `color`、`edge_color`、`edge_width`、`label` |
+| `HistHandle` | `color`、`edge_color`、`edge_width`、`label` |
+| `BandHandle` | `color`、`label` |
+| `BoxHandle` | `color`、`edge_color`、`edge_width`、`width`、`label` |
+| `TextHandle` | `color`、`size` |
+| `AnnotationHandle` | `color`、`size` |
+
+颜色仍然是 `(Int64, Int64, Int64)` sRGB 三元组。短常量和辅助函数免去长路径：
+
+- 颜色：`plot.red`、`plot.blue`、`plot.green`、`plot.orange`、`plot.purple`、`plot.black`、`plot.white`、`plot.gray`，另有 `plot.hex("#c0392b")`（也收 `"c0392b"`，格式错误 raise）和 `plot.rgb(r, g, b)`；
+- 虚线：`plot.solid`、`plot.dashed`、`plot.dotted`、`plot.dash_dot`（`plot.mark.Dash` 的值）；
+- marker：`plot.circle`、`plot.square`、`plot.triangle`、`plot.diamond`、`plot.cross`、`plot.plus`（`plot.mark.Marker` 的值）。
+
+`opacity` **刻意不放进句柄**：渲染器还不绘制不透明度，提供它只会悄悄失效。
+
+### 不用全局变量的语法糖入口
+
+`plot.session()` 给一个新建 `Canvas` 交给箭头块执行，并回答最终不可变 `Figure`——线性顺序流、显式接收者、词法作用域：
+
+```emo
+const fig = plot.session() -> (cv plot.Canvas) {
+  cv.line([1.0, 2.0, 3.0, 4.0], [1.0, 4.0, 9.0, 16.0]).color(plot.red)
+  cv.x_label("x").y_label("y²").title("Squares")
+  return cv
+}
+println(fig.to_svg())
+```
+
+要把 `Table` 驱动的统计图放进 `Canvas` 的某个格位，用 `plot.stat.*_axes` 配 `c.set_axes`：
+
+```emo
+c.select(0, 1)
+c.set_axes(plot.stat.scatter_axes(meals, plot.channels().x("bill").y("tip").color("day")))
+```
+
+在 `Canvas` 上调用 `c.to_png()` 得到 PNG `Bytes`；写文件时在调用方写 `file.write("chart.png", c.to_png().to_string())`（`Bytes.to_string()` 原字节转换，`file.write` 参数类型为 `String`）。
+
+## 图与坐标轴（声明式值层）
 
 ### 搭一张图
 
@@ -50,12 +173,15 @@ def axes() Axes
 // Figure——每个方法返回一个新的 Figure
 with_title(t String)              // 画一次,在网格上方
 with_size(w Float64, h Float64)   // 像素尺寸;默认 640 × 480
-with_theme(t Theme)
+with_theme(t Theme)               // 同时重染跟随调色板的系列
 with_grid(rows Int64, cols Int64) // 面板布局,默认 (1, 1)
-with_axes(a Array[Axes])          // 行主序填进网格
+with_axes(a Array[Axes])          // 替换 axes 数组,行主序
+with_added_axis(ax Axes)          // 追加一个 Axes,网格满时自动加行
 with_share(s Share)               // Share.all(默认)或 Share.none
 with_shared_legend(on Bool)       // 图右侧的一个图例
 ```
+
+`Figure` 上也有 `to_svg()`、`to_terminal()`、`to_png()` 方法，分别对应三个顶层渲染函数。
 
 ```emo
 // Axes——每个方法返回一个新的 Axes
@@ -65,7 +191,10 @@ with_x_scale(s Scale)             // Scale.linear(默认)或 Scale.log
 with_y_scale(s Scale)
 with_x_domain(a Float64, b Float64)   // Domain.auto(默认)→ Domain.fixed
 with_y_domain(a Float64, b Float64)
-with_marks(m Array[Mark])
+with_auto_domain()                // 两条轴都回到 Domain.auto
+with_marks(m Array[Mark])         // 替换 mark 列表
+with_mark(m Mark)                 // 追加一条 mark
+with_grid(on Bool)                // 本面板网格线,默认开
 with_legend(on Bool)              // 默认开
 with_title(s String)              // 面板自己的标题,居中
 ```
@@ -100,7 +229,7 @@ const views_ax = plot.axes().with_x_label("Day").with_y_label("Views").with_y_sc
 enum Domain { auto, fixed }
 ```
 
-`Domain.auto`——默认——从每个 mark 声明的范围推断每根轴的跨度，两根轴都缩放到画上去的东西。固定域原样携带调用者给的两端;刻度尊重它们，倒置的域(`lo >= hi`)直接 raise。mark 目前不会裁剪进坐标轴矩形，固定域之外的数据会画出界外。
+`Domain.auto`——默认——从每个 mark 声明的范围推断每根轴的跨度，两根轴都缩放到画上去的东西。固定域原样携带调用者给的两端;刻度尊重它们，倒置的域(`lo >= hi`)直接 raise。mark 在像素空间被裁剪进绘图矩形（线段、marker 中心、矩形与多边形），固定域之外的数据不再画到邻近面板或文字上。
 
 ```emo
 const fixed_ax = plot.axes().with_x_label("Year").with_y_label("Revenue").with_y_domain(40.0, 80.0).with_marks([
@@ -122,22 +251,34 @@ def png(fig Figure) Bytes        // 一个 PNG 文件
 
 `terminal` 交回一行行盲文单元与字符、每行换行结尾的文本，用 `println` 就能在 CI 日志或命令行里看到图。图的每 4 个像素宽成一列、每 8 个像素高成一行：默认 640 × 480 的图打印为 160 列 × 60 行，`with_size(320.0, 240.0)` 装得进 80 列的终端。每种颜色化为一种墨——按它对主题背景的亮度反差取 0 到 8 的档——所以填充 mark 按档位半调(热图读作深浅)，线条按同一档位画实、画稀疏点、或不画。
 
-`png` 把同一份值图栅格化到每像素 2 × 2 超采样上，文字排进 Hershey Simplex 笔画字体，再用包自己的 DEFLATE、CRC-32、Adler-32 装帧——不依赖宿主图像库。答案之所以是 `Bytes`，是因为 PNG 是二进制;在原生目标上用 `file.write("chart.png", plot.png(fig))` 写出。
+`png` 把同一份值图栅格化到每像素 2 × 2 超采样上，文字排进 Hershey Simplex 笔画字体，再用包自己的 DEFLATE、CRC-32、Adler-32 装帧——不依赖宿主图像库。答案之所以是 `Bytes`，是因为 PNG 是二进制;`file.write` 接收 `String` 而 `Bytes.to_string()` 按原字节转换，所以用 `file.write("chart.png", fig.to_png().to_string())` 写出。
 
 ```emo
-println(plot.terminal(fig))
-file.write("chart.png", plot.png(fig))
+println(fig.to_terminal())
+// 在 import "file" 且钉上 "file" = "0.1.0" 后：
+// file.write("chart.png", fig.to_png().to_string())
 ```
 
 ## 表与缺失数字
 
-数据集图读的是 `Table`——这个包拥有的唯一数据结构：列式、极简、只能从两个带校验的构造器来。
+数据集图读的是 `Table`——这个包拥有的唯一数据结构：列式、极简、建好后不可变。有三个带校验的入口可以建表：`table`、`table_missing` 和逐列拼装的 `TableBuilder`。
 
 ```emo
 def table(numbers Map[String, Array[Float64]], labels Map[String, Array[String]]) Table
 def table_missing(numbers Map[String, Array[Float64]], presence Map[String, Array[Presence]], labels Map[String, Array[String]]) Table
+def table_builder() TableBuilder
 
 enum Presence { present, absent }
+```
+
+`TableBuilder` 免去手工拼几份并行 Map：`.num(name, values)` 加全在场数值列，`.num_missing(name, values, present)` 加指定缺失位置的数值列，`.cat(name, labels)` 加类别列；`.build()` 补齐剩余的全在场 presence 数组，并执行与 `table_missing` 完全相同的形状校验（遇到同样的违例 raise）。
+
+```emo
+const meals = plot.table_builder()
+  .num("bill", [16.99, 10.34, 21.01])
+  .num("tip", [1.01, 1.66, 3.50])
+  .cat("time", ["Lunch", "Dinner", "Dinner"])
+  .build()
 ```
 
 数值列与类别列放在按列名作键的 map 里，每一列共享同一个行数。`table` 建全在的表;`table_missing` 接收调用者写好的 presence 列——缺失的数字在值数组里保留自己的槽位，由并行的 presence 条目指名该槽 `absent`。缺失值是 presence 标签，不是 `NaN`——Emo 的浮点装不下它。
@@ -164,13 +305,26 @@ meals.label("day")            // 类别列的值
 
 ## 通道
 
-数据集图通过通道映射来点名自己的列——一个 `Map[String, String]`，键是通道、值是列名，所以一个没写的键就是一个没用的通道：
+指定通道有两种等价方式：
+
+- **`Channels`（`plot.stat` 形式）**——链式类型化值，八个通道名就是八个方法：`x`、`y`、`color`、`size`、`marker`、`dash`、`facet_row`、`facet_col`。通道方法名拼错（如 `.colour("day")`）是**编译错误**，不会等到运行时 raise。传给 `plot.stat.scatter(t, ch)` 等 14 个 `plot.stat.*` 函数（或它们的 `plot.stat.*_axes` 双胞胎）。
+- **`Map[String, String]`（根 `plot.*` 形式）**——键为通道、值为列名的映射，为兼容已有 0.1.0 代码完整保留：
+
+```emo
+const ch = plot.channels().x("bill").y("tip").color("day").size("party")
+const f1 = plot.stat.scatter(meals, ch)
+const f2 = plot.scatter(meals, ch.to_map())   // 相同的 Figure
+```
+
+字符串映射的词表同样只有八个词：
 
 ```emo
 { "x": "bill", "y": "tip", "color": "day", "size": "party" }
 ```
 
 词汇表一共八个词——`x`、`y`、`color`、`size`、`marker`、`dash`、`facet_row`、`facet_col`——映射里出现别的词直接 raise，图表不读的通道也一样。通道的值只能是列名：常量属于 mark 样式，永远不进映射。
+
+下表每一种图也都有对应的类型化 `Channels` 版本：`plot.stat.<name>(t, ch) Figure` 与 `plot.stat.<name>_axes(t, ch) Axes`。
 
 每种图读什么：
 
@@ -237,7 +391,7 @@ const study = plot.table(
 plot.svg(plot.reg(study, { "x": "hours", "y": "score" }))
 ```
 
-组的颜色在建图时经默认主题解析;调用之后再 `with_theme` 重新给图自己的墨上色。
+分组色携带调色板槽位，`with_theme`（以及 `Canvas.set_theme`）会按新主题调色板重新给分组色上色；数值列经 colormap 得到的逐点颜色在建图时按观察跨度解析好并保持不变。
 
 ## 分布图：hist、kde、ecdf、box、violin
 
@@ -369,7 +523,7 @@ def dark_theme() Theme
 plot.svg(plot.figure().with_theme(plot.dark_theme()).with_axes([dark_ax]))
 ```
 
-`Theme` 逐字段细化——`with_background`、`with_foreground`、`with_grid`、`with_axis`、`with_title`、`with_label`、`with_palette`、`with_cmap`、`with_spacing`——落在字段 `background`、`foreground`、`grid`、`axis`、`title`、`label`、`palette`、`cmap`、`spacing` 与 `width` / `height` 之上。部件样式：
+`Theme` 逐字段细化——`with_background`、`with_foreground`、`with_grid`、`with_axis`、`with_title`、`with_label`、`with_palette`、`with_cmap`、`with_spacing`、`with_size`——落在字段 `background`、`foreground`、`grid`、`axis`、`title`、`label`、`palette`、`cmap`、`spacing` 与 `width` / `height` 之上。部件样式：
 
 ```emo
 def grid_style() GridStyle   // color、width、dash、visible——各有 with_*
@@ -401,7 +555,7 @@ def diverging() Colormap
 def rgb(r Int64, g Int64, b Int64) (Int64, Int64, Int64)
 ```
 
-`plot.rgb` 建一个并查范围——越界通道直接 raise——裸三元组也可用，画的时候再校验。不透明度是样式上一个独立的 `Float64`;它搭载在每个样式上，但尚未渲染。主题只供默认——mark 最终画什么，仍然是一个 `plot.mark` 样式值。
+`plot.rgb` 建一个并查范围——越界通道直接 raise——裸三元组也可用，画的时候再校验。`plot.hex("#c0392b")`（或 `"c0392b"`）解析十六进制色，`plot.red`、`plot.blue`、`plot.green`、`plot.orange`、`plot.purple`、`plot.black`、`plot.white`、`plot.gray` 是现成的 sRGB 三元组。不透明度是样式上一个独立的 `Float64`;它搭载在每个样式上，但尚未渲染。跟随调色板的样式(`palette_idx >= 0`)随 `with_theme` 与 `Canvas.set_theme` 换色；显式 `with_color` 的样式带 `palette_idx = -1`，保持自己的墨色。
 
 ## mark：没有表时的画法
 
@@ -420,7 +574,7 @@ def strip(labels Array[String], xs Array[Float64], ys Array[Float64]) Strip
 def point(labels Array[String], xs Array[Float64], ys Array[Float64]) Point
 ```
 
-每个工厂校验自己的数组、回答一个携带默认样式的 mark;`with_style` 换样式，样式的 `with_*` 方法做细化——全是拷贝，没有原地改：
+每个工厂校验自己的数组、回答一个携带默认样式的 mark。除了 `with_style(s)`，mark 上现在也有常用选项的直通 `with_*` 方法（`Line` 有 `with_color`、`with_width`、`with_dash`、`with_marker`、`with_label`；`Scatter` 还有 `with_size`、`with_colors`、`with_sizes`，其余类推），改一个选项不必再单独写 `line_style()`。所有调用仍然只返回拷贝、不做原地修改：
 
 ```emo
 plot.mark.line(years, revenue).with_style(
@@ -465,6 +619,12 @@ plot.mark.Scatter.new(x: xs, y: ys, style: plot.mark.scatter_style(), colors: po
 `box(labels, lows, q1s, medians, q3s, his, flier_xs, fliers)` 每个 label 在它的带中心画一个箱——须、填充的四分位箱、中位线、越出须端的盖点。五个统计数组与 labels 等长，flier 两数组彼此等长;工厂检查。`BoxStyle` 携带填充与描边的 `color`、`edge_width`、带占比 `width`(默认 0.5)、`opacity`、`label`。
 
 `violin(labels, points, xs, density)` 每个 label 画一条镜像密度：网格与密度都是平铺的、每个 label 一段 `points` 个条目，密度是带的半宽的分数(0.0 到 1.0)，数组必须恰好 `labels × points` 个条目，否则工厂 raise。`ViolinStyle` 携带填充 `color`、带占比 `width`(默认 0.9)、`opacity`、`label`。
+
+`plot.mark.box` 和 `plot.mark.violin` 是**预计算几何**工厂：手里是原始观测值、还没有 Tukey 统计量或密度网格时，请用 `Canvas.box(labels, values)`（内部自己算 Tukey 统计）或 `Table` 上的 `plot.stat.box`/`plot.stat.violin`。
+
+### text 与 annotate
+
+`plot.mark.text(x, y, body)` 在数据坐标处放一段自由文字（默认 12 号深色字，用 `.with_color(c)`、`.with_size(s)` 细化），不进图例。`plot.mark.annotate(x, y, tx, ty, body)` 把 `body` 放在 `(tx, ty)`，并用纯向量几何算出的箭头指向数据点 `(x, y)`（不需要 TeX 或字体引擎）。在 `Canvas` 上对应的方法是 `c.text(x, y, body)` 和 `c.annotate(body, x, y, tx, ty)`。
 
 ### strip 与 point
 
