@@ -491,7 +491,7 @@ const wireEvents = () => {
       const [x, y] = at(e);
       const dx = type === "wheel" ? e.deltaX : e.movementX || 0;
       const dy = type === "wheel" ? e.deltaY : e.movementY || 0;
-      pointerRaw((kind << 8) | modsOf(e), x, y, dx, dy);
+      pointerRaw((modsOf(e) << 8) | (kind & 255), x, y, dx, dy);
     });
   }
   inputEl.addEventListener("keydown", (e) => {

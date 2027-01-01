@@ -571,7 +571,10 @@ class Web {
       self.pressed = if i >= 0 { self.frames[i].draw().event() } else { 0 - 1 }
       if i >= 0 {
         const d = self.frames[i].draw()
-        if d.kind() == box.Kind.canvas {
+        // A canvas hears the press only where one is registered; a
+        // canvas at -1 declared itself pointer-less, and a -1 in the
+        // registry's dispatch is a bug refused with a raise.
+        if d.kind() == box.Kind.canvas && d.event() >= 0 {
           self.pointer_sink.point(d.event(), code, x - d.x(), y - d.y(), dx, dy)
         }
       }
@@ -585,7 +588,7 @@ class Web {
       const k = self.leaf_at(x, y)
       if j >= 0 {
         const d = self.frames[j].draw()
-        if d.kind() == box.Kind.canvas {
+        if d.kind() == box.Kind.canvas && d.event() >= 0 {
           self.pointer_sink.point(d.event(), code, x - d.x(), y - d.y(), dx, dy)
         }
         // a button clicks when the release lands inside it
@@ -599,7 +602,8 @@ class Web {
     // a move (or an enter): a pressed canvas hears every move wherever
     // the pointer is; otherwise the leaf under the pointer does
     const j = self.frame_of(self.pressed)
-    if j >= 0 && self.frames[j].draw().kind() == box.Kind.canvas {
+    if j >= 0 && self.frames[j].draw().kind() == box.Kind.canvas
+       && self.frames[j].draw().event() >= 0 {
       const d = self.frames[j].draw()
       self.pointer_sink.point(d.event(), code, x - d.x(), y - d.y(), dx, dy)
       self.set_hover(j)
@@ -609,7 +613,7 @@ class Web {
     self.set_hover(i)
     if i >= 0 {
       const d = self.frames[i].draw()
-      if d.kind() == box.Kind.canvas {
+      if d.kind() == box.Kind.canvas && d.event() >= 0 {
         self.pointer_sink.point(d.event(), code, x - d.x(), y - d.y(), dx, dy)
       }
     }
