@@ -48,6 +48,31 @@ const refuse = (prefix, path) => {
 const canvas = document.getElementById("emo-canvas");
 const ctx = canvas.getContext("2d");
 let fontFamily = "system-ui";
+// The canvas's CSS size the module declared (null before the first
+// canvas_size) and the device pixel ratio the backing follows: a scene
+// pixel is a CSS pixel, and the backing is CSS times the ratio, so a
+// retina screen draws at its own resolution and the browser never
+// stretches the module's 1x output over it.
+let canvasCss = null;
+let canvasDpr = 1;
+const applyCanvasSize = () => {
+  if (canvasCss === null) return;
+  const dpr = window.devicePixelRatio || 1;
+  const bw = Math.max(1, Math.round(canvasCss[0] * dpr));
+  const bh = Math.max(1, Math.round(canvasCss[1] * dpr));
+  if (canvas.width === bw && canvas.height === bh && canvasDpr === dpr) return;
+  canvasDpr = dpr;
+  canvas.width = bw;
+  canvas.height = bh;
+  // Assigning the backing size resets the context, transform included.
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  canvas.style.width = canvasCss[0] + "px";
+  canvas.style.height = canvasCss[1] + "px";
+};
+// The ratio moves when the window crosses displays or the user zooms:
+// re-scale the backing so the page stays sharp, at its unchanged CSS
+// size and layout.
+window.addEventListener("resize", applyCanvasSize);
 
 // The packed RGBA word (a << 24 | r << 16 | g << 8 | b) as an i64
 // BigInt, into the CSS form.
@@ -290,7 +315,9 @@ export const emoImports = () => ({
   // a << 24 | r << 16 | g << 8 | b — handed over as an i64 BigInt.
   canvas_clear: (color) => {
     ctx.fillStyle = cssColor(color);
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const w = canvasCss === null ? canvas.width : canvasCss[0];
+    const h = canvasCss === null ? canvas.height : canvasCss[1];
+    ctx.fillRect(0, 0, w, h);
   },
   canvas_rect: (x, y, w, h, radius, color) => {
     ctx.fillStyle = cssColor(color);
@@ -363,19 +390,21 @@ export const emoImports = () => ({
   },
   // The hidden input moves to the painted caret's rectangle, so the
   // IME's candidate window anchors where the field looks.
-  // The module names its canvas: the element's backing size and CSS
-  // size both follow, so a canvas pixel is a CSS pixel. The host
-  // forgets the module's size when the page reloads and reads the
-  // element's attributes again — this door is the one place the two
-  // agree from.
+  // The module names its canvas in CSS pixels: the element's CSS size
+  // follows it exactly, and the backing store is the CSS size times the
+  // device's pixel ratio, so the scene draws at the screen's own
+  // resolution. The host forgets the module's size when the page
+  // reloads and reads the element's attributes again — this door is the
+  // one place the two agree from.
   canvas_size: (w, h) => {
     const cw = Math.max(1, Math.round(Number(w)));
     const ch = Math.max(1, Math.round(Number(h)));
-    if (cw === canvas.width && ch === canvas.height) return;
-    canvas.width = cw;
-    canvas.height = ch;
-    canvas.style.width = cw + "px";
-    canvas.style.height = ch + "px";
+    if (canvasCss !== null && canvasCss[0] === cw && canvasCss[1] === ch
+        && canvas.width === Math.round(cw * (window.devicePixelRatio || 1))) {
+      return;
+    }
+    canvasCss = [cw, ch];
+    applyCanvasSize();
   },
   canvas_image: (ptr, len, x, y, w, h) => {
     const img = picture(textAt(ptr, len));
@@ -474,10 +503,12 @@ const wireEvents = () => {
     (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0)
     | (e.metaKey ? 8 : 0);
   const at = (e) => {
+    // The pointer in the canvas's CSS pixels — the scene's own
+    // coordinate space, whatever the backing store's ratio is.
     const r = canvas.getBoundingClientRect();
     return [
-      ((e.clientX - r.left) * canvas.width) / r.width,
-      ((e.clientY - r.top) * canvas.height) / r.height,
+      ((e.clientX - r.left) * canvas.width) / (r.width * canvasDpr),
+      ((e.clientY - r.top) * canvas.height) / (r.height * canvasDpr),
     ];
   };
   for (const [type, kind] of Object.entries(kindOf)) {

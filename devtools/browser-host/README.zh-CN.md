@@ -35,7 +35,9 @@ $ open 'http://127.0.0.1:8090/index.html?wasm=demo-wasm.wasm'
 - `canvas` 包的绘制门 — 在窗格上方的 `<canvas>` 元素上做 Canvas 2D
   调用(`canvas.clear`、`rect`、`line`、`text`、`set_clip`/`clear_clip`、
   `set_font`;颜色是 scene 的 `Color.to_int` 应答的打包 RGBA 字),
-  以及 `canvas.size`——把元素调成模块自己画布的 CSS 像素尺寸;
+  以及 `canvas.size`——以 CSS 像素接下模块的画布尺寸:元素的 CSS 尺寸
+  照它设置,backing 则是 CSS 尺寸乘以设备像素比,retina 屏按自身分辨率
+  落笔,而门坐标里的场景像素始终是一枚 CSS 像素;
 - `canvas` 包的事件门 — `frame_request` 是每个 tag 一个
   `requestAnimationFrame`,`timer_request`/`timer_cancel` 是每个 tag
   一个 `setInterval`,`input_focus`/`input_caret` 落在一个隐藏的

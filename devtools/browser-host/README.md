@@ -39,7 +39,11 @@ browser can actually honor:
   `<canvas>` element above the pane (`canvas.clear`, `rect`, `line`,
   `text`, `set_clip`/`clear_clip`, `set_font`; a colour is the packed
   RGBA word the scene's `Color.to_int` answers), and `canvas.size`,
-  which sizes the element to the module's own canvas in CSS pixels;
+  which takes the module's canvas in CSS pixels: the element's CSS
+  size follows it and the backing store is the CSS size times the
+  device's pixel ratio, so a retina screen paints at its own
+  resolution while a scene pixel stays a CSS pixel to every
+  coordinate the doors take;
 - the `canvas` package's event doors — `frame_request` as one
   `requestAnimationFrame` per tag, `timer_request`/`timer_cancel` as
   one `setInterval` per tag, `input_focus`/`input_caret` on a hidden
