@@ -88,8 +88,10 @@ it does not leak whether a path exists. `os.chdir` is confined to the
 mounts, `os.getcwd` answers the module's own (guest) spelling, and an
 os failure's reason is rewritten to the path the module asked for. The
 compiler's Node host gates its doors behind the same-shaped grants and
-answers the same sentences — `emo run --target wasm` passes it the
-working directory at the guest root on its own.
+answers the same sentences — and like `emo-wasm` without `--dir`,
+`emo run --target wasm` also grants no directory by default: pass
+`--dir` to `emo run` (for example `emo run --target wasm --dir . main.emo`)
+to grant one explicitly.
 
 The runner loads, validates, and instantiates the module (running its
 `start` function if present), then walks the entry ladder:

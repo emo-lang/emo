@@ -272,9 +272,13 @@ Both hosts gate the file doors behind the same grant table —
 spelling), the twin `wasm.set_wasi_preopens`; no grant, no file
 system, the path doors answering `not granted (no grant was given)`
 — or `not granted (the grants cover …)` naming what was given —
-before the host is touched. `emo run --target wasm` hands it the
-same grant the `--wasi` leg gives wasmtime, the working directory
-mounted at the guest root (`--dir <cwd>::/`).
+before the host is touched. `emo run --target wasm` hands it only the
+`--dir HOST[::GUEST]` flags the caller passes on the command line — by
+default none, so `emo run` has the same no-grant refusal as `emo-wasm`
+and a bare `node wasm_host.mjs` run. Pass `--dir .` to `emo run` to
+grant the working directory explicitly, or `HOST::GUEST` to mount a
+host directory at a chosen guest path; `--dir` also works with
+`--target wasm --wasi`, where it goes to `wasmtime run`.
 
 A module declares each door exactly as the compiler does. An unknown
 name fails the link with ``unknown import `name` ``; another arity,

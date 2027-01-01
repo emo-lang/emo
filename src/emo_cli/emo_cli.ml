@@ -1111,7 +1111,18 @@ let run =
             "wasm: run the program as a WASI 0.3 command component under \
              wasmtime (46+), the second engine.")
   in
-  let run file passthrough no_color error_limit target curfew wasi locked =
+  let dirs =
+    Arg.(
+      value & opt_all string []
+      & info [ "dir" ] ~docv:"HOST[::GUEST]"
+          ~doc:
+            "wasm: grant a host directory to the module, repeatable (HOST a \
+             same-place mount, HOST::GUEST a redirect), passed to the host \
+             unchanged. Default is no grant: without --dir the wasm module's \
+             file doors refuse with `not granted`, like emo-wasm and the bare \
+             host. Only valid with --target wasm.")
+  in
+  let run file passthrough no_color error_limit target curfew wasi locked dirs =
     (match locked_guard ~locked with Some code -> exit code | None -> ());
     (* A leading `--` is the option processor's own marker, never one
        of the program's words. *)
@@ -1133,6 +1144,39 @@ let run =
            --target artifact gets none";
         exit 64
     | _ -> ());
+    if dirs <> [] && target <> Some "wasm" then begin
+      prerr_endline
+        "emo run: --dir grants a wasm module's filesystem — pass it with \
+         --target wasm";
+      exit 64
+    end;
+    let valid_dir_spec d =
+      let n = String.length d in
+      let non_blank s = String.trim s <> "" in
+      let rec find_sep i =
+        if i + 1 >= n then None
+        else if d.[i] = ':' && d.[i + 1] = ':' then Some i
+        else find_sep (i + 1)
+      in
+      if not (non_blank d) then false
+      else
+        match find_sep 0 with
+        | None -> true
+        | Some i ->
+            i > 0 && non_blank (String.sub d 0 i)
+            && non_blank (String.sub d (i + 2) (n - i - 2))
+    in
+    List.iter
+      (fun d ->
+        if not (valid_dir_spec d) then begin
+          prerr_endline
+            (Printf.sprintf
+               "emo run: --dir needs HOST[::GUEST] with non-empty HOST and \
+                GUEST, got `%s`" d);
+          exit 64
+        end)
+      dirs;
+    let dir_tokens = List.map (fun d -> "--dir " ^ Filename.quote d) dirs in
     match target with
     | Some "riscv64" ->
         let build_dir = Filename.concat (Sys.getcwd ()) ".emo-build" in
@@ -1205,14 +1249,27 @@ let run =
                 | None -> None)
             |> String.concat " "
           in
+          (* Filesystem preopens are opt-in through `--dir`, never
+             implicit: without one wasmtime gives the guest no preopen
+             root, the same default `emo-wasm` keeps. *)
+          let parts =
+            [
+              "cd";
+              Filename.quote (Sys.getcwd ());
+              "&&";
+              "wasmtime";
+              "run";
+              "-S";
+              "cli";
+              "-W";
+              "component-model-more-async-builtins=y";
+            ]
+            @ dir_tokens
+            @ [ env_flags; Filename.quote component ]
+          in
           exit
             (Sys.command
-               (Printf.sprintf
-                  "cd %s && wasmtime run -S cli -W \
-                   component-model-more-async-builtins=y --dir %s::/ %s %s"
-                  (Filename.quote (Sys.getcwd ()))
-                  (Filename.quote (Sys.getcwd ()))
-                  env_flags (Filename.quote component)))
+               (String.concat " " (List.filter (fun s -> s <> "") parts)))
         end
         else if not (tool_exists "node") then begin
           prerr_endline
@@ -1229,19 +1286,21 @@ let run =
           output_string oc Emo_codegen.wasm_host_mjs;
           close_out oc;
           let module_ = Filename.concat build_dir "emo_run.wasm" in
-          (* Run from the caller's working directory: relative paths in
-             the program resolve the way the interpreter resolves them.
-             The host gates the file doors behind the `--dir` grants —
-             no grant, no file system — so the run hands it the same
-             grant the --wasi leg gives wasmtime, the working directory
-             mounted at the guest root. *)
-          exit
-            (Sys.command
-               (Printf.sprintf "cd %s && node %s --dir %s::/ %s"
-                  (Filename.quote (Sys.getcwd ()))
-                  (Filename.quote host)
-                  (Filename.quote (Sys.getcwd ()))
-                  (Filename.quote module_)))
+          (* The host gates the file doors behind `--dir` grants — no
+             grant, no file system. `emo run` adds none of its own: only
+             the caller's explicit `--dir` flags reach the host, matching
+             `emo-wasm` and `node wasm_host.mjs` run by hand. *)
+          let parts =
+            [
+              "cd";
+              Filename.quote (Sys.getcwd ());
+              "&&";
+              "node";
+              Filename.quote host;
+            ]
+            @ dir_tokens @ [ Filename.quote module_ ]
+          in
+          exit (Sys.command (String.concat " " parts))
         end
     | Some other ->
         prerr_endline
@@ -1291,7 +1350,7 @@ let run =
     (Cmd.info "run" ~doc:"Run an Emo program.")
     Term.(
       const run $ file $ passthrough $ no_color $ error_limit $ target $ curfew
-      $ wasi $ locked_flag ())
+      $ wasi $ locked_flag () $ dirs)
 
 (* The count of brackets a pending source still has open — the depth the
    continuation prompt indents by — or None when the lexer cannot scan

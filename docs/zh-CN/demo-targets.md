@@ -120,7 +120,15 @@ $ emo run --target wasm main.emo
 Hello, world!
 ```
 
-文件系统各门**骑在授予门后**——随编译器走的宿主吃 `--dir HOST[::GUEST]` 旗（与 runner 同一拼法：`HOST` 是同位挂载，`HOST::GUEST` 是改道），每个路径门在触碰 Node 之前就以 `not granted (no grant was given)`——或点出已授什么的 `not granted (the grants cover …)`——拒绝。`emo run --target wasm` 传给它 `--wasi` 那条腿给 wasmtime 的同一个授予：工作目录挂在 guest 根上（`--dir <cwd>::/`），模块的相对路径就地在运行处解析，绝对路径也出不了这棵树;`wasm` 包里的 Emo 孪生骑同一张表，答同样的句子。
+文件系统各门**骑在授予门后**——随编译器走的宿主吃 `--dir HOST[::GUEST]` 旗（与 runner 同一拼法：`HOST` 是同位挂载，`HOST::GUEST` 是改道），每个路径门在触碰 Node 之前就以 `not granted (no grant was given)`——或点出已授什么的 `not granted (the grants cover …)`——拒绝。`emo run --target wasm` 和裸宿主自己都不默认添加任何授予：**不给 `--dir` 就没有文件系统权限**，与 `emo-wasm` 的默认一致。需要授权时在 `emo run` 上显式传可重复的 `--dir HOST[::GUEST]`（原样转给宿主；只能与 `--target wasm` 一起用，非法写法在构建前以退出码 64 拒绝）：
+
+```console
+$ emo run --target wasm main.emo                       # 文件门拒绝：no grant was given
+$ emo run --target wasm --dir . main.emo               # 授予当前目录：相对路径落在当前目录
+$ emo run --target wasm --dir ./out::/ main.emo        # 把 ./out 挂到 guest /（/a.svg 落到 ./out/a.svg）
+```
+
+`--dir .` 以当前目录自己的绝对路径做同位挂载，因此相对文件名和其下的绝对路径都能用。`--wasi` 同样只把显式 `--dir` 转给 `wasmtime run`（WASI 0.3 为什么需要挂载才能用相对路径见下文 WASI 一节）。`wasm` 包里的 Emo 孪生骑同一张表，答同样的句子。
 
 用 Emo 写的运行时不用 Node 也能跑同一个工件：`wasm` 包内建 `emo` 宿主，它的独立运行器是 `projects/emo-wasm`。
 
@@ -202,7 +210,7 @@ Hello, world!
 
 - 宿主**必须**是 `wasmtime run -S cli`（或任何带 WASI 0.3 CLI 宿主的运行时）；`--dir` 授予文件系统。没有 `-S cli` 时门能链接但列表返回空。
 - **guest 侧 `%g` 浮点格式化器完整渲染所有浮点**：node 宿主的 `floatStr`/`g6` 规则以 wat 级移植——整值 `x.0` 形式、1e-4 到 1e6 之间六位有效数字的 fixed 形式、区间外带符号两位指数的 exp 形式——与 Node 和 c 目标逐字节一致。
-- **文件链端到端可用**：经 preopen 表到 `open-at` 的路径解析、stream 读/写循环、目录项扫描——`file`、`bufio`、`os` 的 fd/目录半区与 Node 和 c 目标逐字节一致。把项目目录映射为 guest 根(`--dir <dir>::/`;`emo run` 会替你做)：WASI 0.3 没有 cwd 概念——`get-initial-cwd` 在 wasmtime 下答 none——preopen 根是相对路径唯一的锚。
+- **文件链端到端可用**：经 preopen 表到 `open-at` 的路径解析、stream 读/写循环、目录项扫描——`file`、`bufio`、`os` 的 fd/目录半区与 Node 和 c 目标逐字节一致。不给 preopen 挂载时模块没有任何文件系统权限；WASI 0.3 也没有 cwd 概念（`get-initial-cwd` 在 wasmtime 下答 none），相对路径需要挂载根做锚点：用 `emo run --target wasm --wasi --dir .::/ main.emo`（或手工 `wasmtime run ... --dir .::/`）把当前目录显式映射到 guest 根 `/`。
 - `os` 的进程半边与 Node 宿主一致，调用即 raise。
 - 金测：`test/emo_cli/emo_cli_test.ml` 的 `wasi_examples`(67 个 demo 与 Node 金测逐字节一致)，`devtools/wasmtime-smoke.sh` 的第二个 rung 执行同一清单。
 

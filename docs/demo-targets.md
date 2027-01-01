@@ -123,7 +123,15 @@ $ emo run --target wasm main.emo
 Hello, world!
 ```
 
-The file-system doors are **gated behind grants** — the bundled host takes `--dir HOST[::GUEST]` flags (the runner's spelling: `HOST` a same-place mount, `HOST::GUEST` the redirect), and every path door refuses with `not granted (no grant was given)` — or `not granted (the grants cover …)` naming what was given — before Node is touched. `emo run --target wasm` passes the same grant its `--wasi` leg gives wasmtime, the working directory mounted at the guest root (`--dir <cwd>::/`), so the module's relative paths resolve where the run stands and its absolute ones stay inside that tree; the Emo twin in the `wasm` package rides the same table and answers the same sentences.
+The file-system doors are **gated behind grants** — the bundled host takes `--dir HOST[::GUEST]` flags (the runner's spelling: `HOST` a same-place mount, `HOST::GUEST` the redirect), and every path door refuses with `not granted (no grant was given)` — or `not granted (the grants cover …)` naming what was given — before Node is touched. Neither `emo run --target wasm` nor the bare host passes a grant of its own: **without `--dir` a module gets no filesystem grant**, the same default `emo-wasm` keeps. To opt in on `emo run`, pass repeatable `--dir HOST[::GUEST]` (forwarded unchanged to the host; only valid with `--target wasm`, and malformed specs refuse with exit 64 before building):
+
+```console
+$ emo run --target wasm main.emo                       # file doors refuse: no grant was given
+$ emo run --target wasm --dir . main.emo               # grants the cwd: relative paths land in .
+$ emo run --target wasm --dir ./out::/ main.emo        # maps ./out at guest / (/a.svg lands in ./out/a.svg)
+```
+
+`--dir .` mounts the current directory at its own absolute path, so both relative file names and absolute paths under it work. `--wasi` runs forward the same explicit `--dir` flags to `wasmtime run` (see the WASI section for why WASI 0.3 needs a mount for relative paths). The Emo twin in the `wasm` package rides the same table and answers the same sentences.
 
 The Emo-written runtime runs the same artifact without Node: the
 `wasm` package carries the `emo` host, and its standalone runner is
@@ -207,7 +215,7 @@ Points to keep in mind:
 
 - The host **must** be `wasmtime run -S cli` (or any runtime with the WASI 0.3 CLI host); `--dir` grants the filesystem. Without `-S cli` the doors link but the lists answer empty.
 - The **guest-side `%g` float formatter renders every float**: the node host's `floatStr`/`g6` rule ported wat level — the integral `x.0` form, six significant digits fixed between 1e-4 and 1e6, exponent form outside with the signed two-digit exponent — byte-identical with the Node and c targets.
-- The **file chain runs end to end**: path resolution through the preopen table onto `open-at`, the stream read/write cycles, and the directory-entry scan — `file`, `bufio`, and `os`'s fd/directory half behave byte-identically with the Node and c targets. Map the project directory onto the guest root (`--dir <dir>::/`; `emo run` does it for you): WASI 0.3 has no cwd concept — `get-initial-cwd` answers none under wasmtime — so the preopen root is the only anchor a relative path has.
+- The **file chain runs end to end**: path resolution through the preopen table onto `open-at`, the stream read/write cycles, and the directory-entry scan — `file`, `bufio`, and `os`'s fd/directory half behave byte-identically with the Node and c targets. Without a preopen mount the module gets no filesystem at all. WASI 0.3 also has no cwd concept (`get-initial-cwd` answers none under wasmtime), so relative paths need a root mount to anchor on: `emo run --target wasm --wasi --dir .::/ main.emo` (or `wasmtime run ... --dir .::/` by hand) maps the current directory onto guest `/` explicitly.
 - `os`'s process half raises at the call exactly like the Node host.
 - The goldens: `wasi_examples` in `test/emo_cli/emo_cli_test.ml` (67 demos byte-identical with the Node goldens), and `devtools/wasmtime-smoke.sh`'s second rung executes the same list.
 

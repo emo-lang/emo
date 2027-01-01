@@ -160,7 +160,7 @@ emo build -t c main.emo -o emo-wasm
 
 `emo build --target wasm` 构建的模块从名为 `emo` 的模块 import 它的运行时——也就是 [`demo-targets.md`](demo-targets.md) 的 `wasm` 一节表出的二十扇门。包把这个宿主内建了进来，沿 `spectest` 与 wasi 的先例:`src/emo_codegen/wasm/wasm_host.mjs` 是参考实现，`internal/emo_host.emo` 是它的 Emo 孪生，骑在 os、file、`rand`、`time` 几扇门上。显式宿主表仍然最先解析，所以嵌入方可以在那里覆盖任何一扇门——多结果的那些除外，表里的一值闭包伺候不了它们(链接拒绝该覆盖)。
 
-两个宿主的文件门都骑同一张授予表——`wasm_host.mjs` 吃 `--dir HOST[::GUEST]` 旗(与 runner 同一拼法)，孪生吃 `wasm.set_wasi_preopens`;不授予就没有文件系统，路径门在触碰宿主之前以 `not granted (no grant was given)`——或点出已授什么的 `not granted (the grants cover …)`——作答。`emo run --target wasm` 传给它 `--wasi` 那条腿给 wasmtime 的同一个授予：工作目录挂在 guest 根上(`--dir <cwd>::/`)。
+两个宿主的文件门都骑同一张授予表——`wasm_host.mjs` 吃 `--dir HOST[::GUEST]` 旗(与 runner 同一拼法)，孪生吃 `wasm.set_wasi_preopens`;不授予就没有文件系统，路径门在触碰宿主之前以 `not granted (no grant was given)`——或点出已授什么的 `not granted (the grants cover …)`——作答。`emo run --target wasm` 只把它自己在命令行收到的 `--dir HOST[::GUEST]` 旗转给宿主——默认一个也不传，因此 `emo run` 默认与 `emo-wasm` 和直接运行 `node wasm_host.mjs` 一样以无授予拒绝。在 `emo run` 上显式传 `--dir .` 可授予当前工作目录，传 `HOST::GUEST` 可把宿主目录挂到指定 guest 路径；`--dir` 也可与 `--target wasm --wasi` 同用，此时转给 `wasmtime run`。
 
 模块必须按编译器的样子逐一声明每扇门。未知的名字以 ``unknown import `name` `` 让链接失败;参数个数不同、kind 不同、该答一对的门只声明单个结果，或者把一扇门 import 成 global，一律应答 `incompatible import type`。
 

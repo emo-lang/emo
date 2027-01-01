@@ -12,8 +12,9 @@
 // touch, HOST a same-place mount and HOST::GUEST the redirect. No
 // grant, no file system: every path door refuses with `not granted`
 // before Node is touched, and an open descriptor is the only road
-// back (`emo run --target wasm` passes `--dir <cwd>::/`, the same
-// grant its `--wasi` leg gives wasmtime). Resolution is lexical — the
+// back (`emo run --target wasm` passes only the `--dir` flags its caller
+// gave it; without any, `emo run` grants nothing either). Resolution is
+// lexical — the
 // guest's path joins the process cwd, normalizes (a `..` climb past
 // the root refuses), and the longest guest-name prefix carries it
 // onto its host root; a reason the real fs formatted with the mapped
@@ -113,6 +114,10 @@ const moduleArg = (() => {
       const cut = spec.indexOf("::");
       const host = cut < 0 ? spec : spec.slice(0, cut);
       const guest = cut < 0 ? spec : spec.slice(cut + 2);
+      if (host.trim() === "" || (cut >= 0 && guest.trim() === "")) {
+        console.error("wasm_host: --dir requires non-empty HOST and GUEST (HOST[::GUEST])");
+        process.exit(64);
+      }
       grantsGiven.push(host);
       grants.push([pathResolve(guest), pathResolve(host)]);
     } else if (module_ === undefined) {

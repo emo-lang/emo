@@ -1364,13 +1364,11 @@ let check_run what result expected =
   Emo_test_support.check_run what result expected
 
 (* The file-system syscalls, end to end: a scratch program calls the
-   `emo.file_read`/`emo.file_write` doors the checker types on every
-   target — the package manifests follow in the step's own task — writing a file,
-   reading it back, and pinning the reason for the missing path. The
-   run stands in the scratch dir so the probe's file lands there, and
-   hands the host the run's own grant (`--dir .::/`, the working
-   directory mounted at the guest root — the grant `emo run --target
-   wasm` passes). *)
+   `emo.file_read`/`emo.file_write` doors writing a file, reading it
+   back, and pinning the reason for the missing path. The run stands in
+   the scratch dir so the probe's file lands there, and hands the host
+   an explicit `--dir .::/` grant (the runner's default with no `--dir`
+   is no file system, tested through `emo run` below). *)
 let wasm_file_probe_test =
   tc "wasm file syscalls answer and refuse" (fun () ->
       if not (Lazy.force node_available) then Alcotest.skip ();
@@ -1455,6 +1453,222 @@ case emo.file_read("/emo-wasm-outside.txt") {
          given)\n"
       in
       check_run "node" (node "") none)
+
+let wasm_grant_cli_exe =
+  let cwd = Sys.getcwd () in
+  let candidates =
+    (match Sys.getenv_opt "EMO_EXE" with
+    | Some p -> [ p ]
+    | None -> [])
+    @ [ "../../src/emo_cli/emo.exe" ]
+  in
+  let abs p = if Filename.is_relative p then Filename.concat cwd p else p in
+  match List.find_opt (fun p -> Sys.file_exists (abs p)) candidates with
+  | Some p -> abs p
+  | None -> Alcotest.failf "no built emo executable found from %s" cwd
+
+let wasm_grant_manifest =
+  {|package {
+  name = "emo/wasm-run-grant"
+  version = "0.1.0"
+  targets = ["c", "wasm"]
+
+  deps {
+    "file" = "0.1.0"
+  }
+}
+|}
+
+let wasm_grant_project name =
+  let dir =
+    Filename.concat scratch
+      (Printf.sprintf "wasm-run-grant-%s-%d" name (Unix.getpid ()))
+  in
+  if not (Sys.file_exists dir) then Unix.mkdir dir 0o755;
+  write_file (Filename.concat dir "package.emo") wasm_grant_manifest;
+  Unix.realpath dir
+
+let run_emo dir args =
+  run_cmd
+    (Printf.sprintf "cd %s && %s %s" (Filename.quote dir)
+       (Filename.quote wasm_grant_cli_exe)
+       (String.concat " " args))
+
+let expect_exit label expected (status : Unix.process_status) =
+  match status with
+  | Unix.WEXITED n -> Alcotest.(check int) label expected n
+  | Unix.WSIGNALED n -> Alcotest.failf "%s: killed by signal %d" label n
+  | Unix.WSTOPPED n -> Alcotest.failf "%s: stopped by signal %d" label n
+
+let without_built_line out =
+  String.split_on_char '\n' out
+  |> List.filter (fun l -> l <> "" && not (String.starts_with ~prefix:"built " l))
+  |> List.map (fun l -> l ^ "\n") |> String.concat ""
+
+let write_probe_source =
+  {|import "file"
+case file.write("probe_rel.txt", "hello\n") {
+  (R.ok, _)      then { println("write ok") }
+  (R.error, why) then { println("write error: ${why}") }
+}
+|}
+
+let wasm_run_no_default_grant_test =
+  tc "emo run --target wasm grants no filesystem by default" (fun () ->
+      if not (Lazy.force node_available) then Alcotest.skip ();
+      let dir = wasm_grant_project "default-deny" in
+      write_file (Filename.concat dir "main.emo") write_probe_source;
+      let out, _err, status =
+        run_emo dir [ "run"; "--target"; "wasm"; "main.emo"; "--no-color" ]
+      in
+      expect_exit "exit" 0 status;
+      Alcotest.(check string) "refusal reported as R.error"
+        "write error: file: cannot write probe_rel.txt: not granted (no grant was given)\n"
+        (without_built_line out);
+      Alcotest.(check bool) "no file in cwd" false
+        (Sys.file_exists (Filename.concat dir "probe_rel.txt"));
+      Alcotest.(check bool) "no file under .emo-build" false
+        (Sys.file_exists (Filename.concat dir ".emo-build/probe_rel.txt"));
+      let out_g, _e2, s2 =
+        run_emo dir
+          [ "run"; "--target"; "wasm"; "--dir"; "."; "main.emo"; "--no-color" ]
+      in
+      expect_exit "granted exit" 0 s2;
+      Alcotest.(check string) "explicit --dir . allows write" "write ok\n"
+        (without_built_line out_g);
+      Alcotest.(check string) "file contents on host" "hello\n"
+        (read_file (Filename.concat dir "probe_rel.txt")))
+
+let wasm_run_scoped_grant_test =
+  tc "emo run --target wasm --dir covers only the granted directory" (fun () ->
+      if not (Lazy.force node_available) then Alcotest.skip ();
+      let dir = wasm_grant_project "scoped" in
+      let allowed = Filename.concat dir "allowed" in
+      if not (Sys.file_exists allowed) then Unix.mkdir allowed 0o755;
+      let in_path = Filename.concat allowed "in.txt" in
+      let out_path = Filename.concat dir "outside.txt" in
+      let source =
+        Printf.sprintf
+          "import \"file\"\ncase file.write(%S, \"in\\n\") {\n  (R.ok, _) then { println(\"inside ok\") }\n  (R.error, why) then { println(\"inside err: ${why}\") }\n}\ncase file.write(%S, \"out\\n\") {\n  (R.ok, _) then { println(\"outside ok\") }\n  (R.error, why) then { println(\"outside err: ${why}\") }\n}\n"
+          in_path out_path
+      in
+      write_file (Filename.concat dir "main.emo") source;
+      let out, _err, status =
+        run_emo dir
+          [
+            "run";
+            "--target";
+            "wasm";
+            "--dir";
+            "./allowed";
+            "main.emo";
+            "--no-color";
+          ]
+      in
+      expect_exit "exit" 0 status;
+      Alcotest.(check string) "inside granted, outside refused"
+        (Printf.sprintf
+           "inside ok\noutside err: file: cannot write %s: not granted (the grants cover ./allowed)\n"
+           out_path)
+        (without_built_line out);
+      Alcotest.(check bool) "inside file exists" true (Sys.file_exists in_path);
+      Alcotest.(check bool) "outside file absent" false
+        (Sys.file_exists out_path))
+
+let wasm_run_dir_flag_refusal_test =
+  tc "emo run --dir refuses non-wasm targets and malformed specs" (fun () ->
+      let dir = wasm_grant_project "bad-dir" in
+      write_file (Filename.concat dir "main.emo") write_probe_source;
+      let _out, err, status =
+        run_emo dir [ "run"; "--dir"; "."; "main.emo"; "--no-color" ]
+      in
+      expect_exit "non-wasm --dir exits 64" 64 status;
+      Alcotest.(check bool) "message names --target wasm" true
+        (contains err "--target wasm");
+      List.iter
+        (fun spec ->
+          let _, err2, st =
+            run_emo dir
+              [
+                "run";
+                "--target";
+                "wasm";
+                "--dir";
+                Filename.quote spec;
+                "main.emo";
+                "--no-color";
+              ]
+          in
+          expect_exit ("bad spec exit: " ^ spec) 64 st;
+          Alcotest.(check bool)
+            ("CLI refuses spec before build: " ^ spec)
+            true (contains err2 "emo run: --dir needs"))
+        [ ""; "   "; "::/"; "./out::" ])
+
+let wasm_host_dir_flag_refusal_test =
+  tc "the bare Node host refuses empty --dir host or guest" (fun () ->
+      if not (Lazy.force node_available) then Alcotest.skip ();
+      let dir = wasm_grant_project "host-dir" in
+      write_file (Filename.concat dir "main.emo") write_probe_source;
+      let _, _, st_build =
+        run_emo dir [ "run"; "--target"; "wasm"; "main.emo"; "--no-color" ]
+      in
+      expect_exit "run built module" 0 st_build;
+      let host = Filename.concat dir ".emo-build/emo_wasm_host.mjs" in
+      let module_ = Filename.concat dir ".emo-build/emo_run.wasm" in
+      List.iter
+        (fun spec ->
+          let _, err, st =
+            run_cmd
+              (Printf.sprintf "node %s --dir %s %s" (Filename.quote host)
+                 (Filename.quote spec) (Filename.quote module_))
+          in
+          expect_exit ("host rejects " ^ spec) 64 st;
+          Alcotest.(check bool) "host diagnostic" true
+            (contains err "wasm_host: --dir requires"))
+        [ "::/"; "./out::" ])
+
+let wasm_run_wasi_grants_test =
+  tc "emo run --target wasm --wasi needs explicit --dir too" (fun () ->
+      if not (Lazy.force wasmtime_available) then Alcotest.skip ();
+      let dir = wasm_grant_project "wasi-grants" in
+      write_file (Filename.concat dir "main.emo") write_probe_source;
+      let out, _err, st_default =
+        run_emo dir
+          [ "run"; "--target"; "wasm"; "--wasi"; "main.emo"; "--no-color" ]
+      in
+      expect_exit "default WASI run exit" 0 st_default;
+      Alcotest.(check bool) "default WASI write refused as value" true
+        (not (contains out "write ok"));
+      Alcotest.(check bool) "default WASI wrote no host file" false
+        (Sys.file_exists (Filename.concat dir "probe_rel.txt"));
+      let out_g, _err2, st_grant =
+        run_emo dir
+          [
+            "run";
+            "--target";
+            "wasm";
+            "--wasi";
+            "--dir";
+            ".::/";
+            "main.emo";
+            "--no-color";
+          ]
+      in
+      expect_exit "granted WASI run exit" 0 st_grant;
+      Alcotest.(check string) "granted WASI write succeeds" "write ok\n"
+        (without_built_line out_g);
+      Alcotest.(check bool) "granted WASI wrote file" true
+        (Sys.file_exists (Filename.concat dir "probe_rel.txt")))
+
+let wasm_run_grants_tests =
+  [
+    wasm_run_no_default_grant_test;
+    wasm_run_scoped_grant_test;
+    wasm_run_dir_flag_refusal_test;
+    wasm_host_dir_flag_refusal_test;
+    wasm_run_wasi_grants_test;
+  ]
 
 (* The process half refuses at the call on wasm: the package ships, the
    capability names itself, and the interpreter's run-time refusals are
@@ -11737,7 +11951,9 @@ let () =
             wasm_file_grant_refusal_test;
             wasm_process_refusal_test;
           ]
-        @ wasm_process_group_refusal_tests @ wasm_deadlock_tests );
+        @ wasm_run_grants_tests
+        @ wasm_process_group_refusal_tests
+        @ wasm_deadlock_tests );
       ("wasi_examples", wasi_examples_tests);
       ("pid_render", pid_render_tests);
       ("metal_render", metal_render_tests);

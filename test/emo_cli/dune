@@ -30,6 +30,7 @@
   (source_tree ../../stdlib)
   (source_tree ../../test/emo_sched/fixtures)
   (file ../../VERSION)
+  ../../src/emo_cli/emo.exe
   (:sharded %{workspace_root}/devtools/sharded-test.sh)
   emo_cli_test.exe)
  (action
