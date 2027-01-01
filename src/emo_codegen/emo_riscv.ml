@@ -598,8 +598,7 @@ let sp_store env reg (off : int) : unit =
 let may_own (t : Emo_check.t) : bool =
   match t with
   | Emo_check.Unknown | Emo_check.StructType _ | Emo_check.ClassType _
-  | Emo_check.OptionalType _ | Emo_check.PNone
-  | Emo_check.InterfaceType _
+  | Emo_check.OptionalType _ | Emo_check.PNone | Emo_check.InterfaceType _
   | Emo_check.BoxType _ | Emo_check.FuncType _ | Emo_check.Ref
   | Emo_check.MapType _ | Emo_check.Bytes | Emo_check.ArrayType _
   | Emo_check.BuilderType _ | Emo_check.TupleType _ | Emo_check.String
@@ -4292,7 +4291,8 @@ and emit_method env d (ty : Emo_check.t) ~(boxed : bool) (self_ : Emo_ir.expr)
               emit_expr env d self_;
               call_runtime env "emo_bytes_to_hex"
           | _ -> refuse (Printf.sprintf "the Bytes method `%s`" name))
-      | Emo_check.StructType (display, _) | Emo_check.ClassType (display, _) -> (
+      | Emo_check.StructType (display, _) | Emo_check.ClassType (display, _)
+        -> (
           let c = struct_of env display in
           match List.assoc_opt (Emo_ir.sanitize_ident name) c.cls_methods with
           | Some mangled -> (
@@ -4676,8 +4676,7 @@ and emit_tail env (e : Emo_ir.expr) : bool =
           put env "    tail %s\n" (func_label func);
           true
       | None -> false)
-  | Call_value { f; args }
-    when mine () = R_word && not (crossing None args) ->
+  | Call_value { f; args } when mine () = R_word && not (crossing None args) ->
       let ff = frame () in
       let fslot = temp_offset env 0 in
       emit_expr env 1 f;
@@ -5188,8 +5187,7 @@ and emit_stmt env (st : Emo_ir.stmt) : unit =
             put env "    li a0, %d\n" void_imm
         | R_void -> (
             match e.Emo_ir.ety with
-            | Emo_check.Int64 when env.native ->
-                call_runtime env "emo_box_i64"
+            | Emo_check.Int64 when env.native -> call_runtime env "emo_box_i64"
             | Emo_check.Float64 when env.native ->
                 call_runtime env "emo_box_f64"
             | _ -> ())
@@ -19182,10 +19180,9 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
      empty. *)
   gput env "\n# ---- Dynamic field and method tables ----\n\n";
   gput env "    .section .data\n    .align 3\n";
-  gput env
-    "    .globl emo_class_first\nemo_class_first:\n    .dword %d\n"
+  gput env "    .globl emo_class_first\nemo_class_first:\n    .dword %d\n"
     (List.length program.pstructs);
-  if (program.pstructs @ program.pclasses) = [] then
+  if program.pstructs @ program.pclasses = [] then
     gput env
       "    .globl emo_struct_names\n\
        emo_struct_names:\n\
@@ -19280,15 +19277,9 @@ let emit ?(boot_stub : bool = true) ~(profile : string)
       field_rows
   end;
   gput env
-    "    .align 3\n\
-     emo_rstack:\n\
-    \    .space 8192\n\
-     emo_rdepth:\n\
-    \    .quad 0\n";
+    "    .align 3\nemo_rstack:\n    .space 8192\nemo_rdepth:\n    .quad 0\n";
   gput env "    .globl emo_enum_names\nemo_enum_names:\n";
-  let enum_rows =
-    List.sort (fun (_, a) (_, b) -> compare a b) env.enums
-  in
+  let enum_rows = List.sort (fun (_, a) (_, b) -> compare a b) env.enums in
   List.iter
     (fun ((_, member), _) ->
       let label = string_label env member in

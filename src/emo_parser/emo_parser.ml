@@ -325,7 +325,8 @@ and stmt_idents acc (s : Ast.stmt) : string list =
   | Ast.Expr_stmt e -> expr_idents acc e
   | Ast.Binding { pattern; init; _ } ->
       expr_idents (pattern_idents acc pattern) init
-  | Ast.Assign { target; value; _ } -> expr_idents (expr_idents acc target) value
+  | Ast.Assign { target; value; _ } ->
+      expr_idents (expr_idents acc target) value
   | Ast.Return None -> acc
   | Ast.Return (Some e) | Ast.Raise e -> expr_idents acc e
   | Ast.If { cond; then_body; else_body } -> (
@@ -1089,10 +1090,10 @@ and parse_stmt st =
             let value = parse_expr st in
             end_statement st;
             Ast.Assign { target = e; annotation = None; value }
-        | _ when
-            (not (newline_before st))
-            && starts_type st
-            && (match e.Ast.desc with Ast.Member _ -> true | _ -> false) ->
+        | _
+          when (not (newline_before st))
+               && starts_type st
+               && match e.Ast.desc with Ast.Member _ -> true | _ -> false ->
             let annotation = parse_type_decl st in
             expect_op st Tok.Assign "`=`" |> ignore;
             check_assign_target st ~allow_string:st.manifest e;
@@ -2159,8 +2160,9 @@ and refuse_type_params st what =
     error "E2042" (span st)
       (Printf.sprintf
          "only a struct or class declares type parameters; %s takes none" what)
-      ~hint:"a type parameter belongs to the struct or class whose signatures \
-              use it"
+      ~hint:
+        "a type parameter belongs to the struct or class whose signatures use \
+         it"
 
 and parse_type_body st ~word ~(is_class : bool) =
   let kw_tok = peek st in
@@ -2184,9 +2186,7 @@ and parse_type_body st ~word ~(is_class : bool) =
       (fun st -> parse_def st ~in_struct:true)
   in
   st.in_class <- saved_in_class;
-  let inits, methods =
-    List.partition (fun d -> d.Ast.def_name = "init") defs
-  in
+  let inits, methods = List.partition (fun d -> d.Ast.def_name = "init") defs in
   if at_eof st then error "E2001" (span st) "expected `}`, found end of input";
   let close_span = span st in
   expect_op st Tok.RBrace "`}`" |> ignore;
@@ -2206,7 +2206,12 @@ and parse_type_body st ~word ~(is_class : bool) =
   (span, name, type_params, init, methods, fields)
 
 and parse_struct st =
-  let span, struct_name, struct_type_params, struct_init, struct_methods, struct_fields =
+  let ( span,
+        struct_name,
+        struct_type_params,
+        struct_init,
+        struct_methods,
+        struct_fields ) =
     parse_type_body st ~word:"struct" ~is_class:false
   in
   {
@@ -2219,7 +2224,12 @@ and parse_struct st =
   }
 
 and parse_class st =
-  let span, class_name, class_type_params, class_init, class_methods, class_fields =
+  let ( span,
+        class_name,
+        class_type_params,
+        class_init,
+        class_methods,
+        class_fields ) =
     parse_type_body st ~word:"class" ~is_class:true
   in
   {
@@ -2433,7 +2443,8 @@ and parse_enum st =
       else if newline_before st then members_loop ()
       else
         error "E2001" (span st)
-          (Printf.sprintf "expected `,`, a newline, or `}` in the enum body, found %s"
+          (Printf.sprintf
+             "expected `,`, a newline, or `}` in the enum body, found %s"
              (describe_here st))
   in
   members_loop ();
@@ -2563,7 +2574,8 @@ and parse_type_decl st =
           loop ();
           let close_span = span st in
           expect_op st Tok.RBracket "`]`" |> ignore;
-          (merge_span name_span close_span, Ast.Applied_type (name, List.rev !args)))
+          ( merge_span name_span close_span,
+            Ast.Applied_type (name, List.rev !args) ))
         else (name_span, Ast.Named_type name)
     | Tok.Op Tok.LParen ->
         advance st |> ignore;
@@ -2891,7 +2903,8 @@ let holds_body st =
   let rec look i =
     match (Emo_lexer.Stream.peek_ahead st.stream i).Tok.kind with
     | Tok.Directive _ -> look (i + 1)
-    | Tok.Keyword (Tok.Struct | Tok.Class | Tok.Interface | Tok.Enum | Tok.Emo) ->
+    | Tok.Keyword (Tok.Struct | Tok.Class | Tok.Interface | Tok.Enum | Tok.Emo)
+      ->
         true
     | _ -> false
   in

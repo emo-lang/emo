@@ -516,6 +516,7 @@
 ; The grant-path fixture (BUG-21): a relative guest path joins the
 ; guest cwd (the inverse map already proved by `emo-host-fixture`)
 ; rather than the raw host cwd under a redirect or root mount.
+
 (rule
  (alias runtest)
  (deps

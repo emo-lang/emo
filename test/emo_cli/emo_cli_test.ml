@@ -787,7 +787,6 @@ let wasm_goldens =
   ]
 
 let node_available = lazy (Sys.command "node --version >/dev/null 2>&1" = 0)
-
 let example_copy_counter = ref 0
 
 let in_example name f =
@@ -1221,7 +1220,10 @@ let postgres_available =
    those goldens skip like sqlite3_demo does. *)
 let tls_goldens =
   [
-    "http_roundtrip"; "https_roundtrip"; "httpd_serve"; "websocket_demo";
+    "http_roundtrip";
+    "https_roundtrip";
+    "httpd_serve";
+    "websocket_demo";
     "wss_roundtrip";
   ]
 
@@ -1474,9 +1476,7 @@ let wasm_grant_cli_exe =
   lazy
     (let cwd = Sys.getcwd () in
      let candidates =
-       (match Sys.getenv_opt "EMO_EXE" with
-       | Some p -> [ p ]
-       | None -> [])
+       (match Sys.getenv_opt "EMO_EXE" with Some p -> [ p ] | None -> [])
        @ [ "../../src/emo_cli/emo.exe" ]
      in
      let abs p = if Filename.is_relative p then Filename.concat cwd p else p in
@@ -1519,8 +1519,10 @@ let expect_exit label expected (status : Unix.process_status) =
 
 let without_built_line out =
   String.split_on_char '\n' out
-  |> List.filter (fun l -> l <> "" && not (String.starts_with ~prefix:"built " l))
-  |> List.map (fun l -> l ^ "\n") |> String.concat ""
+  |> List.filter (fun l ->
+      l <> "" && not (String.starts_with ~prefix:"built " l))
+  |> List.map (fun l -> l ^ "\n")
+  |> String.concat ""
 
 let write_probe_source =
   {|import "file"
@@ -1539,21 +1541,26 @@ let wasm_run_no_default_grant_test =
         run_emo dir [ "run"; "--target"; "wasm"; "main.emo"; "--no-color" ]
       in
       expect_exit "exit" 0 status;
-      Alcotest.(check string) "refusal reported as R.error"
-        "write error: file: cannot write probe_rel.txt: not granted (no grant was given)\n"
+      Alcotest.(check string)
+        "refusal reported as R.error"
+        "write error: file: cannot write probe_rel.txt: not granted (no grant \
+         was given)\n"
         (without_built_line out);
-      Alcotest.(check bool) "no file in cwd" false
+      Alcotest.(check bool)
+        "no file in cwd" false
         (Sys.file_exists (Filename.concat dir "probe_rel.txt"));
-      Alcotest.(check bool) "no file under .emo-build" false
+      Alcotest.(check bool)
+        "no file under .emo-build" false
         (Sys.file_exists (Filename.concat dir ".emo-build/probe_rel.txt"));
       let out_g, _e2, s2 =
         run_emo dir
           [ "run"; "--target"; "wasm"; "--dir"; "."; "main.emo"; "--no-color" ]
       in
       expect_exit "granted exit" 0 s2;
-      Alcotest.(check string) "explicit --dir . allows write" "write ok\n"
-        (without_built_line out_g);
-      Alcotest.(check string) "file contents on host" "hello\n"
+      Alcotest.(check string)
+        "explicit --dir . allows write" "write ok\n" (without_built_line out_g);
+      Alcotest.(check string)
+        "file contents on host" "hello\n"
         (read_file (Filename.concat dir "probe_rel.txt")))
 
 let wasm_run_scoped_grant_test =
@@ -1566,7 +1573,15 @@ let wasm_run_scoped_grant_test =
       let out_path = Filename.concat dir "outside.txt" in
       let source =
         Printf.sprintf
-          "import \"file\"\ncase file.write(%S, \"in\\n\") {\n  (R.ok, _) then { println(\"inside ok\") }\n  (R.error, why) then { println(\"inside err: ${why}\") }\n}\ncase file.write(%S, \"out\\n\") {\n  (R.ok, _) then { println(\"outside ok\") }\n  (R.error, why) then { println(\"outside err: ${why}\") }\n}\n"
+          "import \"file\"\n\
+           case file.write(%S, \"in\\n\") {\n\
+          \  (R.ok, _) then { println(\"inside ok\") }\n\
+          \  (R.error, why) then { println(\"inside err: ${why}\") }\n\
+           }\n\
+           case file.write(%S, \"out\\n\") {\n\
+          \  (R.ok, _) then { println(\"outside ok\") }\n\
+          \  (R.error, why) then { println(\"outside err: ${why}\") }\n\
+           }\n"
           in_path out_path
       in
       write_file (Filename.concat dir "main.emo") source;
@@ -1583,14 +1598,17 @@ let wasm_run_scoped_grant_test =
           ]
       in
       expect_exit "exit" 0 status;
-      Alcotest.(check string) "inside granted, outside refused"
+      Alcotest.(check string)
+        "inside granted, outside refused"
         (Printf.sprintf
-           "inside ok\noutside err: file: cannot write %s: not granted (the grants cover ./allowed)\n"
+           "inside ok\n\
+            outside err: file: cannot write %s: not granted (the grants cover \
+            ./allowed)\n"
            out_path)
         (without_built_line out);
       Alcotest.(check bool) "inside file exists" true (Sys.file_exists in_path);
-      Alcotest.(check bool) "outside file absent" false
-        (Sys.file_exists out_path))
+      Alcotest.(check bool)
+        "outside file absent" false (Sys.file_exists out_path))
 
 let wasm_run_dir_flag_refusal_test =
   tc "emo run --dir refuses non-wasm targets and malformed specs" (fun () ->
@@ -1600,7 +1618,8 @@ let wasm_run_dir_flag_refusal_test =
         run_emo dir [ "run"; "--dir"; "."; "main.emo"; "--no-color" ]
       in
       expect_exit "non-wasm --dir exits 64" 64 status;
-      Alcotest.(check bool) "message names --target wasm" true
+      Alcotest.(check bool)
+        "message names --target wasm" true
         (contains err "--target wasm");
       List.iter
         (fun spec ->
@@ -1619,7 +1638,8 @@ let wasm_run_dir_flag_refusal_test =
           expect_exit ("bad spec exit: " ^ spec) 64 st;
           Alcotest.(check bool)
             ("CLI refuses spec before build: " ^ spec)
-            true (contains err2 "emo run: --dir needs"))
+            true
+            (contains err2 "emo run: --dir needs"))
         [ ""; "   "; "::/"; "./out::" ])
 
 let wasm_host_dir_flag_refusal_test =
@@ -1641,7 +1661,8 @@ let wasm_host_dir_flag_refusal_test =
                  (Filename.quote spec) (Filename.quote module_))
           in
           expect_exit ("host rejects " ^ spec) 64 st;
-          Alcotest.(check bool) "host diagnostic" true
+          Alcotest.(check bool)
+            "host diagnostic" true
             (contains err "wasm_host: --dir requires"))
         [ "::/"; "./out::" ])
 
@@ -1655,9 +1676,11 @@ let wasm_run_wasi_grants_test =
           [ "run"; "--target"; "wasm"; "--wasi"; "main.emo"; "--no-color" ]
       in
       expect_exit "default WASI run exit" 0 st_default;
-      Alcotest.(check bool) "default WASI write refused as value" true
+      Alcotest.(check bool)
+        "default WASI write refused as value" true
         (not (contains out "write ok"));
-      Alcotest.(check bool) "default WASI wrote no host file" false
+      Alcotest.(check bool)
+        "default WASI wrote no host file" false
         (Sys.file_exists (Filename.concat dir "probe_rel.txt"));
       let out_g, _err2, st_grant =
         run_emo dir
@@ -1673,9 +1696,10 @@ let wasm_run_wasi_grants_test =
           ]
       in
       expect_exit "granted WASI run exit" 0 st_grant;
-      Alcotest.(check string) "granted WASI write succeeds" "write ok\n"
-        (without_built_line out_g);
-      Alcotest.(check bool) "granted WASI wrote file" true
+      Alcotest.(check string)
+        "granted WASI write succeeds" "write ok\n" (without_built_line out_g);
+      Alcotest.(check bool)
+        "granted WASI wrote file" true
         (Sys.file_exists (Filename.concat dir "probe_rel.txt")))
 
 let wasm_run_grants_tests =
@@ -1907,8 +1931,7 @@ let root_end_tests =
         let bin = Filename.concat (Filename.dirname entry) "main-c-bin" in
         check_build_result "build exit" 0 (build_entry ~target:"c" entry bin);
         check_run "c" (run_cmd (Filename.quote bin)) "root done\n");
-    tc "the wasm root ending drops a fresh spawn at the entry's end"
-      (fun () ->
+    tc "the wasm root ending drops a fresh spawn at the entry's end" (fun () ->
         if not (Lazy.force node_available) then Alcotest.skip ();
         let entry =
           scratch_entry "root-end-wasm-spawn-at-end" root_end_spawn_at_end
@@ -6381,7 +6404,8 @@ let man_tests =
                 "DECODE";
                 "def decode(text String) (R, Json)";
               ]);
-    tc "renders the plot_guide page with all main sections and no fake dep" (fun () ->
+    tc "renders the plot_guide page with all main sections and no fake dep"
+      (fun () ->
         match Emo_cli.Man.find "plot_guide" with
         | None -> Alcotest.fail "the plot_guide page is not in the binary"
         | Some found ->
@@ -6389,7 +6413,8 @@ let man_tests =
             List.iter
               (fun text ->
                 Alcotest.(check bool)
-                  ("plot_guide renders " ^ text) true (contains page text))
+                  ("plot_guide renders " ^ text)
+                  true (contains page text))
               [
                 "PLOT_GUIDE(3)";
                 "NAME";
@@ -6437,56 +6462,70 @@ let man_tests =
         in
         renders "syntax" "SYNTAX(7)";
         renders "Box" "BOX(7)");
-    tc "find_zh resolves Chinese mirrors by English page names on every shelf" (fun () ->
+    tc "find_zh resolves Chinese mirrors by English page names on every shelf"
+      (fun () ->
         (match Emo_cli.Man.find_zh "plot_guide" with
         | None -> Alcotest.fail "plot_guide has no Chinese page"
         | Some page ->
-            Alcotest.(check bool) "kind stays package" true
+            Alcotest.(check bool)
+              "kind stays package" true
               (page.kind = Emo_cli.Man.Package);
             let rendered = Emo_cli.Man.page_text ~zh:true page in
             List.iter
               (fun text ->
-                Alcotest.(check bool) ("zh plot_guide has " ^ text) true
-                  (contains rendered text))
+                Alcotest.(check bool)
+                  ("zh plot_guide has " ^ text)
+                  true (contains rendered text))
               [
                 "PLOT_GUIDE(3)";
                 "plot_guide — Emo plot 包的完整指南与参考";
                 "能力范围与保证";
                 "样式句柄";
               ];
-            Alcotest.(check bool) "no fake plot_guide pin" false
+            Alcotest.(check bool)
+              "no fake plot_guide pin" false
               (contains rendered "deps { \"plot_guide\""));
         (match Emo_cli.Man.find_zh "plot" with
         | None -> Alcotest.fail "plot has no Chinese page"
         | Some page ->
             let rendered = Emo_cli.Man.page_text ~zh:true page in
-            Alcotest.(check bool) "Chinese NAME summary from page body" true
+            Alcotest.(check bool)
+              "Chinese NAME summary from page body" true
               (contains rendered "二维绘图包，支持直接传数组和传数据表两种用法");
-            Alcotest.(check bool) "package SYNOPSIS pin kept" true
+            Alcotest.(check bool)
+              "package SYNOPSIS pin kept" true
               (contains rendered "deps { \"plot\" = "));
         (match Emo_cli.Man.find_zh "Bytes" with
         | None -> Alcotest.fail "Bytes has no Chinese page"
         | Some page ->
-            Alcotest.(check bool) "keyed by heading Bytes not file name" true
+            Alcotest.(check bool)
+              "keyed by heading Bytes not file name" true
               (contains page.markdown "# Bytes"));
         (match Emo_cli.Man.find_zh "syntax" with
         | None -> Alcotest.fail "syntax has no Chinese page"
         | Some page ->
-            Alcotest.(check bool) "intro mirror loaded" true
+            Alcotest.(check bool)
+              "intro mirror loaded" true
               (contains page.markdown "# Emo 语法"));
-        Alcotest.(check bool) "unknown page has no zh page" true
+        Alcotest.(check bool)
+          "unknown page has no zh page" true
           (Emo_cli.Man.find_zh "no-such-page" = None);
-        Alcotest.(check int) "unknown page --cn exits 65"
-          65 (Emo_cli.Man.run ~zh:true (Some "no-such-page")));
+        Alcotest.(check int)
+          "unknown page --cn exits 65" 65
+          (Emo_cli.Man.run ~zh:true (Some "no-such-page")));
     tc "Chinese listing summarizes pages from Chinese text" (fun () ->
         let listing = Emo_cli.Man.list_page ~zh:true () in
-        Alcotest.(check bool) "Chinese overview listing summary present" true
+        Alcotest.(check bool)
+          "Chinese overview listing summary present" true
           (contains listing "二维绘图包");
-        Alcotest.(check bool) "plot_guide listed with Chinese summary" true
+        Alcotest.(check bool)
+          "plot_guide listed with Chinese summary" true
           (contains listing "plot_guide");
-        Alcotest.(check bool) "English page names kept in listing" true
+        Alcotest.(check bool)
+          "English page names kept in listing" true
           (contains listing "ArrayBuilder");
-        Alcotest.(check bool) "English listing unchanged summary" true
+        Alcotest.(check bool)
+          "English listing unchanged summary" true
           (contains (Emo_cli.Man.list_page ()) "The complete guide"));
     tc "a structure is read by its type's spelling alone" (fun () ->
         List.iter
@@ -6689,7 +6728,9 @@ let check_tests =
                Emo_cli.check_file ~target:None ~file:"package.emo" ~color:false
                  ~error_limit:20)));
     tc "a module const call checks callability like a local const" (fun () ->
-        let lib = "const sig = 15\nconst twice = -> (x Int64) { return x * 2 }\n" in
+        let lib =
+          "const sig = 15\nconst twice = -> (x Int64) { return x * 2 }\n"
+        in
         let run main =
           let dir =
             write_fixture_project "check-module-const-call"
@@ -6699,10 +6740,10 @@ let check_tests =
               Emo_cli.check_file ~target:None ~file:"main.emo" ~color:false
                 ~error_limit:20)
         in
-        Alcotest.(check int) "non-callable const" 65 (run "println(lib.sig())\n");
         Alcotest.(check int)
-          "callable const" 0
-          (run "println(lib.twice(21))\n"));
+          "non-callable const" 65
+          (run "println(lib.sig())\n");
+        Alcotest.(check int) "callable const" 0 (run "println(lib.twice(21))\n"));
     tc "a riscv64-only package checks clean by default and under riscv64"
       (fun () ->
         let dir =
@@ -6914,7 +6955,8 @@ let build_output_path_tests =
         in
         expect_exit "build -o src/foo.wasm exit" 0 st;
         let wasm_path = Filename.concat dir "src/foo.wasm" in
-        Alcotest.(check bool) "src/foo.wasm written" true
+        Alcotest.(check bool)
+          "src/foo.wasm written" true
           (Sys.file_exists wasm_path);
         Alcotest.(check bool)
           "stdout names src/foo.wasm" true
@@ -6924,13 +6966,14 @@ let build_output_path_tests =
         close_in ic;
         Alcotest.(check string) "wasm magic" "\000asm" magic;
         let _out2, _err2, st2 =
-          run_emo dir
-            [ "build"; "-t"; "wasm"; "-o"; "src/plain"; "main.emo" ]
+          run_emo dir [ "build"; "-t"; "wasm"; "-o"; "src/plain"; "main.emo" ]
         in
         expect_exit "build -o src/plain exit" 0 st2;
-        Alcotest.(check bool) "src/plain written as given" true
+        Alcotest.(check bool)
+          "src/plain written as given" true
           (Sys.file_exists (Filename.concat dir "src/plain"));
-        Alcotest.(check bool) "no .wasm appended to src/plain" false
+        Alcotest.(check bool)
+          "no .wasm appended to src/plain" false
           (Sys.file_exists (Filename.concat dir "src/plain.wasm")));
     tc "wasm -o naming an existing directory fails beside nothing" (fun () ->
         let entry =
@@ -6940,17 +6983,16 @@ let build_output_path_tests =
         let target_dir = Filename.concat dir "src/foo" in
         let src_dir = Filename.concat dir "src" in
         if not (Sys.file_exists src_dir) then Unix.mkdir src_dir 0o755;
-        if not (Sys.file_exists target_dir) then
-          Unix.mkdir target_dir 0o755;
+        if not (Sys.file_exists target_dir) then Unix.mkdir target_dir 0o755;
         let _out, err, st =
           run_emo dir [ "build"; "-t"; "wasm"; "-o"; "src/foo"; "main.emo" ]
         in
         expect_exit "build into existing directory exit" 70 st;
-        Alcotest.(check bool) "no sibling foo.wasm created" false
+        Alcotest.(check bool)
+          "no sibling foo.wasm created" false
           (Sys.file_exists (Filename.concat dir "src/foo.wasm"));
         Alcotest.(check bool)
-          "stderr names the output path" true
-          (contains err "src/foo"));
+          "stderr names the output path" true (contains err "src/foo"));
     tc "wasm build without -o defaults to main.wasm" (fun () ->
         let entry =
           scratch_entry "cli-output-default-name" "println(\"default\")\n"
@@ -6960,7 +7002,8 @@ let build_output_path_tests =
           run_emo dir [ "build"; "-t"; "wasm"; "main.emo" ]
         in
         expect_exit "default wasm build exit" 0 st;
-        Alcotest.(check bool) "main.wasm exists" true
+        Alcotest.(check bool)
+          "main.wasm exists" true
           (Sys.file_exists (Filename.concat dir "main.wasm")));
   ]
 
@@ -8444,21 +8487,15 @@ let metal_memory_tests =
 
 let hosted_bindings_tests =
   [
-    tc "a module-level callable const is callable through its module"
-      (fun () ->
+    tc "a module-level callable const is callable through its module" (fun () ->
         check_hosted "hosted-const-call"
           ~files:
-            [
-              ( "lib.emo",
-                {|const twice = -> (x Int64) {
+            [ ("lib.emo", {|const twice = -> (x Int64) {
   return x * 2
 }
-|}
-              );
-            ]
+|}) ]
           {|println(lib.twice(21))
-|}
-          "42\n");
+|} "42\n");
     tc "a module-level const keeps its identity on every hosted target"
       (fun () ->
         check_hosted "hosted-const-identity"
@@ -8553,8 +8590,7 @@ main()
     tc "an enum type bound to a const reads its members on every hosted target"
       (fun () ->
         check_hosted "hosted-enum-alias"
-          ~files:
-            [ ("colors.emo", {|enum Color { red, green }|}) ]
+          ~files:[ ("colors.emo", {|enum Color { red, green }|}) ]
           {|const sym = colors.Color
 const picked = sym.green
 
@@ -9075,14 +9111,16 @@ let atomic_bytes_render_tests =
             Emo_cli.run_file ~file:"main.emo" ~color:false ~error_limit:20))
   in
   let display_tests =
-    let entry = scratch_entry "atomic-bytes-render-interp" atomic_bytes_render_source in
+    let entry =
+      scratch_entry "atomic-bytes-render-interp" atomic_bytes_render_source
+    in
     let interpreter =
       tc "a Bytes Atomic renders and answers is(Atomic) on the interpreter"
         (fun () ->
           let code, out = interp_out entry in
           Alcotest.(check int) "interpreter exit" 0 code;
-          Alcotest.(check string) "interpreter output"
-            atomic_bytes_render_expected out)
+          Alcotest.(check string)
+            "interpreter output" atomic_bytes_render_expected out)
     in
     let compiled =
       List.map
@@ -9099,13 +9137,13 @@ let atomic_bytes_render_tests =
                   if not (Lazy.force riscv64_available) then Alcotest.skip ()
               | _ -> ());
               let entry =
-                scratch_entry ("atomic-bytes-render-" ^ target)
+                scratch_entry
+                  ("atomic-bytes-render-" ^ target)
                   atomic_bytes_render_source
               in
               let dir = Filename.dirname entry in
               let out = Filename.concat dir "app" in
-              check_build_result "build exit" 0
-                (build_entry ~target entry out);
+              check_build_result "build exit" 0 (build_entry ~target entry out);
               let out_s, err, status =
                 match target with
                 | "c" -> run_cmd (Filename.quote out)
@@ -9125,20 +9163,23 @@ let atomic_bytes_render_tests =
                     (riscv64_payload serial, err, status)
                 | _ -> invalid_arg target
               in
-              check_run target (out_s, err, status)
-                atomic_bytes_render_expected))
+              check_run target (out_s, err, status) atomic_bytes_render_expected))
         [ "c"; "wasm"; "riscv64" ]
     in
     interpreter :: compiled
   in
   let name_interp =
     tc "a Bytes Atomic names itself Atomic in a runtime mismatch" (fun () ->
-        let entry = scratch_entry "atomic-bytes-name-interp" atomic_bytes_name_source in
+        let entry =
+          scratch_entry "atomic-bytes-name-interp" atomic_bytes_name_source
+        in
         let code, err = interp_err entry in
         Alcotest.(check int) "interpreter exit" 70 code;
         Alcotest.(check bool)
           "interpreter sentence" true
-          (contains err "operator `+` expects two numbers or two strings, got Atomic and Int64"))
+          (contains err
+             "operator `+` expects two numbers or two strings, got Atomic and \
+              Int64"))
   in
   display_tests @ [ name_interp ]
 
@@ -10545,17 +10586,7 @@ println("done")
 |}
 
 let void_bare_expression_out =
-  "top\n\
-   void\n\
-   then\n\
-   void\n\
-   one\n\
-   void\n\
-   6\n\
-   loop-0\n\
-   loop-1\n\
-   2\n\
-   done\n"
+  "top\nvoid\nthen\nvoid\none\nvoid\n6\nloop-0\nloop-1\n2\ndone\n"
 
 let cross_target_void_bodies =
   let interp_out entry =
@@ -10617,8 +10648,7 @@ let cross_target_void_bodies =
       (fun target ->
         tc
           (Printf.sprintf "a Void body answers the interpreter's value on %s"
-             target)
-          (fun () ->
+             target) (fun () ->
             run_built ~target ("void-body-" ^ target) void_body_source
               void_body_out))
       all_targets
@@ -10627,13 +10657,12 @@ let cross_target_void_bodies =
           let entry =
             scratch_entry "void-toplevel-return" void_toplevel_return_source
           in
-          Alcotest.(check string) "interpreter output" "start\n"
-            (interp_out entry));
+          Alcotest.(check string)
+            "interpreter output" "start\n" (interp_out entry));
     ]
   @ List.map
       (fun target ->
-        tc
-          (Printf.sprintf "a top-level bare return ends the run on %s" target)
+        tc (Printf.sprintf "a top-level bare return ends the run on %s" target)
           (fun () ->
             run_built ~target
               ("void-toplevel-return-" ^ target)
@@ -10644,23 +10673,22 @@ let cross_target_void_bodies =
           let entry =
             scratch_entry "void-receive-tail" void_receive_tail_source
           in
-          Alcotest.(check string) "interpreter output" void_receive_tail_out
-            (interp_out entry));
+          Alcotest.(check string)
+            "interpreter output" void_receive_tail_out (interp_out entry));
     ]
   @ List.map
       (fun target ->
-        tc
-          (Printf.sprintf "a tail receive branch answers on %s" target)
+        tc (Printf.sprintf "a tail receive branch answers on %s" target)
           (fun () ->
             run_built ~target
               ("void-receive-tail-" ^ target)
               void_receive_tail_source void_receive_tail_out))
       hosted
   @ [
-      tc "a bare trailing expression evaluates for effect and answers Void" (fun () ->
+      tc "a bare trailing expression evaluates for effect and answers Void"
+        (fun () ->
           let entry =
-            scratch_entry "void-bare-expression"
-              void_bare_expression_source
+            scratch_entry "void-bare-expression" void_bare_expression_source
           in
           Alcotest.(check string)
             "interpreter output" void_bare_expression_out (interp_out entry));
@@ -10671,8 +10699,7 @@ let cross_target_void_bodies =
           (Printf.sprintf
              "a bare trailing expression evaluates for effect and answers Void \
               on %s"
-             target)
-          (fun () ->
+             target) (fun () ->
             run_built ~target
               ("void-bare-expression-" ^ target)
               void_bare_expression_source void_bare_expression_out))
@@ -10998,7 +11025,8 @@ println({ "xs": xs })
 println(xs)
 |}
 
-let debug_quote_nested_list_out = "{\"xs\": List[\"l1\", \"l2\"]}\nList[l1, l2]\n"
+let debug_quote_nested_list_out =
+  "{\"xs\": List[\"l1\", \"l2\"]}\nList[l1, l2]\n"
 
 let debug_quote_nested_inst_source =
   {|struct Holder {
@@ -11012,8 +11040,7 @@ println(Holder.new())
 |}
 
 let debug_quote_nested_inst_out =
-  "#Holder(arr: [\"a\", \"b\"], pair: (\"x\", \"y\"), tbl: {\"k\": \
-   [\"deep\"]})\n"
+  "#Holder(arr: [\"a\", \"b\"], pair: (\"x\", \"y\"), tbl: {\"k\": [\"deep\"]})\n"
 
 let cross_target_debug_quote =
   let interp_out entry =
@@ -11064,8 +11091,7 @@ let cross_target_debug_quote =
   let availability target =
     match target with
     | "c" -> if not (Lazy.force cc_available) then Alcotest.skip ()
-    | "wasm" ->
-        if not (Lazy.force node_available) then Alcotest.skip ()
+    | "wasm" -> if not (Lazy.force node_available) then Alcotest.skip ()
     | "riscv64" -> if not (Lazy.force riscv64_available) then Alcotest.skip ()
     | _ -> ()
   in
@@ -11091,28 +11117,23 @@ let cross_target_debug_quote =
   in
   let map_tests =
     golden_case ~row:"debug map strings" debug_quote_map_source
-      debug_quote_map_out
-      [ "c"; "wasm"; "riscv64" ]
+      debug_quote_map_out [ "c"; "wasm"; "riscv64" ]
   in
   let nested_map_tests =
-    golden_case ~row:"debug nested map strings"
-      debug_quote_nested_map_source debug_quote_nested_map_out
-      [ "c"; "wasm"; "riscv64" ]
+    golden_case ~row:"debug nested map strings" debug_quote_nested_map_source
+      debug_quote_nested_map_out [ "c"; "wasm"; "riscv64" ]
   in
   let nested_list_tests =
-    golden_case ~row:"debug nested list strings"
-      debug_quote_nested_list_source debug_quote_nested_list_out
-      [ "c"; "wasm" ]
+    golden_case ~row:"debug nested list strings" debug_quote_nested_list_source
+      debug_quote_nested_list_out [ "c"; "wasm" ]
   in
   let inst_tests =
     golden_case ~row:"debug instance fields" debug_quote_inst_source
-      debug_quote_inst_out
-      [ "c"; "wasm" ]
+      debug_quote_inst_out [ "c"; "wasm" ]
   in
   let nested_inst_tests =
     golden_case ~row:"debug nested instance fields"
-      debug_quote_nested_inst_source debug_quote_nested_inst_out
-      [ "c"; "wasm" ]
+      debug_quote_nested_inst_source debug_quote_nested_inst_out [ "c"; "wasm" ]
   in
   let miss_targets =
     [
@@ -11173,8 +11194,7 @@ println(body)
      value is (R.error, \"no such file\")"
   in
   let c_case =
-    tc
-      "c: a destructured binding mismatch names the call and the value"
+    tc "c: a destructured binding mismatch names the call and the value"
       (fun () ->
         if not (Lazy.force cc_available) then Alcotest.skip ();
         let entry = scratch_entry "binding-mismatch-c" source in
@@ -11274,18 +11294,15 @@ println(greet())
   let interp =
     tc "typed Block callbacks run on the interpreter" (fun () ->
         let entry = scratch_entry "typed-block-interp" source in
-        Alcotest.(check string) "interpreter output" expected
-          (interp_out entry))
+        Alcotest.(check string) "interpreter output" expected (interp_out entry))
   in
   let compiled =
     List.map
       (fun target ->
         tc (Printf.sprintf "typed Block callbacks run on %s" target) (fun () ->
             (match target with
-            | "c" ->
-                if not (Lazy.force cc_available) then Alcotest.skip ()
-            | "wasm" ->
-                if not (Lazy.force node_available) then Alcotest.skip ()
+            | "c" -> if not (Lazy.force cc_available) then Alcotest.skip ()
+            | "wasm" -> if not (Lazy.force node_available) then Alcotest.skip ()
             | "riscv64" ->
                 if not (Lazy.force riscv64_available) then Alcotest.skip ()
             | _ -> ());
@@ -11305,8 +11322,8 @@ println(greet())
                   let serial, rerr, st =
                     run_cmd
                       (Printf.sprintf
-                         "qemu-system-riscv64 -machine virt -nographic \
-                          -kernel %s"
+                         "qemu-system-riscv64 -machine virt -nographic -kernel \
+                          %s"
                          (Filename.quote (out ^ ".elf")))
                   in
                   (riscv64_payload serial, rerr, st)
@@ -11369,8 +11386,7 @@ f()
   let availability target =
     match target with
     | "c" -> if not (Lazy.force cc_available) then Alcotest.skip ()
-    | "wasm" ->
-        if not (Lazy.force node_available) then Alcotest.skip ()
+    | "wasm" -> if not (Lazy.force node_available) then Alcotest.skip ()
     | "riscv64" -> if not (Lazy.force riscv64_available) then Alcotest.skip ()
     | _ -> ()
   in
@@ -11386,8 +11402,7 @@ f()
           let code, err = interp_run entry in
           Alcotest.(check int) "interpreter exit" 1 code;
           Alcotest.(check bool)
-            "interpreter sentence" true
-            (contains err interp_text);
+            "interpreter sentence" true (contains err interp_text);
           Option.iter
             (fun absent ->
               Alcotest.(check bool)
@@ -11488,8 +11503,7 @@ let cross_target_finite_float =
   let availability target =
     match target with
     | "c" -> if not (Lazy.force cc_available) then Alcotest.skip ()
-    | "wasm" ->
-        if not (Lazy.force node_available) then Alcotest.skip ()
+    | "wasm" -> if not (Lazy.force node_available) then Alcotest.skip ()
     | "riscv64" -> if not (Lazy.force riscv64_available) then Alcotest.skip ()
     | _ -> ()
   in
@@ -11505,8 +11519,7 @@ let cross_target_finite_float =
           let code, err = interp_run entry in
           Alcotest.(check int) "interpreter exit" 70 code;
           Alcotest.(check bool)
-            "interpreter sentence" true
-            (contains err interp_text))
+            "interpreter sentence" true (contains err interp_text))
     in
     let compiled =
       List.map
@@ -11528,8 +11541,8 @@ let cross_target_finite_float =
     let interp =
       tc (Printf.sprintf "%s succeeds on the interpreter" name) (fun () ->
           let entry = scratch_entry (name ^ "-interp") source in
-          Alcotest.(check string) "interpreter output" expected
-            (interp_out entry))
+          Alcotest.(check string)
+            "interpreter output" expected (interp_out entry))
     in
     let compiled =
       List.map
@@ -11539,8 +11552,7 @@ let cross_target_finite_float =
               let dir, out = build target (name ^ "-" ^ target) source in
               let out_s, err, status = run_built ~target dir out in
               check_exit "target exit" 0 status;
-              Alcotest.(check string) "target output" expected
-                (out_s ^ err)))
+              Alcotest.(check string) "target output" expected (out_s ^ err)))
         [ "c"; "wasm"; "riscv64" ]
     in
     interp :: compiled
@@ -11567,25 +11579,19 @@ println(Float64.from_bits(4607182418800017408))
 |}
   in
   let sqrt_source = {|println((0.0 - 1.0).sqrt())|} in
-  let inf_source =
-    {|println(Float64.from_bits(9218868437227405312))|}
-  in
-  let nan_source =
-    {|println(Float64.from_bits(9221120237041090560))|}
-  in
+  let inf_source = {|println(Float64.from_bits(9218868437227405312))|} in
+  let nan_source = {|println(Float64.from_bits(9221120237041090560))|} in
   let sqrt_tests =
     refusal_case ~name:"sqrt of a negative float" ~source:sqrt_source
       ~interp_text:"error[E3015]: float overflow" ~rows:sqrt_rows
   in
   let inf_tests =
     refusal_case ~name:"from_bits of infinity" ~source:inf_source
-      ~interp_text:"error[E3015]: from_bits met a NaN payload"
-      ~rows:bits_rows
+      ~interp_text:"error[E3015]: from_bits met a NaN payload" ~rows:bits_rows
   in
   let nan_tests =
     refusal_case ~name:"from_bits of NaN" ~source:nan_source
-      ~interp_text:"error[E3015]: from_bits met a NaN payload"
-      ~rows:bits_rows
+      ~interp_text:"error[E3015]: from_bits met a NaN payload" ~rows:bits_rows
   in
   let finite_tests =
     positive_case ~name:"finite sqrt and from_bits" ~source:finite_source
@@ -11685,8 +11691,7 @@ let wasm_gc_corpus_tests =
         in
         let dir = Filename.dirname entry in
         let out = Filename.concat dir "app" in
-        check_build_result "build exit" 0
-          (build_entry ~target:"c" entry out);
+        check_build_result "build exit" 0 (build_entry ~target:"c" entry out);
         check_run "c" (run_cmd (Filename.quote out)) "ok\n");
   ]
 
@@ -11761,8 +11766,7 @@ let wasm_gc_registry_tests =
         in
         let dir = Filename.dirname entry in
         let out = Filename.concat dir "app" in
-        check_build_result "build exit" 0
-          (build_entry ~target:"c" entry out);
+        check_build_result "build exit" 0 (build_entry ~target:"c" entry out);
         check_run "c" (run_cmd (Filename.quote out)) expected);
   ]
 
@@ -11835,7 +11839,8 @@ println(c.figure().axes[0].marks.length())
         in
         Alcotest.(check int) "exit" 0 code;
         Alcotest.(check string) "output" "true\n1\n2\n" out);
-    tc "subplots select clear_panel and clear manage only local panels" (fun () ->
+    tc "subplots select clear_panel and clear manage only local panels"
+      (fun () ->
         let code, out =
           run_plot_source "plot_panels.emo"
             {|import "plot"
@@ -11867,7 +11872,8 @@ println(plot.figure().with_axes([ax]).to_svg())
           (contains out
              "<line x1=\"64.0\" y1=\"408.0\" x2=\"616.0\" y2=\"64.0\"");
         Alcotest.(check bool)
-          "no raw far endpoint" false (contains out "x2=\"768.0\""));
+          "no raw far endpoint" false
+          (contains out "x2=\"768.0\""));
     tc "with_theme recolors palette slots and keeps explicit colors" (fun () ->
         let code, out =
           run_plot_source "plot_theme_slots.emo"
@@ -11887,11 +11893,17 @@ println(s.index_of("rgb(47,111,179)") == -1)
     tc "per-Axes grid switch suppresses gridlines on its own panel" (fun () ->
         let code_on, on_svg =
           run_plot_source "plot_grid_on.emo"
-            "import \"plot\"\nconst ax = plot.axes().with_mark(plot.mark.line([0.0, 1.0], [0.0, 1.0]))\nprintln(plot.figure().with_axes([ax]).to_svg())\n"
+            "import \"plot\"\n\
+             const ax = plot.axes().with_mark(plot.mark.line([0.0, 1.0], [0.0, \
+             1.0]))\n\
+             println(plot.figure().with_axes([ax]).to_svg())\n"
         in
         let code_off, off_svg =
           run_plot_source "plot_grid_off.emo"
-            "import \"plot\"\nconst ax = plot.axes().with_mark(plot.mark.line([0.0, 1.0], [0.0, 1.0])).with_grid(false)\nprintln(plot.figure().with_axes([ax]).to_svg())\n"
+            "import \"plot\"\n\
+             const ax = plot.axes().with_mark(plot.mark.line([0.0, 1.0], [0.0, \
+             1.0])).with_grid(false)\n\
+             println(plot.figure().with_axes([ax]).to_svg())\n"
         in
         Alcotest.(check int) "on exit" 0 code_on;
         Alcotest.(check int) "off exit" 0 code_off;
@@ -11963,11 +11975,13 @@ println(c.to_svg())
           String.split_on_char ' ' (seek 0)
           |> List.filter (fun tok -> tok <> "")
           |> List.map (fun tok ->
-                 match String.split_on_char ',' tok with
-                 | [ xs; ys ] -> (float_of_string xs, float_of_string ys)
-                 | _ -> Alcotest.fail "bad polygon point token")
+              match String.split_on_char ',' tok with
+              | [ xs; ys ] -> (float_of_string xs, float_of_string ys)
+              | _ -> Alcotest.fail "bad polygon point token")
         in
-        Alcotest.(check bool) "at least three vertices" true (List.length pts >= 3);
+        Alcotest.(check bool)
+          "at least three vertices" true
+          (List.length pts >= 3);
         List.iter
           (fun (x, y) ->
             Alcotest.(check bool)
@@ -11987,21 +12001,26 @@ let plot_tests =
       [
         ( "plot_err_line_len.emo",
           "import \"plot\"\nplot.canvas().line([1.0, 2.0], [1.0])\n" );
-        ( "plot_err_select.emo",
-          "import \"plot\"\nplot.canvas().select(3, 0)\n" );
+        ("plot_err_select.emo", "import \"plot\"\nplot.canvas().select(3, 0)\n");
         ( "plot_err_stale_handle.emo",
-          "import \"plot\"\nconst c = plot.canvas()\nconst h = c.line([1.0], [2.0])\nc.clear_panel()\nh.color(plot.red)\n"
-        );
-        ( "plot_err_hex.emo", "import \"plot\"\nprintln(plot.hex(\"zzzzzz\"))\n"
-        );
+          "import \"plot\"\n\
+           const c = plot.canvas()\n\
+           const h = c.line([1.0], [2.0])\n\
+           c.clear_panel()\n\
+           h.color(plot.red)\n" );
+        ("plot_err_hex.emo", "import \"plot\"\nprintln(plot.hex(\"zzzzzz\"))\n");
         ( "plot_err_stat_missing_x.emo",
-          "import \"plot\"\nconst t = plot.table_builder().num(\"x\", [1.0]).build()\nplot.stat.hist(t, plot.channels())\n"
-        );
+          "import \"plot\"\n\
+           const t = plot.table_builder().num(\"x\", [1.0]).build()\n\
+           plot.stat.hist(t, plot.channels())\n" );
         ( "plot_err_bar_labels.emo",
           "import \"plot\"\nplot.canvas().bar([\"a\", \"b\"], [1.0])\n" );
         ( "plot_err_set_axes_handle.emo",
-          "import \"plot\"\nconst c = plot.canvas()\nconst h = c.line([1.0], [2.0])\nc.set_axes(plot.axes())\nh.color(plot.red)\n"
-        );
+          "import \"plot\"\n\
+           const c = plot.canvas()\n\
+           const h = c.line([1.0], [2.0])\n\
+           c.set_axes(plot.axes())\n\
+           h.color(plot.red)\n" );
         ( "plot_err_mark_line_len.emo",
           "import \"plot\"\nplot.mark.line([1.0], [1.0, 2.0])\n" );
       ]
@@ -12012,7 +12031,7 @@ let plot_tests =
               "import \"plot\"\nplot.channels().colour(\"day\")\n"
           in
           Alcotest.(check int) "compile error exit 65" 65 code);
-  ]
+    ]
 
 let () =
   let suite =
@@ -12034,8 +12053,7 @@ let () =
             wasm_file_grant_refusal_test;
             wasm_process_refusal_test;
           ]
-        @ wasm_run_grants_tests
-        @ wasm_process_group_refusal_tests
+        @ wasm_run_grants_tests @ wasm_process_group_refusal_tests
         @ wasm_deadlock_tests );
       ("wasi_examples", wasi_examples_tests);
       ("pid_render", pid_render_tests);

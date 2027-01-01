@@ -320,20 +320,26 @@ let expression_tests =
           (render pp_expr (parse_expr "a.b[0].c")));
     tc "member and method dots continue a chain across newlines" (fun () ->
         Alcotest.check expr "aligned chain"
-          (parse_expr "client.with_proxy(\"127.0.0.1\", 7892).connect_url(u, 5.0).close()")
           (parse_expr
-             "client\n    .with_proxy(\"127.0.0.1\", 7892)\n        .connect_url(u, \
-              5.0)\n .close()");
-        Alcotest.check expr "field across a newline"
-          (parse_expr "a.b") (parse_expr "a\n  .b"));
-    tc "a binding initializer chains dots on aligned following lines"
-      (fun () ->
+             "client.with_proxy(\"127.0.0.1\", 7892).connect_url(u, \
+              5.0).close()")
+          (parse_expr
+             "client\n\
+             \    .with_proxy(\"127.0.0.1\", 7892)\n\
+             \        .connect_url(u, 5.0)\n\
+             \ .close()");
+        Alcotest.check expr "field across a newline" (parse_expr "a.b")
+          (parse_expr "a\n  .b"));
+    tc "a binding initializer chains dots on aligned following lines" (fun () ->
         let items =
           Emo_parser.parse_program ~file:"test.emo"
             ~source:
-              "def f() (R, Websocket) {\n  return websocket\n              \
-               .with_proxy(\"127.0.0.1\", 7892)\n                       \
-               .connect_url(\"wss://example.com/ws\", 5.0)\n}"
+              "def f() (R, Websocket) {\n\
+              \  return websocket\n\
+              \              .with_proxy(\"127.0.0.1\", 7892)\n\
+              \                       .connect_url(\"wss://example.com/ws\", \
+               5.0)\n\
+               }"
         in
         match items with
         | [ { Emo_ast.item_desc = Emo_ast.Item_def d; _ } ] -> (
@@ -361,8 +367,7 @@ let expression_tests =
         let binding_err =
           match
             Emo_parser.parse_program ~file:"test.emo"
-              ~source:
-                "def f() {\n  const x =\n    foo.bar()\n  println(x)\n}"
+              ~source:"def f() {\n  const x =\n    foo.bar()\n  println(x)\n}"
           with
           | _ -> Alcotest.fail "expected an error for initializer on next line"
           | exception Emo_parser.Error d -> d
@@ -1385,11 +1390,11 @@ let struct_tests =
         | [ user ] ->
             Alcotest.(check string)
               "shape"
-              "(struct User (fields (field name) (field age)) (init (param name \
-               String) (param age Int64)|(= (self.name) name) (= (self.age) \
-               age)) (def full_name () String |(return (+ (+ (self.name) \" \
-               \") (((self.age).to_string) call)))) (def is_older? () Bool \
-               |(return (> (self.age) 35))))"
+              "(struct User (fields (field name) (field age)) (init (param \
+               name String) (param age Int64)|(= (self.name) name) (= \
+               (self.age) age)) (def full_name () String |(return (+ (+ \
+               (self.name) \" \") (((self.age).to_string) call)))) (def \
+               is_older? () Bool |(return (> (self.age) 35))))"
               (render pp_item user)
         | items ->
             Alcotest.fail
@@ -1429,7 +1434,11 @@ let struct_tests =
                 {
                   stmt_desc =
                     Emo_ast.Binding
-                      { annotation = Some { type_desc = Emo_ast.Optional_type _; _ }; _ };
+                      {
+                        annotation =
+                          Some { type_desc = Emo_ast.Optional_type _; _ };
+                        _;
+                      };
                   _;
                 } ->
                 ()
@@ -1444,7 +1453,8 @@ let struct_tests =
             | Emo_ast.Item_stmt
                 {
                   stmt_desc =
-                    Emo_ast.Assign { target = { desc = Emo_ast.Member _; _ }; _ };
+                    Emo_ast.Assign
+                      { target = { desc = Emo_ast.Member _; _ }; _ };
                   _;
                 } ->
                 ()
@@ -1653,9 +1663,7 @@ let enum_tests =
             Alcotest.fail
               (Printf.sprintf "expected 1 item, got %d" (List.length items)));
     tc "members on separate lines need no commas" (fun () ->
-        match
-          parse_program "enum Coin {\n  btc\n  eth\n  sol\n  ltc\n}"
-        with
+        match parse_program "enum Coin {\n  btc\n  eth\n  sol\n  ltc\n}" with
         | [ coin ] ->
             Alcotest.(check string)
               "shape" "(enum Coin btc eth sol ltc)" (render pp_item coin)
@@ -2310,7 +2318,8 @@ let struct_params source =
       c.Emo_ast.struct_type_params
   | items ->
       Alcotest.fail
-        (Printf.sprintf "expected one struct, got %d item(s)" (List.length items))
+        (Printf.sprintf "expected one struct, got %d item(s)"
+           (List.length items))
 
 let type_param_tests =
   [
@@ -2428,13 +2437,15 @@ let type_param_tests =
         Alcotest.(check string) "code" "E2042" (code_of diagnostic);
         Alcotest.(check string)
           "message"
-          "only a struct or class declares type parameters; an interface takes none"
+          "only a struct or class declares type parameters; an interface takes \
+           none"
           diagnostic.Diagnostic.message);
     tc "an enum takes no type parameters" (fun () ->
         let diagnostic = program_err "enum Color[T] { red }" in
         Alcotest.(check string) "code" "E2042" (code_of diagnostic);
         Alcotest.(check string)
-          "message" "only a struct or class declares type parameters; an enum takes none"
+          "message"
+          "only a struct or class declares type parameters; an enum takes none"
           diagnostic.Diagnostic.message);
     tc "an `emo` group takes no type parameters" (fun () ->
         let diagnostic =
@@ -2444,7 +2455,8 @@ let type_param_tests =
         Alcotest.(check string) "code" "E2042" (code_of diagnostic);
         Alcotest.(check string)
           "message"
-          "only a struct or class declares type parameters; an `emo` group takes none"
+          "only a struct or class declares type parameters; an `emo` group \
+           takes none"
           diagnostic.Diagnostic.message);
     tc "a def takes no type parameters" (fun () ->
         let diagnostic =
@@ -2452,7 +2464,8 @@ let type_param_tests =
         in
         Alcotest.(check string) "code" "E2042" (code_of diagnostic);
         Alcotest.(check string)
-          "message" "only a struct or class declares type parameters; a def takes none"
+          "message"
+          "only a struct or class declares type parameters; a def takes none"
           diagnostic.Diagnostic.message);
     tc "a method signature takes no type parameters" (fun () ->
         let diagnostic =
@@ -2461,7 +2474,8 @@ let type_param_tests =
         Alcotest.(check string) "code" "E2042" (code_of diagnostic);
         Alcotest.(check string)
           "message"
-          "only a struct or class declares type parameters; a method signature takes none"
+          "only a struct or class declares type parameters; a method signature \
+           takes none"
           diagnostic.Diagnostic.message);
   ]
 

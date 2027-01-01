@@ -516,7 +516,7 @@ let () =
   let at i =
     match List.nth_opt runtime_types i with
     | Some (W.FuncT (params, results)) ->
-        List.length params, List.length results
+        (List.length params, List.length results)
     | Some _ -> (-1, -1)
     | None -> (-2, -2)
   in
@@ -525,8 +525,12 @@ let () =
       raise
         (Failure
            (Printf.sprintf
-              "emo_wasm: the type constant %s = %d does not name a %d->%d                function type in the table (the table has %d->%d there)"
-              name i params results (fst (at i)) (snd (at i))))
+              "emo_wasm: the type constant %s = %d does not name a \
+               %d->%d                function type in the table (the table has \
+               %d->%d there)"
+              name i params results
+              (fst (at i))
+              (snd (at i))))
   in
   check "t_canvas_clear" t_canvas_clear 1 0;
   check "t_canvas_rect" t_canvas_rect 6 0;
@@ -554,9 +558,9 @@ let () =
     raise
       (Failure
          (Printf.sprintf
-            "emo_wasm: import_count = %d but the node host carries %d doors (twenty before the canvas package, %d in it)"
+            "emo_wasm: import_count = %d but the node host carries %d doors \
+             (twenty before the canvas package, %d in it)"
             import_count (20 + canvas_doors) canvas_doors))
-
 
 (* The bump cursor: the wasi mode's guest allocations advance the same
    shared cell the provider's realloc advances. *)
@@ -958,8 +962,7 @@ let string_pool_global env (s : string) : int =
       let g =
         1
         + (2 * List.length env.consts)
-        + List.length env.gvars
-        + 6
+        + List.length env.gvars + 6
         + List.length env.string_pool
       in
       env.strings <- (s, g) :: env.strings;
@@ -1814,8 +1817,8 @@ let rec expr env (x : Emo_ir.expr) : unit =
                       e env (W.Ref_cast tidx);
                       e env (W.Struct_get (tidx, fidx))
                   | None ->
-                      failwith ("wasm: unknown field " ^ struct_name ^ "." ^ name)
-                  )
+                      failwith
+                        ("wasm: unknown field " ^ struct_name ^ "." ^ name))
               | _ -> failwith ("wasm: unknown struct " ^ struct_name))
           | None -> gradual_field_read env obj name))
   | Call { func; args } -> (
@@ -3001,7 +3004,8 @@ let rec expr env (x : Emo_ir.expr) : unit =
                  expr_block env v
                  @ [ W.Ref_cast t_vfloat; W.Struct_get (t_vfloat, 0) ])
                [ x1; y1; x2; y2; width ]
-            @ (expr_block env dash @ [ W.Ref_cast t_vint; W.Struct_get (t_vint, 0) ])
+            @ (expr_block env dash
+              @ [ W.Ref_cast t_vint; W.Struct_get (t_vint, 0) ])
             @ (expr_block env color
               @ [ W.Ref_cast t_vint; W.Struct_get (t_vint, 0) ])
             @ [ W.Call i_canvas_line ])
@@ -3040,7 +3044,8 @@ let rec expr env (x : Emo_ir.expr) : unit =
           es env
             (expr_block env tag
             @ [ W.Ref_cast t_vint; W.Struct_get (t_vint, 0) ]
-            @ (expr_block env ms @ [ W.Ref_cast t_vint; W.Struct_get (t_vint, 0) ])
+            @ (expr_block env ms
+              @ [ W.Ref_cast t_vint; W.Struct_get (t_vint, 0) ])
             @ [ W.Call i_canvas_timer_request ])
       | "canvas_timer_cancel", [ tag ] ->
           es env
@@ -3067,7 +3072,7 @@ let rec expr env (x : Emo_ir.expr) : unit =
       | "canvas_stream_open", [ tag; url ] ->
           es env
             ((expr_block env tag
-              @ [ W.Ref_cast t_vint; W.Struct_get (t_vint, 0) ])
+             @ [ W.Ref_cast t_vint; W.Struct_get (t_vint, 0) ])
             @ string_args env (expr_block env url)
             @ [ W.Call i_canvas_stream_open ])
       | "canvas_stream_close", [ tag ] ->
@@ -3088,9 +3093,13 @@ let rec expr env (x : Emo_ir.expr) : unit =
           (* the sink doors: the module stores its own closure in the
              null Anyref cell the exported deliver/pointer entries read
              back out — the host's events re-enter through them *)
-          es env (expr_block env f @ [ W.Global_set (global_var_cell env "__canvas_deliver_sink") ])
+          es env
+            (expr_block env f
+            @ [ W.Global_set (global_var_cell env "__canvas_deliver_sink") ])
       | "canvas_pointer_sink", [ f ] ->
-          es env (expr_block env f @ [ W.Global_set (global_var_cell env "__canvas_pointer_sink") ])
+          es env
+            (expr_block env f
+            @ [ W.Global_set (global_var_cell env "__canvas_pointer_sink") ])
       | "canvas_event_deliver", [ tag; text; key ] ->
           (* the stepping door: invoke the stored sink with the boxed
              (tag, text, key) — the values stay the boxes they already
@@ -3103,8 +3112,7 @@ let rec expr env (x : Emo_ir.expr) : unit =
               W.Block
                 ( W.Void,
                   [ W.Global_get g; W.Ref_is_null; W.Br_if 0 ]
-                  @ expr_block env tag
-                  @ expr_block env text
+                  @ expr_block env tag @ expr_block env text
                   @ expr_block env key
                   @ [
                       W.Global_get g;
@@ -3127,12 +3135,8 @@ let rec expr env (x : Emo_ir.expr) : unit =
               W.Block
                 ( W.Void,
                   [ W.Global_get g; W.Ref_is_null; W.Br_if 0 ]
-                  @ expr_block env tag
-                  @ expr_block env code
-                  @ expr_block env x
-                  @ expr_block env y
-                  @ expr_block env dx
-                  @ expr_block env dy
+                  @ expr_block env tag @ expr_block env code @ expr_block env x
+                  @ expr_block env y @ expr_block env dx @ expr_block env dy
                   @ [
                       W.Global_get g;
                       W.Ref_cast struct_t;
@@ -4502,7 +4506,8 @@ and stmt env (s : Emo_ir.stmt) ~(tail : bool) : W.instr list =
       (* The canvas doors answer nothing, like println: a draw is the
          statement's whole effect. *)
       | Emo_ir.Runtime_impl { name; _ }
-        when String.starts_with ~prefix:"canvas_" name -> code
+        when String.starts_with ~prefix:"canvas_" name ->
+          code
       | _ -> code @ [ W.Drop ])
   | Emo_ir.Let { mutable_; name; init }
     when mutable_ && List.mem name env.captured ->
@@ -4563,7 +4568,8 @@ and stmt env (s : Emo_ir.stmt) ~(tail : bool) : W.instr list =
           | Some fidx ->
               expr_block env self_ @ [ W.Ref_cast tidx ] @ expr_block env value
               @ [ W.Struct_set (tidx, fidx) ]
-          | None -> failwith ("wasm: unknown field " ^ struct_name ^ "." ^ name))
+          | None -> failwith ("wasm: unknown field " ^ struct_name ^ "." ^ name)
+          )
       | _ -> failwith ("wasm: unknown struct " ^ struct_name))
   | Emo_ir.Assign_index { target; index; value } ->
       (* the array mutates in place; WasmGC's Array_set traps on an
@@ -5946,7 +5952,8 @@ let generated_instance_str (env : env) (program : Emo_ir.program) : W.func_type
             let open_ =
               cat
                 ((if List.mem c.Emo_ir.cname env.class_names then "" else "#")
-                ^ entry_bare c.Emo_ir.cdisplay ^ "(")
+                ^ entry_bare c.Emo_ir.cdisplay
+                ^ "(")
             in
             let body =
               List.concat_map
@@ -5977,9 +5984,7 @@ let generated_instance_str (env : env) (program : Emo_ir.program) : W.func_type
               @ [ W.Call (rt "strcat"); W.Struct_new t_vstring ]
             in
             Some
-              ( tidx,
-                guarded tidx
-                  (open_ @ [ W.Local_set acc ] @ body @ close) ))
+              (tidx, guarded tidx (open_ @ [ W.Local_set acc ] @ body @ close)))
       (program.Emo_ir.pstructs @ program.Emo_ir.pclasses)
   in
   let rec chain = function
@@ -5998,17 +6003,17 @@ let generated_instance_str (env : env) (program : Emo_ir.program) : W.func_type
     (* the fallthrough inlines rt_instance_str's body, whose wasi
        cycle rides locals 1-5 — the declaration has to cover it *)
     flocals =
-      ((if !wasi_mode then
-          [
-            (1, W.I64);
-            (3, W.I32);
-            (1, W.RefNull t_bytes);
-            (* the inlined fallthrough body rides 1-5; the dispatch
+      (if !wasi_mode then
+         [
+           (1, W.I64);
+           (3, W.I32);
+           (1, W.RefNull t_bytes);
+           (* the inlined fallthrough body rides 1-5; the dispatch
                arms' accumulator moves to 6 *)
-            (1, W.RefNull t_bytes);
-          ]
-        else [ (1, W.RefNull t_bytes) ])
-      @ [ (1, W.I32); (1, W.I32); (1, W.Anyref) ]);
+           (1, W.RefNull t_bytes);
+         ]
+       else [ (1, W.RefNull t_bytes) ])
+      @ [ (1, W.I32); (1, W.I32); (1, W.Anyref) ];
     fbody = chain arms;
   }
 
@@ -8919,10 +8924,7 @@ let rt_deep_copy_func (env : env) : W.func_type =
     [
       W.Local_set 13;
       W.Local_get 12;
-      W.If
-        ( W.Void,
-          [ W.I32_const 0; W.Global_set copy_active_global ],
-          [] );
+      W.If (W.Void, [ W.I32_const 0; W.Global_set copy_active_global ], []);
       W.Local_get 13;
     ]
   in
@@ -12475,8 +12477,7 @@ let rt_map_dbg () : W.func_type =
     W.If_else (W.Result W.Anyref, test t, produce, cont)
   in
   let indexed open_ close_ setup length elem =
-    bytes_const open_ @ [ W.Local_set 1 ]
-    @ setup
+    bytes_const open_ @ [ W.Local_set 1 ] @ setup
     @ [
         W.I32_const 0;
         W.Local_set 3;
@@ -12487,8 +12488,7 @@ let rt_map_dbg () : W.func_type =
             [
               W.Loop
                 ( W.Void,
-                  [ W.Local_get 3 ]
-                  @ length
+                  [ W.Local_get 3 ] @ length
                   @ [
                       W.I32_ge;
                       W.Br_if 1;
@@ -15650,22 +15650,29 @@ let cps_program (program : Emo_ir.program) : Emo_ir.program * string list =
     match e.Emo_ir.desc with
     | Emo_ir.Call { func; args } ->
         List.mem func names || List.exists (expr_may_park names) args
-    | Emo_ir.Check_arg { arg = x; _ } | Emo_ir.Unary (_, x) | Emo_ir.Box_new x
-    | Emo_ir.Atomic_new x | Emo_ir.Bytes_new x | Emo_ir.List_new x
+    | Emo_ir.Check_arg { arg = x; _ }
+    | Emo_ir.Unary (_, x)
+    | Emo_ir.Box_new x
+    | Emo_ir.Atomic_new x
+    | Emo_ir.Bytes_new x
+    | Emo_ir.List_new x
     | Emo_ir.Field_read { obj = x; _ } ->
         expr_may_park names x
     | Emo_ir.Binary (_, l, r) | Emo_ir.Index (l, r) ->
         expr_may_park names l || expr_may_park names r
     | Emo_ir.Cond { c; t; e = e2 } ->
         expr_may_park names c || expr_may_park names t || expr_may_park names e2
-    | Emo_ir.Interpolate es | Emo_ir.Tuple es | Emo_ir.Array_lit es
+    | Emo_ir.Interpolate es
+    | Emo_ir.Tuple es
+    | Emo_ir.Array_lit es
     | Emo_ir.Map_lit es ->
         List.exists (expr_may_park names) es
     | Emo_ir.Call_value { f; args } | Emo_ir.Spawn_value { f; args } ->
         expr_may_park names f || List.exists (expr_may_park names) args
     | Emo_ir.Method { self_; args; _ } ->
         expr_may_park names self_ || List.exists (expr_may_park names) args
-    | Emo_ir.Builtin { args; _ } | Emo_ir.Runtime_impl { args; _ }
+    | Emo_ir.Builtin { args; _ }
+    | Emo_ir.Runtime_impl { args; _ }
     | Emo_ir.Do_spawn { args; _ } ->
         List.exists (expr_may_park names) args
     | Emo_ir.Make_exception { message; data } ->
@@ -15680,7 +15687,8 @@ let cps_program (program : Emo_ir.program) : Emo_ir.program * string list =
     | Emo_ir.Receive _ -> true
     | Emo_ir.Effect e | Emo_ir.Return_stmt e | Emo_ir.Raise e ->
         expr_may_park names e
-    | Emo_ir.Let { init; _ } | Emo_ir.Assign_var { value = init; _ }
+    | Emo_ir.Let { init; _ }
+    | Emo_ir.Assign_var { value = init; _ }
     | Emo_ir.Set_global_var { value = init; _ } ->
         expr_may_park names init
     | Emo_ir.Set_field { self_; value; _ } ->
@@ -15696,19 +15704,20 @@ let cps_program (program : Emo_ir.program) : Emo_ir.program * string list =
         expr_may_park names cond || List.exists (stmt_may_park names) body
     | Emo_ir.For { init; cond; post; body } ->
         stmt_may_park names init || expr_may_park names cond
-        || stmt_may_park names post || List.exists (stmt_may_park names) body
+        || stmt_may_park names post
+        || List.exists (stmt_may_park names) body
     | Emo_ir.Case { scrutinee; branches; _ } ->
         expr_may_park names scrutinee
         || List.exists
              (fun (b : Emo_ir.branch) ->
-               Option.fold ~none:false ~some:(expr_may_park names) b.Emo_ir.guard
+               Option.fold ~none:false ~some:(expr_may_park names)
+                 b.Emo_ir.guard
                || List.exists (stmt_may_park names) b.Emo_ir.body)
              branches
     | Emo_ir.Send { target; message } ->
         expr_may_park names target || expr_may_park names message
     | Emo_ir.Check_params _ | Emo_ir.Break | Emo_ir.Continue -> false
-  and stmts_may_park names ss = List.exists (stmt_may_park names) ss
-  in
+  and stmts_may_park names ss = List.exists (stmt_may_park names) ss in
   let rec stmt_has_return (s : Emo_ir.stmt) =
     match s with
     | Emo_ir.Return_stmt _ -> true
@@ -15724,9 +15733,7 @@ let cps_program (program : Emo_ir.program) : Emo_ir.program * string list =
           branches
     | _ -> false
   in
-  let needs_cps_stmt names s =
-    stmt_may_park names s || stmt_has_return s
-  in
+  let needs_cps_stmt names s = stmt_may_park names s || stmt_has_return s in
   let const_names = program.Emo_ir.pconsts in
   let candidates =
     List.filter
@@ -15734,14 +15741,15 @@ let cps_program (program : Emo_ir.program) : Emo_ir.program * string list =
         f.Emo_ir.fforeign = None && not (List.mem f.Emo_ir.fname const_names))
       program.Emo_ir.pfuncs
   in
-  let cand_names = List.map (fun (f : Emo_ir.func) -> f.Emo_ir.fname) candidates in
+  let cand_names =
+    List.map (fun (f : Emo_ir.func) -> f.Emo_ir.fname) candidates
+  in
   let rec fix_may_park names =
     let grown =
       List.fold_left
         (fun acc (f : Emo_ir.func) ->
           if List.mem f.Emo_ir.fname acc then acc
-          else if stmts_may_park acc f.Emo_ir.fbody then
-            f.Emo_ir.fname :: acc
+          else if stmts_may_park acc f.Emo_ir.fbody then f.Emo_ir.fname :: acc
           else acc)
         names candidates
     in
@@ -15754,26 +15762,36 @@ let cps_program (program : Emo_ir.program) : Emo_ir.program * string list =
     | Emo_ir.Call { func; args } ->
         List.fold_left calls_full_expr (func :: acc) args
     | Emo_ir.Closure { cbody; _ } -> calls_full_stmts acc cbody
-    | Emo_ir.Check_arg { arg = x; _ } | Emo_ir.Unary (_, x) | Emo_ir.Box_new x
-    | Emo_ir.Atomic_new x | Emo_ir.Bytes_new x | Emo_ir.List_new x
+    | Emo_ir.Check_arg { arg = x; _ }
+    | Emo_ir.Unary (_, x)
+    | Emo_ir.Box_new x
+    | Emo_ir.Atomic_new x
+    | Emo_ir.Bytes_new x
+    | Emo_ir.List_new x
     | Emo_ir.Field_read { obj = x; _ } ->
         calls_full_expr acc x
     | Emo_ir.Binary (_, l, r) | Emo_ir.Index (l, r) ->
         calls_full_expr (calls_full_expr acc l) r
     | Emo_ir.Cond { c; t; e = e2 } ->
         calls_full_expr (calls_full_expr (calls_full_expr acc c) t) e2
-    | Emo_ir.Interpolate es | Emo_ir.Tuple es | Emo_ir.Array_lit es
+    | Emo_ir.Interpolate es
+    | Emo_ir.Tuple es
+    | Emo_ir.Array_lit es
     | Emo_ir.Map_lit es ->
         List.fold_left calls_full_expr acc es
     | Emo_ir.Call_value { f; args } | Emo_ir.Spawn_value { f; args } ->
         List.fold_left calls_full_expr (calls_full_expr acc f) args
     | Emo_ir.Method { self_; args; _ } ->
         List.fold_left calls_full_expr (calls_full_expr acc self_) args
-    | Emo_ir.Builtin { args; _ } | Emo_ir.Runtime_impl { args; _ }
+    | Emo_ir.Builtin { args; _ }
+    | Emo_ir.Runtime_impl { args; _ }
     | Emo_ir.Do_spawn { args; _ } ->
         List.fold_left calls_full_expr acc args
     | Emo_ir.Make_exception { message; data } ->
-        Option.fold ~none:(calls_full_expr acc message) ~some:(calls_full_expr (calls_full_expr acc message)) data
+        Option.fold
+          ~none:(calls_full_expr acc message)
+          ~some:(calls_full_expr (calls_full_expr acc message))
+          data
     | Emo_ir.Const _ | Emo_ir.Void_value | Emo_ir.Type_ref _ | Emo_ir.Var _
     | Emo_ir.Global _ | Emo_ir.Global_var _ | Emo_ir.Builder_new
     | Emo_ir.Make_enum _ ->
@@ -15782,13 +15800,16 @@ let cps_program (program : Emo_ir.program) : Emo_ir.program * string list =
     match s with
     | Emo_ir.Effect e | Emo_ir.Return_stmt e | Emo_ir.Raise e ->
         calls_full_expr acc e
-    | Emo_ir.Let { init; _ } | Emo_ir.Assign_var { value = init; _ }
+    | Emo_ir.Let { init; _ }
+    | Emo_ir.Assign_var { value = init; _ }
     | Emo_ir.Set_global_var { value = init; _ } ->
         calls_full_expr acc init
     | Emo_ir.Set_field { self_; value; _ } ->
         calls_full_expr (calls_full_expr acc self_) value
     | Emo_ir.Assign_index { target; index; value } ->
-        calls_full_expr (calls_full_expr (calls_full_expr acc target) index) value
+        calls_full_expr
+          (calls_full_expr (calls_full_expr acc target) index)
+          value
     | Emo_ir.If { cond; then_; else_ } ->
         List.fold_left calls_full_stmt
           (List.fold_left calls_full_stmt (calls_full_expr acc cond) then_)
@@ -15824,58 +15845,73 @@ let cps_program (program : Emo_ir.program) : Emo_ir.program * string list =
     | Emo_ir.Send { target; message } ->
         calls_full_expr (calls_full_expr acc target) message
     | Emo_ir.Check_params _ | Emo_ir.Break | Emo_ir.Continue -> acc
-  and calls_full_stmts acc ss = List.fold_left calls_full_stmt acc ss
-  in
+  and calls_full_stmts acc ss = List.fold_left calls_full_stmt acc ss in
   (* Calls inside guards, loop conditions/posts, closure bodies and
      non-CPS bodies run without the CPS protocol; a def they call must
      not be CPS-compiled. Also exclude defs taken as values. *)
   let rec any_global_expr names (e : Emo_ir.expr) =
     match e.Emo_ir.desc with
     | Emo_ir.Global n -> List.mem n names
-    | Emo_ir.Closure { cbody; _ } -> List.exists (fun s -> any_global_stmt names s) cbody
-    | Emo_ir.Check_arg { arg = x; _ } | Emo_ir.Unary (_, x) | Emo_ir.Box_new x
-    | Emo_ir.Atomic_new x | Emo_ir.Bytes_new x | Emo_ir.List_new x
+    | Emo_ir.Closure { cbody; _ } ->
+        List.exists (fun s -> any_global_stmt names s) cbody
+    | Emo_ir.Check_arg { arg = x; _ }
+    | Emo_ir.Unary (_, x)
+    | Emo_ir.Box_new x
+    | Emo_ir.Atomic_new x
+    | Emo_ir.Bytes_new x
+    | Emo_ir.List_new x
     | Emo_ir.Field_read { obj = x; _ } ->
         any_global_expr names x
     | Emo_ir.Binary (_, l, r) | Emo_ir.Index (l, r) ->
         any_global_expr names l || any_global_expr names r
     | Emo_ir.Cond { c; t; e = e2 } ->
-        any_global_expr names c || any_global_expr names t || any_global_expr names e2
-    | Emo_ir.Interpolate es | Emo_ir.Tuple es | Emo_ir.Array_lit es
+        any_global_expr names c || any_global_expr names t
+        || any_global_expr names e2
+    | Emo_ir.Interpolate es
+    | Emo_ir.Tuple es
+    | Emo_ir.Array_lit es
     | Emo_ir.Map_lit es ->
         List.exists (any_global_expr names) es
-    | Emo_ir.Call { args; _ } | Emo_ir.Builtin { args; _ }
-    | Emo_ir.Runtime_impl { args; _ } | Emo_ir.Do_spawn { args; _ } ->
+    | Emo_ir.Call { args; _ }
+    | Emo_ir.Builtin { args; _ }
+    | Emo_ir.Runtime_impl { args; _ }
+    | Emo_ir.Do_spawn { args; _ } ->
         List.exists (any_global_expr names) args
     | Emo_ir.Call_value { f; args } | Emo_ir.Spawn_value { f; args } ->
         any_global_expr names f || List.exists (any_global_expr names) args
     | Emo_ir.Method { self_; args; _ } ->
         any_global_expr names self_ || List.exists (any_global_expr names) args
-    | Emo_ir.Make_exception { message; data } ->
+    | Emo_ir.Make_exception { message; data } -> (
         any_global_expr names message
-        || (match data with Some d -> any_global_expr names d | None -> false)
+        || match data with Some d -> any_global_expr names d | None -> false)
     | _ -> false
   and any_global_stmt names (s : Emo_ir.stmt) =
     match s with
     | Emo_ir.If { cond; then_; else_ } ->
-        any_global_expr names cond || List.exists (any_global_stmt names) then_
+        any_global_expr names cond
+        || List.exists (any_global_stmt names) then_
         || List.exists (any_global_stmt names) else_
     | Emo_ir.While { cond; body } ->
         any_global_expr names cond || List.exists (any_global_stmt names) body
     | Emo_ir.For { init; cond; post; body } ->
         any_global_stmt names init || any_global_expr names cond
-        || any_global_stmt names post || List.exists (any_global_stmt names) body
+        || any_global_stmt names post
+        || List.exists (any_global_stmt names) body
     | Emo_ir.Case { scrutinee; branches; _ } ->
         any_global_expr names scrutinee
         || List.exists
              (fun (b : Emo_ir.branch) ->
-               (match b.Emo_ir.guard with Some g -> any_global_expr names g | None -> false)
+               (match b.Emo_ir.guard with
+                 | Some g -> any_global_expr names g
+                 | None -> false)
                || List.exists (any_global_stmt names) b.Emo_ir.body)
              branches
     | Emo_ir.Receive { branches } ->
         List.exists
           (fun (b : Emo_ir.branch) ->
-            (match b.Emo_ir.guard with Some g -> any_global_expr names g | None -> false)
+            (match b.Emo_ir.guard with
+              | Some g -> any_global_expr names g
+              | None -> false)
             || List.exists (any_global_stmt names) b.Emo_ir.body)
           branches
     | Emo_ir.Let { init; _ } -> any_global_expr names init
@@ -15886,7 +15922,8 @@ let cps_program (program : Emo_ir.program) : Emo_ir.program * string list =
     | Emo_ir.Set_field { self_; value; _ } ->
         any_global_expr names self_ || any_global_expr names value
     | Emo_ir.Assign_index { target; index; value } ->
-        any_global_expr names target || any_global_expr names index
+        any_global_expr names target
+        || any_global_expr names index
         || any_global_expr names value
     | Emo_ir.Send { target; message } ->
         any_global_expr names target || any_global_expr names message
@@ -15903,12 +15940,13 @@ let cps_program (program : Emo_ir.program) : Emo_ir.program * string list =
         || List.exists
              (fun (c : Emo_ir.struct_) ->
                List.exists
-                 (fun m -> List.exists (any_global_stmt [ name ]) m.Emo_ir.fbody)
+                 (fun m ->
+                   List.exists (any_global_stmt [ name ]) m.Emo_ir.fbody)
                  c.Emo_ir.cmethods
-               || (match c.Emo_ir.cinit with
-                  | Some i ->
-                      List.exists (any_global_stmt [ name ]) i.Emo_ir.fbody
-                  | None -> false))
+               ||
+               match c.Emo_ir.cinit with
+               | Some i -> List.exists (any_global_stmt [ name ]) i.Emo_ir.fbody
+               | None -> false)
              all_structs
         || List.exists (any_global_stmt [ name ]) program.Emo_ir.pinit
         || List.exists
@@ -15920,25 +15958,32 @@ let cps_program (program : Emo_ir.program) : Emo_ir.program * string list =
     let rec from_e acc (e : Emo_ir.expr) =
       match e.Emo_ir.desc with
       | Emo_ir.Closure { cbody; _ } -> calls_full_stmts acc cbody
-      | Emo_ir.Check_arg { arg = x; _ } | Emo_ir.Unary (_, x) | Emo_ir.Box_new x
-      | Emo_ir.Atomic_new x | Emo_ir.Bytes_new x | Emo_ir.List_new x
+      | Emo_ir.Check_arg { arg = x; _ }
+      | Emo_ir.Unary (_, x)
+      | Emo_ir.Box_new x
+      | Emo_ir.Atomic_new x
+      | Emo_ir.Bytes_new x
+      | Emo_ir.List_new x
       | Emo_ir.Field_read { obj = x; _ } ->
           from_e acc x
-      | Emo_ir.Binary (_, l, r) | Emo_ir.Index (l, r) ->
-          from_e (from_e acc l) r
+      | Emo_ir.Binary (_, l, r) | Emo_ir.Index (l, r) -> from_e (from_e acc l) r
       | Emo_ir.Cond { c; t; e = e2 } -> from_e (from_e (from_e acc c) t) e2
-      | Emo_ir.Interpolate es | Emo_ir.Tuple es | Emo_ir.Array_lit es
+      | Emo_ir.Interpolate es
+      | Emo_ir.Tuple es
+      | Emo_ir.Array_lit es
       | Emo_ir.Map_lit es ->
           List.fold_left from_e acc es
-      | Emo_ir.Call { args; _ } | Emo_ir.Builtin { args; _ }
-      | Emo_ir.Runtime_impl { args; _ } | Emo_ir.Do_spawn { args; _ } ->
+      | Emo_ir.Call { args; _ }
+      | Emo_ir.Builtin { args; _ }
+      | Emo_ir.Runtime_impl { args; _ }
+      | Emo_ir.Do_spawn { args; _ } ->
           List.fold_left from_e acc args
       | Emo_ir.Call_value { f; args } | Emo_ir.Spawn_value { f; args } ->
           List.fold_left from_e (from_e acc f) args
       | Emo_ir.Method { self_; args; _ } ->
           List.fold_left from_e (from_e acc self_) args
-      | Emo_ir.Make_exception { message; data } ->
-          (match data with
+      | Emo_ir.Make_exception { message; data } -> (
+          match data with
           | Some d -> from_e (from_e acc message) d
           | None -> from_e acc message)
       | _ -> acc
@@ -15946,7 +15991,8 @@ let cps_program (program : Emo_ir.program) : Emo_ir.program * string list =
       match s with
       | Emo_ir.If { cond; then_; else_ } ->
           from_stmts (from_stmts (from_e acc cond) then_) else_
-      | Emo_ir.While { cond; body } -> from_stmts (calls_full_expr acc cond) body
+      | Emo_ir.While { cond; body } ->
+          from_stmts (calls_full_expr acc cond) body
       | Emo_ir.For { init; cond; post; body } ->
           from_stmts
             (calls_full_stmt (calls_full_expr (from_stmt acc init) cond) post)
@@ -15980,18 +16026,17 @@ let cps_program (program : Emo_ir.program) : Emo_ir.program * string list =
           from_e (from_e (from_e acc target) index) value
       | Emo_ir.Send { target; message } -> from_e (from_e acc target) message
       | _ -> acc
-    and from_stmts acc ss = List.fold_left from_stmt acc ss
-    in
+    and from_stmts acc ss = List.fold_left from_stmt acc ss in
     let acc = from_stmts [] program.Emo_ir.pinit in
     List.fold_left
       (fun acc (f : Emo_ir.func) -> from_stmts acc f.Emo_ir.fbody)
       acc
       (program.Emo_ir.pfuncs
-     @ List.concat_map
-         (fun (c : Emo_ir.struct_) ->
-           (match c.Emo_ir.cinit with Some i -> [ i ] | None -> [])
-           @ c.Emo_ir.cmethods)
-         all_structs)
+      @ List.concat_map
+          (fun (c : Emo_ir.struct_) ->
+            (match c.Emo_ir.cinit with Some i -> [ i ] | None -> [])
+            @ c.Emo_ir.cmethods)
+          all_structs)
   in
   let noncps_calls_of s =
     let pinit_cps = stmts_may_park s program.Emo_ir.pinit in
@@ -16033,7 +16078,10 @@ let cps_program (program : Emo_ir.program) : Emo_ir.program * string list =
   else
     (* ---- Do_spawn rewriting to CPS-aware wrappers ---- *)
     let used_names =
-      ref (List.map (fun (f : Emo_ir.func) -> f.Emo_ir.fname) program.Emo_ir.pfuncs)
+      ref
+        (List.map
+           (fun (f : Emo_ir.func) -> f.Emo_ir.fname)
+           program.Emo_ir.pfuncs)
     in
     let fresh_synth base =
       let rec pick i =
@@ -16056,7 +16104,9 @@ let cps_program (program : Emo_ir.program) : Emo_ir.program * string list =
         cps_names
     in
     let spawn_wname name =
-      match List.find_opt (fun (n, _, _) -> String.equal n name) spawn_wraps with
+      match
+        List.find_opt (fun (n, _, _) -> String.equal n name) spawn_wraps
+      with
       | Some (_, w, _) -> w
       | None -> name
     in
@@ -16064,7 +16114,8 @@ let cps_program (program : Emo_ir.program) : Emo_ir.program * string list =
       let d =
         match e.Emo_ir.desc with
         | Emo_ir.Do_spawn { func; args } ->
-            Emo_ir.Do_spawn { func = spawn_wname func; args = List.map map_spawns_e args }
+            Emo_ir.Do_spawn
+              { func = spawn_wname func; args = List.map map_spawns_e args }
         | Emo_ir.Check_arg { arg; spec } ->
             Emo_ir.Check_arg { arg = map_spawns_e arg; spec }
         | Emo_ir.Unary (op, x) -> Emo_ir.Unary (op, map_spawns_e x)
@@ -16074,10 +16125,12 @@ let cps_program (program : Emo_ir.program) : Emo_ir.program * string list =
         | Emo_ir.List_new x -> Emo_ir.List_new (map_spawns_e x)
         | Emo_ir.Field_read { obj; name } ->
             Emo_ir.Field_read { obj = map_spawns_e obj; name }
-        | Emo_ir.Binary (op, l, r) -> Emo_ir.Binary (op, map_spawns_e l, map_spawns_e r)
+        | Emo_ir.Binary (op, l, r) ->
+            Emo_ir.Binary (op, map_spawns_e l, map_spawns_e r)
         | Emo_ir.Index (l, r) -> Emo_ir.Index (map_spawns_e l, map_spawns_e r)
         | Emo_ir.Cond { c; t; e = e2 } ->
-            Emo_ir.Cond { c = map_spawns_e c; t = map_spawns_e t; e = map_spawns_e e2 }
+            Emo_ir.Cond
+              { c = map_spawns_e c; t = map_spawns_e t; e = map_spawns_e e2 }
         | Emo_ir.Interpolate es -> Emo_ir.Interpolate (List.map map_spawns_e es)
         | Emo_ir.Tuple es -> Emo_ir.Tuple (List.map map_spawns_e es)
         | Emo_ir.Array_lit es -> Emo_ir.Array_lit (List.map map_spawns_e es)
@@ -16089,19 +16142,29 @@ let cps_program (program : Emo_ir.program) : Emo_ir.program * string list =
         | Emo_ir.Runtime_impl { name; args } ->
             Emo_ir.Runtime_impl { name; args = List.map map_spawns_e args }
         | Emo_ir.Call_value { f; args } ->
-            Emo_ir.Call_value { f = map_spawns_e f; args = List.map map_spawns_e args }
+            Emo_ir.Call_value
+              { f = map_spawns_e f; args = List.map map_spawns_e args }
         | Emo_ir.Spawn_value { f; args } ->
-            Emo_ir.Spawn_value { f = map_spawns_e f; args = List.map map_spawns_e args }
+            Emo_ir.Spawn_value
+              { f = map_spawns_e f; args = List.map map_spawns_e args }
         | Emo_ir.Method { self_; name; args } ->
-            Emo_ir.Method { self_ = map_spawns_e self_; name; args = List.map map_spawns_e args }
+            Emo_ir.Method
+              {
+                self_ = map_spawns_e self_;
+                name;
+                args = List.map map_spawns_e args;
+              }
         | Emo_ir.Make_exception { message; data } ->
             Emo_ir.Make_exception
-              { message = map_spawns_e message; data = Option.map map_spawns_e data }
+              {
+                message = map_spawns_e message;
+                data = Option.map map_spawns_e data;
+              }
         | Emo_ir.Closure { cparams; cbody } ->
             Emo_ir.Closure { cparams; cbody = map_spawns_s cbody }
-        | (Emo_ir.Const _ | Emo_ir.Void_value | Emo_ir.Type_ref _ | Emo_ir.Var _
-          | Emo_ir.Global _ | Emo_ir.Global_var _ | Emo_ir.Builder_new
-          | Emo_ir.Make_enum _) as d ->
+        | ( Emo_ir.Const _ | Emo_ir.Void_value | Emo_ir.Type_ref _
+          | Emo_ir.Var _ | Emo_ir.Global _ | Emo_ir.Global_var _
+          | Emo_ir.Builder_new | Emo_ir.Make_enum _ ) as d ->
             d
       in
       { e with Emo_ir.desc = d }
@@ -16115,43 +16178,70 @@ let cps_program (program : Emo_ir.program) : Emo_ir.program * string list =
       | Emo_ir.Set_global_var { name; value } ->
           Emo_ir.Set_global_var { name; value = map_spawns_e value }
       | Emo_ir.Set_field { self_; name; value } ->
-          Emo_ir.Set_field { self_ = map_spawns_e self_; name; value = map_spawns_e value }
+          Emo_ir.Set_field
+            { self_ = map_spawns_e self_; name; value = map_spawns_e value }
       | Emo_ir.Assign_index { target; index; value } ->
           Emo_ir.Assign_index
-            { target = map_spawns_e target; index = map_spawns_e index; value = map_spawns_e value }
+            {
+              target = map_spawns_e target;
+              index = map_spawns_e index;
+              value = map_spawns_e value;
+            }
       | Emo_ir.If { cond; then_; else_ } ->
-          Emo_ir.If { cond = map_spawns_e cond; then_ = map_spawns_s then_; else_ = map_spawns_s else_ }
+          Emo_ir.If
+            {
+              cond = map_spawns_e cond;
+              then_ = map_spawns_s then_;
+              else_ = map_spawns_s else_;
+            }
       | Emo_ir.While { cond; body } ->
           Emo_ir.While { cond = map_spawns_e cond; body = map_spawns_s body }
       | Emo_ir.For { init; cond; post; body } ->
           Emo_ir.For
-            { init = map_spawns_stmt init; cond = map_spawns_e cond; post = map_spawns_stmt post; body = map_spawns_s body }
+            {
+              init = map_spawns_stmt init;
+              cond = map_spawns_e cond;
+              post = map_spawns_stmt post;
+              body = map_spawns_s body;
+            }
       | Emo_ir.Case { scrutinee; branches; binding_msg } ->
           Emo_ir.Case
-            { scrutinee = map_spawns_e scrutinee;
+            {
+              scrutinee = map_spawns_e scrutinee;
               branches = map_spawns_bs branches;
-              binding_msg }
+              binding_msg;
+            }
       | Emo_ir.Receive { branches } ->
           Emo_ir.Receive { branches = map_spawns_bs branches }
       | Emo_ir.Send { target; message } ->
-          Emo_ir.Send { target = map_spawns_e target; message = map_spawns_e message }
+          Emo_ir.Send
+            { target = map_spawns_e target; message = map_spawns_e message }
       | Emo_ir.Raise e -> Emo_ir.Raise (map_spawns_e e)
       | Emo_ir.Return_stmt e -> Emo_ir.Return_stmt (map_spawns_e e)
       | (Emo_ir.Check_params _ | Emo_ir.Break | Emo_ir.Continue) as s -> s
     and map_spawns_s ss = List.map map_spawns_stmt ss
     and map_spawns_bs branches =
-      List.map (fun (b : Emo_ir.branch) -> { b with Emo_ir.body = map_spawns_s b.Emo_ir.body }) branches
+      List.map
+        (fun (b : Emo_ir.branch) ->
+          { b with Emo_ir.body = map_spawns_s b.Emo_ir.body })
+        branches
     in
     let noop_closure () =
       fresh_counter := !fresh_counter + 1;
       let pname = cv_prefix ^ string_of_int !fresh_counter in
       {
         Emo_ir.ety = u;
-        desc = Emo_ir.Closure { cparams = [ (pname, u) ]; cbody = [ Emo_ir.Return_stmt (var_e pname) ] };
+        desc =
+          Emo_ir.Closure
+            {
+              cparams = [ (pname, u) ];
+              cbody = [ Emo_ir.Return_stmt (var_e pname) ];
+            };
       }
     in
     (* ---- ANF lifting of CPS calls out of expressions ---- *)
-    let rec lift_exprs (es : Emo_ir.expr list) : Emo_ir.stmt list * Emo_ir.expr list =
+    let rec lift_exprs (es : Emo_ir.expr list) :
+        Emo_ir.stmt list * Emo_ir.expr list =
       match es with
       | [] -> ([], [])
       | x :: xs ->
@@ -16165,7 +16255,9 @@ let cps_program (program : Emo_ir.program) : Emo_ir.program * string list =
           let pre, args' = lift_exprs args in
           if List.mem func cps_names then
             let t = fresh "t" in
-            let call_e = { e with Emo_ir.desc = Emo_ir.Call { func; args = args' } } in
+            let call_e =
+              { e with Emo_ir.desc = Emo_ir.Call { func; args = args' } }
+            in
             ( pre @ [ Emo_ir.Let { mutable_ = false; name = t; init = call_e } ],
               { ety = e.Emo_ir.ety; desc = Emo_ir.Var t } )
           else (pre, { e with Emo_ir.desc = Emo_ir.Call { func; args = args' } })
@@ -16183,10 +16275,17 @@ let cps_program (program : Emo_ir.program) : Emo_ir.program * string list =
           if expr_may_park cps_names t || expr_may_park cps_names e2 then
             let r = fresh "cond" in
             let pc, c' = lift_expr c in
-            let then_ss = norm_stmts [ Emo_ir.Assign_var { name = r; value = t } ] in
-            let else_ss = norm_stmts [ Emo_ir.Assign_var { name = r; value = e2 } ] in
-            ( pc @ [ Emo_ir.Let { mutable_ = true; name = r; init = void_e };
-                      Emo_ir.If { cond = c'; then_ = then_ss; else_ = else_ss } ],
+            let then_ss =
+              norm_stmts [ Emo_ir.Assign_var { name = r; value = t } ]
+            in
+            let else_ss =
+              norm_stmts [ Emo_ir.Assign_var { name = r; value = e2 } ]
+            in
+            ( pc
+              @ [
+                  Emo_ir.Let { mutable_ = true; name = r; init = void_e };
+                  Emo_ir.If { cond = c'; then_ = then_ss; else_ = else_ss };
+                ],
               { ety = e.Emo_ir.ety; desc = Emo_ir.Var r } )
           else
             let pc, c' = lift_expr c in
@@ -16201,17 +16300,25 @@ let cps_program (program : Emo_ir.program) : Emo_ir.program * string list =
       | Emo_ir.Call_value { f; args } ->
           let pf, f' = lift_expr f in
           let pa, args' = lift_exprs args in
-          (pf @ pa, { e with Emo_ir.desc = Emo_ir.Call_value { f = f'; args = args' } })
+          ( pf @ pa,
+            { e with Emo_ir.desc = Emo_ir.Call_value { f = f'; args = args' } }
+          )
       | Emo_ir.Method { self_; name; args } ->
           let ps, self_' = lift_expr self_ in
           let pa, args' = lift_exprs args in
-          (ps @ pa, { e with Emo_ir.desc = Emo_ir.Method { self_ = self_'; name; args = args' } })
+          ( ps @ pa,
+            {
+              e with
+              Emo_ir.desc = Emo_ir.Method { self_ = self_'; name; args = args' };
+            } )
       | Emo_ir.Builtin { name; args } ->
           let pre, args' = lift_exprs args in
           (pre, { e with Emo_ir.desc = Emo_ir.Builtin { name; args = args' } })
       | Emo_ir.Runtime_impl { name; args } ->
           let pre, args' = lift_exprs args in
-          (pre, { e with Emo_ir.desc = Emo_ir.Runtime_impl { name; args = args' } })
+          ( pre,
+            { e with Emo_ir.desc = Emo_ir.Runtime_impl { name; args = args' } }
+          )
       | Emo_ir.Box_new x ->
           let pre, x' = lift_expr x in
           (pre, { e with Emo_ir.desc = Emo_ir.Box_new x' })
@@ -16240,20 +16347,28 @@ let cps_program (program : Emo_ir.program) : Emo_ir.program * string list =
           let pm, m' = lift_expr message in
           let pd, d' =
             match data with
-            | Some d -> let pd, d' = lift_expr d in (pd, Some d')
+            | Some d ->
+                let pd, d' = lift_expr d in
+                (pd, Some d')
             | None -> ([], None)
           in
-          (pm @ pd, { e with Emo_ir.desc = Emo_ir.Make_exception { message = m'; data = d' } })
+          ( pm @ pd,
+            {
+              e with
+              Emo_ir.desc = Emo_ir.Make_exception { message = m'; data = d' };
+            } )
       | Emo_ir.Do_spawn { func; args } ->
           let pre, args' = lift_exprs args in
           (pre, { e with Emo_ir.desc = Emo_ir.Do_spawn { func; args = args' } })
       | Emo_ir.Spawn_value { f; args } ->
           let pf, f' = lift_expr f in
           let pa, args' = lift_exprs args in
-          (pf @ pa, { e with Emo_ir.desc = Emo_ir.Spawn_value { f = f'; args = args' } })
-      | (Emo_ir.Const _ | Emo_ir.Void_value | Emo_ir.Type_ref _ | Emo_ir.Var _
+          ( pf @ pa,
+            { e with Emo_ir.desc = Emo_ir.Spawn_value { f = f'; args = args' } }
+          )
+      | ( Emo_ir.Const _ | Emo_ir.Void_value | Emo_ir.Type_ref _ | Emo_ir.Var _
         | Emo_ir.Global _ | Emo_ir.Global_var _ | Emo_ir.Builder_new
-        | Emo_ir.Make_enum _) as d ->
+        | Emo_ir.Make_enum _ ) as d ->
           ([], { e with Emo_ir.desc = d })
     and norm_stmts (ss : Emo_ir.stmt list) : Emo_ir.stmt list =
       List.concat_map norm_stmt ss
@@ -16274,40 +16389,59 @@ let cps_program (program : Emo_ir.program) : Emo_ir.program * string list =
       | Emo_ir.Set_field { self_; name; value } ->
           let ps, self_' = lift_expr self_ in
           let pv, value' = lift_expr value in
-          ps @ pv @ [ Emo_ir.Set_field { self_ = self_'; name; value = value' } ]
+          ps @ pv
+          @ [ Emo_ir.Set_field { self_ = self_'; name; value = value' } ]
       | Emo_ir.Assign_index { target; index; value } ->
           let pt, target' = lift_expr target in
           let pi, index' = lift_expr index in
           let pv, value' = lift_expr value in
           pt @ pi @ pv
-          @ [ Emo_ir.Assign_index { target = target'; index = index'; value = value' } ]
+          @ [
+              Emo_ir.Assign_index
+                { target = target'; index = index'; value = value' };
+            ]
       | Emo_ir.If { cond; then_; else_ } ->
           let pre, cond' = lift_expr cond in
-          pre @ [ Emo_ir.If { cond = cond'; then_ = norm_stmts then_; else_ = norm_stmts else_ } ]
+          pre
+          @ [
+              Emo_ir.If
+                {
+                  cond = cond';
+                  then_ = norm_stmts then_;
+                  else_ = norm_stmts else_;
+                };
+            ]
       | Emo_ir.While { cond; body } ->
           [ Emo_ir.While { cond; body = norm_stmts body } ]
       | Emo_ir.For { init; cond; post; body } ->
           let pre_i, init' = norm_init init in
-          pre_i @ [ Emo_ir.For { init = init'; cond; post; body = norm_stmts body } ]
+          pre_i
+          @ [ Emo_ir.For { init = init'; cond; post; body = norm_stmts body } ]
       | Emo_ir.Case { scrutinee; branches; binding_msg } ->
           let pre, scrutinee' = lift_expr scrutinee in
           pre
           @ [
               Emo_ir.Case
-                { scrutinee = scrutinee';
+                {
+                  scrutinee = scrutinee';
                   branches =
                     List.map
-                      (fun (b : Emo_ir.branch) -> { b with Emo_ir.body = norm_stmts b.Emo_ir.body })
+                      (fun (b : Emo_ir.branch) ->
+                        { b with Emo_ir.body = norm_stmts b.Emo_ir.body })
                       branches;
-                  binding_msg };
+                  binding_msg;
+                };
             ]
       | Emo_ir.Receive { branches } ->
           [
             Emo_ir.Receive
-              { branches =
+              {
+                branches =
                   List.map
-                    (fun (b : Emo_ir.branch) -> { b with Emo_ir.body = norm_stmts b.Emo_ir.body })
-                    branches };
+                    (fun (b : Emo_ir.branch) ->
+                      { b with Emo_ir.body = norm_stmts b.Emo_ir.body })
+                    branches;
+              };
           ]
       | Emo_ir.Send { target; message } ->
           let pt, target' = lift_expr target in
@@ -16341,178 +16475,235 @@ let cps_program (program : Emo_ir.program) : Emo_ir.program * string list =
       match ss with
       | [] -> [ k_ret kend void_e ]
       | s :: rest -> (
-        match s with
-        | Emo_ir.Return_stmt e -> [ k_ret (var_e kret) e ]
-        | Emo_ir.Check_params specs ->
-            Emo_ir.Check_params specs :: cseq kret kend brk cont rest
-        | Emo_ir.Effect x when is_park_call x ->
-            let knext = mk_k (fun _ -> cseq kret kend brk cont rest) in
-            [
-              Emo_ir.Set_global_var { name = cps_k_global; value = knext };
-              Emo_ir.Return_stmt x;
-            ]
-        | Emo_ir.Let { mutable_; name; init } when is_park_call init ->
-            let knext =
-              mk_k (fun v ->
-                  Emo_ir.Let { mutable_; name; init = var_e v }
-                  :: cseq kret kend brk cont rest)
-            in
-            [
-              Emo_ir.Set_global_var { name = cps_k_global; value = knext };
-              Emo_ir.Return_stmt init;
-            ]
-        | Emo_ir.Receive { branches } ->
-            let ka_expr, pre =
-              match rest with
-              | [] -> (kend, [])
-              | _ ->
-                  let n = fresh "ka" in
-                  ( var_e n,
-                    [
-                      Emo_ir.Let
-                        { mutable_ = false; name = n;
-                          init = mk_k (fun _ -> cseq kret kend brk cont rest) };
-                    ] )
-            in
-            pre
-            @ [
-                Emo_ir.Receive
-                  { branches = List.map (branch_body_cps kret ka_expr brk cont) branches };
+          match s with
+          | Emo_ir.Return_stmt e -> [ k_ret (var_e kret) e ]
+          | Emo_ir.Check_params specs ->
+              Emo_ir.Check_params specs :: cseq kret kend brk cont rest
+          | Emo_ir.Effect x when is_park_call x ->
+              let knext = mk_k (fun _ -> cseq kret kend brk cont rest) in
+              [
+                Emo_ir.Set_global_var { name = cps_k_global; value = knext };
+                Emo_ir.Return_stmt x;
               ]
-        | Emo_ir.If { cond; then_; else_ }
-          when List.exists (needs_cps_stmt cps_names) then_
-               || List.exists (needs_cps_stmt cps_names) else_ ->
-            let ka_expr, pre =
-              match rest with
-              | [] -> (kend, [])
-              | _ ->
-                  let n = fresh "ka" in
-                  ( var_e n,
-                    [
-                      Emo_ir.Let
-                        { mutable_ = false; name = n;
-                          init = mk_k (fun _ -> cseq kret kend brk cont rest) };
-                    ] )
-            in
-            pre
-            @ [
-                Emo_ir.If
-                  { cond;
-                    then_ = cseq kret ka_expr brk cont then_;
-                    else_ = cseq kret ka_expr brk cont else_ };
+          | Emo_ir.Let { mutable_; name; init } when is_park_call init ->
+              let knext =
+                mk_k (fun v ->
+                    Emo_ir.Let { mutable_; name; init = var_e v }
+                    :: cseq kret kend brk cont rest)
+              in
+              [
+                Emo_ir.Set_global_var { name = cps_k_global; value = knext };
+                Emo_ir.Return_stmt init;
               ]
-        | Emo_ir.Case { scrutinee; branches; binding_msg }
-          when List.exists
-                 (fun (b : Emo_ir.branch) ->
-                   List.exists (needs_cps_stmt cps_names) b.Emo_ir.body)
-                 branches ->
-            let ka_expr, pre =
-              match rest with
-              | [] -> (kend, [])
-              | _ ->
-                  let n = fresh "ka" in
-                  ( var_e n,
+          | Emo_ir.Receive { branches } ->
+              let ka_expr, pre =
+                match rest with
+                | [] -> (kend, [])
+                | _ ->
+                    let n = fresh "ka" in
+                    ( var_e n,
+                      [
+                        Emo_ir.Let
+                          {
+                            mutable_ = false;
+                            name = n;
+                            init = mk_k (fun _ -> cseq kret kend brk cont rest);
+                          };
+                      ] )
+              in
+              pre
+              @ [
+                  Emo_ir.Receive
+                    {
+                      branches =
+                        List.map
+                          (branch_body_cps kret ka_expr brk cont)
+                          branches;
+                    };
+                ]
+          | Emo_ir.If { cond; then_; else_ }
+            when List.exists (needs_cps_stmt cps_names) then_
+                 || List.exists (needs_cps_stmt cps_names) else_ ->
+              let ka_expr, pre =
+                match rest with
+                | [] -> (kend, [])
+                | _ ->
+                    let n = fresh "ka" in
+                    ( var_e n,
+                      [
+                        Emo_ir.Let
+                          {
+                            mutable_ = false;
+                            name = n;
+                            init = mk_k (fun _ -> cseq kret kend brk cont rest);
+                          };
+                      ] )
+              in
+              pre
+              @ [
+                  Emo_ir.If
+                    {
+                      cond;
+                      then_ = cseq kret ka_expr brk cont then_;
+                      else_ = cseq kret ka_expr brk cont else_;
+                    };
+                ]
+          | Emo_ir.Case { scrutinee; branches; binding_msg }
+            when List.exists
+                   (fun (b : Emo_ir.branch) ->
+                     List.exists (needs_cps_stmt cps_names) b.Emo_ir.body)
+                   branches ->
+              let ka_expr, pre =
+                match rest with
+                | [] -> (kend, [])
+                | _ ->
+                    let n = fresh "ka" in
+                    ( var_e n,
+                      [
+                        Emo_ir.Let
+                          {
+                            mutable_ = false;
+                            name = n;
+                            init = mk_k (fun _ -> cseq kret kend brk cont rest);
+                          };
+                      ] )
+              in
+              pre
+              @ [
+                  Emo_ir.Case
+                    {
+                      scrutinee;
+                      branches =
+                        List.map
+                          (branch_body_cps kret ka_expr brk cont)
+                          branches;
+                      binding_msg;
+                    };
+                ]
+          | Emo_ir.While { cond; body }
+            when List.exists (needs_cps_stmt cps_names) body ->
+              let ka_n = fresh "ka" in
+              let loop_n = fresh "loop" in
+              let ka_e = var_e ka_n and loop_e = var_e loop_n in
+              let loop_cl =
+                mk_k (fun _ ->
                     [
-                      Emo_ir.Let
-                        { mutable_ = false; name = n;
-                          init = mk_k (fun _ -> cseq kret kend brk cont rest) };
-                    ] )
-            in
-            pre
-            @ [
-                Emo_ir.Case
-                  { scrutinee;
-                    branches = List.map (branch_body_cps kret ka_expr brk cont) branches;
-                    binding_msg };
-              ]
-        | Emo_ir.While { cond; body }
-          when List.exists (needs_cps_stmt cps_names) body ->
-            let ka_n = fresh "ka" in
-            let loop_n = fresh "loop" in
-            let ka_e = var_e ka_n and loop_e = var_e loop_n in
-            let loop_cl =
-              mk_k (fun _ ->
-                  [
-                    Emo_ir.If
-                      { cond;
-                        then_ = cseq kret loop_e (Some ka_e) (Some loop_e) body;
-                        else_ = [ k_ret ka_e void_e ];
-                      };
-                  ])
-            in
-            [
-              Emo_ir.Let
-                { mutable_ = false; name = ka_n;
-                  init = mk_k (fun _ -> cseq kret kend brk cont rest) };
-              Emo_ir.Let { mutable_ = true; name = loop_n; init = void_e };
-              Emo_ir.Assign_var { name = loop_n; value = loop_cl };
-              k_ret loop_e void_e;
-            ]
-        | Emo_ir.For { init; cond; post; body }
-          when List.exists (needs_cps_stmt cps_names) body ->
-            let init_pre, init' = norm_init init in
-            let ka_n = fresh "ka" in
-            let loop_n = fresh "loop" in
-            let iter_n = fresh "it" in
-            let ka_e = var_e ka_n and loop_e = var_e loop_n and iter_e = var_e iter_n in
-            let iter_cl =
-              mk_k (fun _ -> cseq kret loop_e (Some ka_e) (Some iter_e) [ post ])
-            in
-            let loop_cl =
-              mk_k (fun _ ->
-                  [
-                    Emo_ir.If
-                      { cond;
-                        then_ = cseq kret iter_e (Some ka_e) (Some iter_e) body;
-                        else_ = [ k_ret ka_e void_e ];
-                      };
-                  ])
-            in
-            init_pre
-            @ [
+                      Emo_ir.If
+                        {
+                          cond;
+                          then_ =
+                            cseq kret loop_e (Some ka_e) (Some loop_e) body;
+                          else_ = [ k_ret ka_e void_e ];
+                        };
+                    ])
+              in
+              [
                 Emo_ir.Let
-                  { mutable_ = false; name = ka_n;
-                    init = mk_k (fun _ -> cseq kret kend brk cont rest) };
+                  {
+                    mutable_ = false;
+                    name = ka_n;
+                    init = mk_k (fun _ -> cseq kret kend brk cont rest);
+                  };
                 Emo_ir.Let { mutable_ = true; name = loop_n; init = void_e };
-                Emo_ir.Let { mutable_ = false; name = iter_n; init = iter_cl };
                 Emo_ir.Assign_var { name = loop_n; value = loop_cl };
                 k_ret loop_e void_e;
               ]
-        | Emo_ir.Break -> (
-            match brk with Some e -> [ k_ret e void_e ] | None -> [ Emo_ir.Break ])
-        | Emo_ir.Continue -> (
-            match cont with
-            | Some e -> [ k_ret e void_e ]
-            | None -> [ Emo_ir.Continue ])
-        | (Emo_ir.Let _ | Emo_ir.Effect _ | Emo_ir.Assign_var _ | Emo_ir.Set_global_var _
-          | Emo_ir.Set_field _ | Emo_ir.Assign_index _ | Emo_ir.Send _ | Emo_ir.Raise _
-          | Emo_ir.If _ | Emo_ir.Case _ | Emo_ir.While _ | Emo_ir.For _) ->
-            s :: cseq kret kend brk cont rest)
+          | Emo_ir.For { init; cond; post; body }
+            when List.exists (needs_cps_stmt cps_names) body ->
+              let init_pre, init' = norm_init init in
+              let ka_n = fresh "ka" in
+              let loop_n = fresh "loop" in
+              let iter_n = fresh "it" in
+              let ka_e = var_e ka_n
+              and loop_e = var_e loop_n
+              and iter_e = var_e iter_n in
+              let iter_cl =
+                mk_k (fun _ ->
+                    cseq kret loop_e (Some ka_e) (Some iter_e) [ post ])
+              in
+              let loop_cl =
+                mk_k (fun _ ->
+                    [
+                      Emo_ir.If
+                        {
+                          cond;
+                          then_ =
+                            cseq kret iter_e (Some ka_e) (Some iter_e) body;
+                          else_ = [ k_ret ka_e void_e ];
+                        };
+                    ])
+              in
+              init_pre
+              @ [
+                  Emo_ir.Let
+                    {
+                      mutable_ = false;
+                      name = ka_n;
+                      init = mk_k (fun _ -> cseq kret kend brk cont rest);
+                    };
+                  Emo_ir.Let { mutable_ = true; name = loop_n; init = void_e };
+                  Emo_ir.Let { mutable_ = false; name = iter_n; init = iter_cl };
+                  Emo_ir.Assign_var { name = loop_n; value = loop_cl };
+                  k_ret loop_e void_e;
+                ]
+          | Emo_ir.Break -> (
+              match brk with
+              | Some e -> [ k_ret e void_e ]
+              | None -> [ Emo_ir.Break ])
+          | Emo_ir.Continue -> (
+              match cont with
+              | Some e -> [ k_ret e void_e ]
+              | None -> [ Emo_ir.Continue ])
+          | Emo_ir.Let _ | Emo_ir.Effect _ | Emo_ir.Assign_var _
+          | Emo_ir.Set_global_var _ | Emo_ir.Set_field _ | Emo_ir.Assign_index _
+          | Emo_ir.Send _ | Emo_ir.Raise _ | Emo_ir.If _ | Emo_ir.Case _
+          | Emo_ir.While _ | Emo_ir.For _ ->
+              s :: cseq kret kend brk cont rest)
     in
     let cps_body_of (body : Emo_ir.stmt list) : Emo_ir.stmt list =
       let body = map_spawns_s body in
       let kself = fresh "kself" in
       [
         Emo_ir.Let
-          { mutable_ = false; name = kself;
-            init = { ety = u; desc = Emo_ir.Global_var cps_k_global } };
+          {
+            mutable_ = false;
+            name = kself;
+            init = { ety = u; desc = Emo_ir.Global_var cps_k_global };
+          };
       ]
       @ cont_seq kself (var_e kself) None None body
     in
     let map_func (f : Emo_ir.func) : Emo_ir.func =
       if List.mem f.Emo_ir.fname cps_names then
-        { f with Emo_ir.fbody = cps_body_of f.Emo_ir.fbody; fresult = u; fspecializable = false }
+        {
+          f with
+          Emo_ir.fbody = cps_body_of f.Emo_ir.fbody;
+          fresult = u;
+          fspecializable = false;
+        }
       else { f with Emo_ir.fbody = map_spawns_s f.Emo_ir.fbody }
     in
     let map_struct (c : Emo_ir.struct_) : Emo_ir.struct_ =
-      { c with
-        Emo_ir.cinit = Option.map (fun (i : Emo_ir.func) -> { i with Emo_ir.fbody = map_spawns_s i.Emo_ir.fbody }) c.Emo_ir.cinit;
-        cmethods = List.map (fun (m : Emo_ir.func) -> { m with Emo_ir.fbody = map_spawns_s m.Emo_ir.fbody }) c.Emo_ir.cmethods }
+      {
+        c with
+        Emo_ir.cinit =
+          Option.map
+            (fun (i : Emo_ir.func) ->
+              { i with Emo_ir.fbody = map_spawns_s i.Emo_ir.fbody })
+            c.Emo_ir.cinit;
+        cmethods =
+          List.map
+            (fun (m : Emo_ir.func) ->
+              { m with Emo_ir.fbody = map_spawns_s m.Emo_ir.fbody })
+            c.Emo_ir.cmethods;
+      }
     in
     let spawn_wrap_defs =
       List.map
         (fun (_, wname, (orig : Emo_ir.func)) ->
-          let params = List.mapi (fun i _ -> (fresh "sp", u)) orig.Emo_ir.fparams in
+          let params =
+            List.mapi (fun i _ -> (fresh "sp", u)) orig.Emo_ir.fparams
+          in
           let pnames = List.map fst params in
           {
             Emo_ir.fname = wname;
@@ -16522,10 +16713,18 @@ let cps_program (program : Emo_ir.program) : Emo_ir.program * string list =
             fresult = u;
             fbody =
               [
-                Emo_ir.Set_global_var { name = cps_k_global; value = noop_closure () };
+                Emo_ir.Set_global_var
+                  { name = cps_k_global; value = noop_closure () };
                 Emo_ir.Effect
-                  { ety = u;
-                    desc = Emo_ir.Call { func = orig.Emo_ir.fname; args = List.map var_e pnames } };
+                  {
+                    ety = u;
+                    desc =
+                      Emo_ir.Call
+                        {
+                          func = orig.Emo_ir.fname;
+                          args = List.map var_e pnames;
+                        };
+                  };
                 Emo_ir.Return_stmt void_e;
               ];
             fspecializable = false;
@@ -16550,22 +16749,27 @@ let cps_program (program : Emo_ir.program) : Emo_ir.program * string list =
       else None
     in
     let all_cps_func_names =
-      cps_names @ (match root_body_def with Some d -> [ d.Emo_ir.fname ] | None -> [])
+      cps_names
+      @ match root_body_def with Some d -> [ d.Emo_ir.fname ] | None -> []
     in
     let pinit' =
       match root_body_def with
       | Some d ->
           [
-            Emo_ir.Set_global_var { name = cps_k_global; value = noop_closure () };
+            Emo_ir.Set_global_var
+              { name = cps_k_global; value = noop_closure () };
             Emo_ir.Effect
-              { ety = u; desc = Emo_ir.Call { func = d.Emo_ir.fname; args = [] } };
+              {
+                ety = u;
+                desc = Emo_ir.Call { func = d.Emo_ir.fname; args = [] };
+              };
           ]
       | None -> map_spawns_s program.Emo_ir.pinit
     in
     let pfuncs' =
       List.map map_func program.Emo_ir.pfuncs
       @ spawn_wrap_defs
-      @ (match root_body_def with Some d -> [ d ] | None -> [])
+      @ match root_body_def with Some d -> [ d ] | None -> []
     in
     let pglobals' =
       List.map (fun (n, e) -> (n, map_spawns_e e)) program.Emo_ir.pglobals
@@ -16621,7 +16825,8 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
       iface_structs = [];
       structs = [];
       class_names =
-        List.map (fun (c : Emo_ir.struct_) -> c.Emo_ir.cname)
+        List.map
+          (fun (c : Emo_ir.struct_) -> c.Emo_ir.cname)
           program.Emo_ir.pclasses;
       hidden = [];
       consts = program.Emo_ir.pconsts;
@@ -16629,7 +16834,8 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
         (* The canvas package's two event sinks ride the module-level
            var block: null Anyref cells the sink doors store into and
            the exported deliver/pointer entries read back out. *)
-        "__canvas_deliver_sink" :: "__canvas_pointer_sink" :: List.map fst program.Emo_ir.pglobals;
+        "__canvas_deliver_sink" :: "__canvas_pointer_sink"
+        :: List.map fst program.Emo_ir.pglobals;
       memo_idx = [];
       cps_funcs;
       cps_body = false;
@@ -16684,7 +16890,7 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
       program.Emo_ir.pinterfaces
   in
   env.iface_structs <- iface_map;
-  env.structs <- (program.Emo_ir.pstructs @ program.Emo_ir.pclasses);
+  env.structs <- program.Emo_ir.pstructs @ program.Emo_ir.pclasses;
   (* Struct methods and ctor factories take the next indices, before
      any closure can (bodies lower after this). *)
   List.iter
@@ -16712,7 +16918,8 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
   let max_fields =
     List.fold_left
       (fun acc c -> max acc (List.length (struct_fields c)))
-      0 (program.Emo_ir.pstructs @ program.Emo_ir.pclasses)
+      0
+      (program.Emo_ir.pstructs @ program.Emo_ir.pclasses)
   in
   List.iteri
     (fun i c -> emit_struct_decls env c ~pad:(struct_pad max_fields i c))
@@ -16741,7 +16948,9 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
           (idx, emit_ctor_factory env c ~pad:(struct_pad max_fields ordinal c))
         in
         meths @ [ factory ])
-      (List.mapi (fun i c -> (i, c)) (program.Emo_ir.pstructs @ program.Emo_ir.pclasses))
+      (List.mapi
+         (fun i c -> (i, c))
+         (program.Emo_ir.pstructs @ program.Emo_ir.pclasses))
   in
   (* Types: the fixed runtime head first, then the program's appended
      types (env.types accumulates in reverse). *)
@@ -16772,7 +16981,8 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
       (* the program's own instance rendering — its struct dispatches
          and dumps fill this slot; the abort body answers when no struct
          claims the value *)
-      (if (program.Emo_ir.pstructs @ program.Emo_ir.pclasses) = [] then rt_instance_str ()
+      (if program.Emo_ir.pstructs @ program.Emo_ir.pclasses = [] then
+         rt_instance_str ()
        else generated_instance_str env program);
       rt_write_bytes ();
       rt_bytes_from_mem ();
@@ -16897,8 +17107,7 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
   in
   let t_bool_checked = type_idx env (W.FuncT ([ W.Anyref ], [ W.I32 ])) in
   let t_spawn_fresh =
-    type_idx env
-      (W.FuncT ([ W.RefNull t_numop; W.Anyref ], [ W.Anyref ]))
+    type_idx env (W.FuncT ([ W.RefNull t_numop; W.Anyref ], [ W.Anyref ]))
   in
   let init_func =
     rt_init string_pool
@@ -16910,9 +17119,7 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
      closure body after the parent's index, so emit them in index order
      rather than reverse allocation-push order; otherwise a closure's
      `ref.func` lands on its handler's `t_numop` signature. *)
-  let hidden =
-    List.sort (fun (a, _) (b, _) -> compare a b) env.hidden
-  in
+  let hidden = List.sort (fun (a, _) (b, _) -> compare a b) env.hidden in
   let funcs0 =
     rt_funcs
     @ [
@@ -17066,25 +17273,25 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
           W.Block
             ( W.Void,
               [ W.Global_get sink_deliver_g; W.Ref_is_null; W.Br_if 0 ]
-            @ [ W.Local_get 0; W.Struct_new t_vint ]
-            @ [
-                W.Local_get 1;
-                W.Local_get 2;
-                W.Call (rt "bytes_from_mem");
-                W.Struct_new t_vstring;
-              ]
-            @ [ W.Local_get 3; W.Struct_new t_vint ]
-            @ [
-                W.Global_get sink_deliver_g;
-                W.Ref_cast deliver_struct_t;
-                W.Local_tee 4;
-                W.Struct_get (deliver_struct_t, 1);
-                W.Local_get 4;
-                W.Struct_get (deliver_struct_t, 0);
-                W.Ref_cast deliver_sig_t;
-                W.Call_ref deliver_sig_t;
-                W.Drop;
-              ] );
+              @ [ W.Local_get 0; W.Struct_new t_vint ]
+              @ [
+                  W.Local_get 1;
+                  W.Local_get 2;
+                  W.Call (rt "bytes_from_mem");
+                  W.Struct_new t_vstring;
+                ]
+              @ [ W.Local_get 3; W.Struct_new t_vint ]
+              @ [
+                  W.Global_get sink_deliver_g;
+                  W.Ref_cast deliver_struct_t;
+                  W.Local_tee 4;
+                  W.Struct_get (deliver_struct_t, 1);
+                  W.Local_get 4;
+                  W.Struct_get (deliver_struct_t, 0);
+                  W.Ref_cast deliver_sig_t;
+                  W.Call_ref deliver_sig_t;
+                  W.Drop;
+                ] );
         ];
     }
   in
@@ -17193,9 +17400,21 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
         W.iname = "canvas_clear";
         W.itype_idx = t_canvas_clear;
       };
-      { W.imodule = "emo"; W.iname = "canvas_rect"; W.itype_idx = t_canvas_rect };
-      { W.imodule = "emo"; W.iname = "canvas_line"; W.itype_idx = t_canvas_line };
-      { W.imodule = "emo"; W.iname = "canvas_text"; W.itype_idx = t_canvas_text };
+      {
+        W.imodule = "emo";
+        W.iname = "canvas_rect";
+        W.itype_idx = t_canvas_rect;
+      };
+      {
+        W.imodule = "emo";
+        W.iname = "canvas_line";
+        W.itype_idx = t_canvas_line;
+      };
+      {
+        W.imodule = "emo";
+        W.iname = "canvas_text";
+        W.itype_idx = t_canvas_text;
+      };
       {
         W.imodule = "emo";
         W.iname = "canvas_set_clip";
@@ -17236,10 +17455,26 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
         W.iname = "canvas_input_caret";
         W.itype_idx = t_canvas_caret;
       };
-      { W.imodule = "emo"; W.iname = "canvas_size"; W.itype_idx = t_canvas_size };
-      { W.imodule = "emo"; W.iname = "canvas_image"; W.itype_idx = t_canvas_image };
-      { W.imodule = "emo"; W.iname = "canvas_stream_open"; W.itype_idx = t_canvas_stream };
-      { W.imodule = "emo"; W.iname = "canvas_stream_close"; W.itype_idx = t_canvas_close };
+      {
+        W.imodule = "emo";
+        W.iname = "canvas_size";
+        W.itype_idx = t_canvas_size;
+      };
+      {
+        W.imodule = "emo";
+        W.iname = "canvas_image";
+        W.itype_idx = t_canvas_image;
+      };
+      {
+        W.imodule = "emo";
+        W.iname = "canvas_stream_open";
+        W.itype_idx = t_canvas_stream;
+      };
+      {
+        W.imodule = "emo";
+        W.iname = "canvas_stream_close";
+        W.itype_idx = t_canvas_close;
+      };
     ]
   in
   let wasi_imports =
@@ -17321,13 +17556,14 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
         ];
     start = rt "init";
     exports =
-      [ ((if !wasi_mode then "run" else "main"), main_idx) ]
-      @ if !wasi_mode then []
+      ([ ((if !wasi_mode then "run" else "main"), main_idx) ]
+      @
+      if !wasi_mode then []
       else
         [
           ("deliver", !import_base + List.length funcs0);
           ("pointer", !import_base + List.length funcs0 + 1);
-        ];
+        ]);
   }
 
 (* The serializer the CLI writes. *)

@@ -353,7 +353,9 @@ let resolve_container (ix : Ix.t) (items : Ast.item list) ~(file : string)
   match segments with
   | [] -> None
   | [ "self" ] -> (
-      match enclosing_struct items offset with Some c -> named c | None -> None)
+      match enclosing_struct items offset with
+      | Some c -> named c
+      | None -> None)
   | [ single ] -> (
       match named single with
       | Some s -> Some s
@@ -1055,7 +1057,8 @@ and field_type (ix : Ix.t) (ctx : type_ctx) ~(depth : int) (m : Ix.symbol) :
         List.find_map
           (fun (it : Ast.item) ->
             match it.Ast.item_desc with
-            | Ast.Item_struct c when c.Ast.struct_name = cname -> c.Ast.struct_init
+            | Ast.Item_struct c when c.Ast.struct_name = cname ->
+                c.Ast.struct_init
             | Ast.Item_class c when c.Ast.class_name = cname -> c.Ast.class_init
             | _ -> None)
           mctx.ctx_items

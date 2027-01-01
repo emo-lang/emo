@@ -197,8 +197,8 @@ and fun_def = {
   def_return : type_decl option;
   def_body : stmt list;
 }
-(** A `def` — at top level, in a struct, or the struct's `init` (whose return type
-    is [None]; it returns the struct it constructs). *)
+(** A `def` — at top level, in a struct, or the struct's `init` (whose return
+    type is [None]; it returns the struct it constructs). *)
 
 and method_sig = {
   sig_span : Emo_support.Span.t;
@@ -220,8 +220,8 @@ and struct_def = {
   struct_methods : fun_def list;
   struct_fields : field list;
 }
-(** A `struct`: at most one [struct_init] (a duplicate is an error), any number of
-    methods, and the fields [struct_init] assigns. *)
+(** A `struct`: at most one [struct_init] (a duplicate is an error), any number
+    of methods, and the fields [struct_init] assigns. *)
 
 and class_def = {
   class_span : Emo_support.Span.t;
@@ -266,8 +266,7 @@ let binding_mismatch_message (init : expr) : string =
   let rec callee_path (e : expr) : string option =
     match e.desc with
     | Ident n -> Some n
-    | Member (inner, n) ->
-        Option.map (fun p -> p ^ "." ^ n) (callee_path inner)
+    | Member (inner, n) -> Option.map (fun p -> p ^ "." ^ n) (callee_path inner)
     | _ -> None
   in
   match init.desc with

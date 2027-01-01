@@ -279,8 +279,7 @@ let parse_float64 s =
     if not ok then None
     else
       let end_i, exp_ok =
-        if after_frac < n && (s.[after_frac] = 'e' || s.[after_frac] = 'E')
-        then
+        if after_frac < n && (s.[after_frac] = 'e' || s.[after_frac] = 'E') then
           let j0 = after_frac + 1 in
           let j0 =
             if j0 < n && (s.[j0] = '+' || s.[j0] = '-') then j0 + 1 else j0
@@ -654,10 +653,7 @@ let global_env () =
     {
       bound =
         EnumType
-          {
-            ename = "P";
-            emembers = [ ("none", EnumMember ("P", "none")) ];
-          };
+          { ename = "P"; emembers = [ ("none", EnumMember ("P", "none")) ] };
       mutable_ = false;
     };
   (* The runtime's implementations of the standard library's packages: the
@@ -1022,8 +1018,7 @@ let rec to_string_seen seen v =
       "(" ^ String.concat ", " (List.map (to_string_seen seen) vs) ^ ")"
   | Array vs ->
       "["
-      ^ String.concat ", "
-          (List.map (to_string_seen seen) (Array.to_list vs))
+      ^ String.concat ", " (List.map (to_string_seen seen) (Array.to_list vs))
       ^ "]"
   | List l ->
       "List["
@@ -1032,8 +1027,7 @@ let rec to_string_seen seen v =
   | Builder b ->
       "ArrayBuilder["
       ^ String.concat ", "
-          (List.map
-             (to_string_seen seen)
+          (List.map (to_string_seen seen)
              (Array.to_list (Array.sub b.bitems 0 b.bsize)))
       ^ "]"
   | Map m ->
@@ -1110,19 +1104,16 @@ and debug_value_seen seen v =
       "(" ^ String.concat ", " (List.map (debug_value_seen seen) vs) ^ ")"
   | Array vs ->
       "["
-      ^ String.concat ", "
-          (List.map (debug_value_seen seen) (Array.to_list vs))
+      ^ String.concat ", " (List.map (debug_value_seen seen) (Array.to_list vs))
       ^ "]"
   | List l ->
       "List["
-      ^ String.concat ", "
-          (List.map (debug_value_seen seen) (list_values l))
+      ^ String.concat ", " (List.map (debug_value_seen seen) (list_values l))
       ^ "]"
   | Builder b ->
       "ArrayBuilder["
       ^ String.concat ", "
-          (List.map
-             (debug_value_seen seen)
+          (List.map (debug_value_seen seen)
              (Array.to_list (Array.sub b.bitems 0 b.bsize)))
       ^ "]"
   | Map _ as v -> to_string_seen seen v
@@ -2053,8 +2044,7 @@ let snapshot (v : value) : value =
             let value = register v (Map copy) in
             List.iter
               (fun k ->
-                Hashtbl.replace copy.entries k
-                  (snap (Hashtbl.find m.entries k));
+                Hashtbl.replace copy.entries k (snap (Hashtbl.find m.entries k));
                 copy.order <- k :: copy.order)
               (map_keys m);
             value)
@@ -2079,11 +2069,7 @@ let snapshot (v : value) : value =
         | Some copy -> copy
         | None ->
             let copy =
-              {
-                ocname = o.ocname;
-                ofields = [];
-                omethods = o.omethods;
-              }
+              { ocname = o.ocname; ofields = []; omethods = o.omethods }
             in
             let value = register v (Obj copy) in
             copy.ofields <- List.map (fun (n, f) -> (n, snap f)) o.ofields;
@@ -2614,7 +2600,7 @@ and index_value env span b i =
   | Tuple xs, _ ->
       let xs = Array.of_list xs in
       xs.(at (Array.length xs))
-  | Instance obj as v, _ when Frame_tbl.mem obj.istruct.cmethods "at" ->
+  | (Instance obj as v), _ when Frame_tbl.mem obj.istruct.cmethods "at" ->
       call_method_value env span v "at"
         {
           ma_count = 1;
@@ -3486,7 +3472,8 @@ and call_method_value env span base mname args =
       match parse_float64 s with
       | Some f -> Float f
       | None ->
-          error span "E3007" (Printf.sprintf "cannot parse `%s` as a Float64" s))
+          error span "E3007" (Printf.sprintf "cannot parse `%s` as a Float64" s)
+      )
   | Array xs, "append" -> (
       match eval_args () with
       | [ v ] -> Array (Array.append xs [| v |])
@@ -4758,9 +4745,13 @@ and apply_builtin span name args =
     | "syntax_with_methods", [ SyntaxTree (Sx_item it); Array ms ] -> (
         match it.Ast.item_desc with
         | Ast.Item_struct c ->
-            let methods = Array.to_list ms |> List.map (function
-              | SyntaxTree (Sx_item { Ast.item_desc = Ast.Item_def d; _ }) -> d
-              | _ -> error span "E3001" "`Syntax.with_methods` expects def trees")
+            let methods =
+              Array.to_list ms
+              |> List.map (function
+                | SyntaxTree (Sx_item { Ast.item_desc = Ast.Item_def d; _ }) ->
+                    d
+                | _ ->
+                    error span "E3001" "`Syntax.with_methods` expects def trees")
             in
             SyntaxTree
               (Sx_item
@@ -4774,9 +4765,13 @@ and apply_builtin span name args =
                        };
                  })
         | Ast.Item_class c ->
-            let methods = Array.to_list ms |> List.map (function
-              | SyntaxTree (Sx_item { Ast.item_desc = Ast.Item_def d; _ }) -> d
-              | _ -> error span "E3001" "`Syntax.with_methods` expects def trees")
+            let methods =
+              Array.to_list ms
+              |> List.map (function
+                | SyntaxTree (Sx_item { Ast.item_desc = Ast.Item_def d; _ }) ->
+                    d
+                | _ ->
+                    error span "E3001" "`Syntax.with_methods` expects def trees")
             in
             SyntaxTree
               (Sx_item
@@ -5321,15 +5316,15 @@ and apply_runtime_impl span name args =
         Void
     | "canvas_clear", vs ->
         error span "E3007"
-          (Printf.sprintf "`canvas_clear` expects (color Int64), got %d arguments"
+          (Printf.sprintf
+             "`canvas_clear` expects (color Int64), got %d arguments"
              (List.length vs))
-    | "canvas_rect", [ Float x; Float y; Float w; Float h; Float radius; Int64 color ]
-      ->
+    | ( "canvas_rect",
+        [ Float x; Float y; Float w; Float h; Float radius; Int64 color ] ) ->
         !output
           (Printf.sprintf "canvas.rect x=%s y=%s w=%s h=%s r=%s fill=#%08LX\n"
-             (to_string (Float x)) (to_string (Float y))
-             (to_string (Float w)) (to_string (Float h))
-             (to_string (Float radius)) color);
+             (to_string (Float x)) (to_string (Float y)) (to_string (Float w))
+             (to_string (Float h)) (to_string (Float radius)) color);
         Void
     | "canvas_rect", vs ->
         error span "E3007"
@@ -5337,9 +5332,16 @@ and apply_runtime_impl span name args =
              "`canvas_rect` expects (x, y, w, h, radius Float64, color Int64), \
               got %d arguments"
              (List.length vs))
-    | "canvas_line",
-      [ Float x1; Float y1; Float x2; Float y2; Float width; Int64 dash; Int64 color ]
-      ->
+    | ( "canvas_line",
+        [
+          Float x1;
+          Float y1;
+          Float x2;
+          Float y2;
+          Float width;
+          Int64 dash;
+          Int64 color;
+        ] ) ->
         let dash_text =
           match dash with
           | 0L -> "solid"
@@ -5348,7 +5350,8 @@ and apply_runtime_impl span name args =
           | n -> Int64.to_string n
         in
         !output
-          (Printf.sprintf "canvas.line x1=%s y1=%s x2=%s y2=%s width=%s dash=%s stroke=#%08LX\n"
+          (Printf.sprintf
+             "canvas.line x1=%s y1=%s x2=%s y2=%s width=%s dash=%s stroke=#%08LX\n"
              (to_string (Float x1)) (to_string (Float y1))
              (to_string (Float x2)) (to_string (Float y2))
              (to_string (Float width)) dash_text color);
@@ -5356,24 +5359,27 @@ and apply_runtime_impl span name args =
     | "canvas_line", vs ->
         error span "E3007"
           (Printf.sprintf
-             "`canvas_line` expects (x1, y1, x2, y2, width Float64, dash Int64, \
-              color Int64), got %d arguments"
+             "`canvas_line` expects (x1, y1, x2, y2, width Float64, dash \
+              Int64, color Int64), got %d arguments"
              (List.length vs))
-    | "canvas_text",
-      [ String body; Float x; Float y; Float size; Int64 weight; Int64 color ] ->
+    | ( "canvas_text",
+        [ String body; Float x; Float y; Float size; Int64 weight; Int64 color ]
+      ) ->
         let esc =
           String.fold_left
             (fun acc c ->
               acc
-              ^ (match c with
-                 | '\\' -> "\\\\"
-                 | '"' -> "\\\""
-                 | '\n' -> "\\n"
-                 | c -> String.make 1 c))
+              ^
+              match c with
+              | '\\' -> "\\\\"
+              | '"' -> "\\\""
+              | '\n' -> "\\n"
+              | c -> String.make 1 c)
             "" body
         in
         !output
-          (Printf.sprintf "canvas.text \"%s\" x=%s y=%s size=%s weight=%Ld color=#%08LX\n"
+          (Printf.sprintf
+             "canvas.text \"%s\" x=%s y=%s size=%s weight=%Ld color=#%08LX\n"
              esc (to_string (Float x)) (to_string (Float y))
              (to_string (Float size)) weight color);
         Void
@@ -5386,8 +5392,8 @@ and apply_runtime_impl span name args =
     | "canvas_set_clip", [ Float x; Float y; Float w; Float h ] ->
         !output
           (Printf.sprintf "canvas.clip x=%s y=%s w=%s h=%s\n"
-             (to_string (Float x)) (to_string (Float y))
-             (to_string (Float w)) (to_string (Float h)));
+             (to_string (Float x)) (to_string (Float y)) (to_string (Float w))
+             (to_string (Float h)));
         Void
     | "canvas_set_clip", vs ->
         error span "E3007"
@@ -5407,7 +5413,8 @@ and apply_runtime_impl span name args =
         Void
     | "canvas_set_font", vs ->
         error span "E3007"
-          (Printf.sprintf "`canvas_set_font` expects (family String), got %d arguments"
+          (Printf.sprintf
+             "`canvas_set_font` expects (family String), got %d arguments"
              (List.length vs))
     (* ---- the canvas package's event half. The scheduling doors
        record their ask in the op stream like the drawing doors; the
@@ -5419,7 +5426,8 @@ and apply_runtime_impl span name args =
         Void
     | "canvas_frame_request", vs ->
         error span "E3007"
-          (Printf.sprintf "`canvas_frame_request` expects (tag Int64), got %d arguments"
+          (Printf.sprintf
+             "`canvas_frame_request` expects (tag Int64), got %d arguments"
              (List.length vs))
     | "canvas_timer_request", [ Int64 tag; Int64 ms ] ->
         !output (Printf.sprintf "canvas.timer tag=%Ld every=%Ld\n" tag ms);
@@ -5427,37 +5435,41 @@ and apply_runtime_impl span name args =
     | "canvas_timer_request", vs ->
         error span "E3007"
           (Printf.sprintf
-             "`canvas_timer_request` expects (tag Int64, ms Int64), got %d arguments"
+             "`canvas_timer_request` expects (tag Int64, ms Int64), got %d \
+              arguments"
              (List.length vs))
     | "canvas_timer_cancel", [ Int64 tag ] ->
         !output (Printf.sprintf "canvas.timer.cancel tag=%Ld\n" tag);
         Void
     | "canvas_timer_cancel", vs ->
         error span "E3007"
-          (Printf.sprintf "`canvas_timer_cancel` expects (tag Int64), got %d arguments"
+          (Printf.sprintf
+             "`canvas_timer_cancel` expects (tag Int64), got %d arguments"
              (List.length vs))
     | "canvas_input_focus", [] ->
         !output "canvas.input.focus\n";
         Void
     | "canvas_input_focus", vs ->
         error span "E3007"
-          (Printf.sprintf "`canvas_input_focus` expects no arguments, got %d arguments"
+          (Printf.sprintf
+             "`canvas_input_focus` expects no arguments, got %d arguments"
              (List.length vs))
     | "canvas_input_caret", [ Float x; Float y; Float w; Float h ] ->
         !output
           (Printf.sprintf "canvas.input.caret x=%s y=%s w=%s h=%s\n"
-             (to_string (Float x)) (to_string (Float y))
-             (to_string (Float w)) (to_string (Float h)));
+             (to_string (Float x)) (to_string (Float y)) (to_string (Float w))
+             (to_string (Float h)));
         Void
     | "canvas_input_caret", vs ->
         error span "E3007"
           (Printf.sprintf
-             "`canvas_input_caret` expects (x, y, w, h Float64), got %d arguments"
+             "`canvas_input_caret` expects (x, y, w, h Float64), got %d \
+              arguments"
              (List.length vs))
     | "canvas_size", [ Float w; Float h ] ->
         !output
-          (Printf.sprintf "canvas.size w=%s h=%s\n"
-             (to_string (Float w)) (to_string (Float h)));
+          (Printf.sprintf "canvas.size w=%s h=%s\n" (to_string (Float w))
+             (to_string (Float h)));
         Void
     | "canvas_size", vs ->
         error span "E3007"
@@ -5467,13 +5479,14 @@ and apply_runtime_impl span name args =
     | "canvas_image", [ String src; Float x; Float y; Float w; Float h ] ->
         !output
           (Printf.sprintf "canvas.image \"%s\" x=%s y=%s w=%s h=%s\n" src
-             (to_string (Float x)) (to_string (Float y))
-             (to_string (Float w)) (to_string (Float h)));
+             (to_string (Float x)) (to_string (Float y)) (to_string (Float w))
+             (to_string (Float h)));
         Void
     | "canvas_image", vs ->
         error span "E3007"
           (Printf.sprintf
-             "`canvas_image` expects (src String, x, y, w, h Float64), got %d arguments"
+             "`canvas_image` expects (src String, x, y, w, h Float64), got %d \
+              arguments"
              (List.length vs))
     | "canvas_stream_open", [ Int64 tag; String url ] ->
         !output (Printf.sprintf "canvas.stream tag=%Ld url=\"%s\"\n" tag url);
@@ -5481,7 +5494,8 @@ and apply_runtime_impl span name args =
     | "canvas_stream_open", vs ->
         error span "E3007"
           (Printf.sprintf
-             "`canvas_stream_open` expects (tag Int64, url String), got %d arguments"
+             "`canvas_stream_open` expects (tag Int64, url String), got %d \
+              arguments"
              (List.length vs))
     | "canvas_stream_close", [ Int64 tag ] ->
         !output (Printf.sprintf "canvas.stream.close tag=%Ld\n" tag);
@@ -5496,14 +5510,16 @@ and apply_runtime_impl span name args =
         Void
     | "canvas_event_sink", vs ->
         error span "E3007"
-          (Printf.sprintf "`canvas_event_sink` expects (f Block), got %d arguments"
+          (Printf.sprintf
+             "`canvas_event_sink` expects (f Block), got %d arguments"
              (List.length vs))
     | "canvas_pointer_sink", [ f ] ->
         pointer_sink := Some f;
         Void
     | "canvas_pointer_sink", vs ->
         error span "E3007"
-          (Printf.sprintf "`canvas_pointer_sink` expects (f Block), got %d arguments"
+          (Printf.sprintf
+             "`canvas_pointer_sink` expects (f Block), got %d arguments"
              (List.length vs))
     | "canvas_event_deliver", [ Int64 tag; String text; Int64 key ] -> (
         match !deliver_sink with
@@ -5517,11 +5533,11 @@ and apply_runtime_impl span name args =
     | "canvas_event_deliver", vs ->
         error span "E3007"
           (Printf.sprintf
-             "`canvas_event_deliver` expects (tag Int64, text String, key Int64), \
-              got %d arguments"
+             "`canvas_event_deliver` expects (tag Int64, text String, key \
+              Int64), got %d arguments"
              (List.length vs))
-    | "canvas_event_pointer",
-      [ Int64 tag; Int64 code; Float x; Float y; Float dx; Float dy ] -> (
+    | ( "canvas_event_pointer",
+        [ Int64 tag; Int64 code; Float x; Float y; Float dx; Float dy ] ) -> (
         match !pointer_sink with
         | None ->
             error span "E3007" "`canvas_event_pointer` needs a registered sink"
@@ -6261,7 +6277,8 @@ and compile_stmt d scope ~tail s : scode =
                     | Some closure ->
                         let vals = args.ma_named env in
                         raise
-                          (Tail_call (closure, vals, [ ("self", Instance i) ], span))
+                          (Tail_call
+                             (closure, vals, [ ("self", Instance i) ], span))
                     | None ->
                         ignore (call_method_value env span base mname args))
                 | _ -> ignore (call_method_value env span base mname args)))
@@ -6392,7 +6409,8 @@ and compile_stmt d scope ~tail s : scode =
                     | Some closure ->
                         let vals = args.ma_named env in
                         raise
-                          (Tail_call (closure, vals, [ ("self", Instance i) ], span))
+                          (Tail_call
+                             (closure, vals, [ ("self", Instance i) ], span))
                     | None ->
                         raise
                           (Return_signal
@@ -6718,7 +6736,8 @@ and eval_stmt ?(tail = false) env s =
                         (arg_name, eval_expr env arg_value))
                       arg_exprs
                   in
-                  raise (Tail_call (closure, args, [ ("self", Instance i) ], span))
+                  raise
+                    (Tail_call (closure, args, [ ("self", Instance i) ], span))
               | None ->
                   ignore
                     (call_method_value env span base mname
@@ -6829,7 +6848,8 @@ and eval_stmt ?(tail = false) env s =
                         (arg_name, eval_expr env arg_value))
                       arg_exprs
                   in
-                  raise (Tail_call (closure, args, [ ("self", Instance i) ], span))
+                  raise
+                    (Tail_call (closure, args, [ ("self", Instance i) ], span))
               | None ->
                   raise
                     (Return_signal

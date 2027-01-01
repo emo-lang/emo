@@ -50,7 +50,8 @@ type env = {
       (* every function's parameter types and result: call sites
          convert arguments and the result between the callee's
          declared regime and the use site's *)
-  structs : (string, Emo_ir.struct_) Hashtbl.t; (* mangled struct name → its IR *)
+  structs : (string, Emo_ir.struct_) Hashtbl.t;
+      (* mangled struct name → its IR *)
   ifaces : (string, (string * int) list) Hashtbl.t;
       (* interface name → its method name/arity contract *)
   fields : (string, string list) Hashtbl.t;
@@ -264,8 +265,7 @@ let c_type (t : Emo_check.t) : string option =
       Some "int64_t"
   | Emo_check.String -> Some "emo_value"
   | Emo_check.Unknown | Emo_check.AnyType | Emo_check.BlockType
-  | Emo_check.TypedBlockType _
-  | Emo_check.TupleType _ | Emo_check.ArrayType _
+  | Emo_check.TypedBlockType _ | Emo_check.TupleType _ | Emo_check.ArrayType _
   | Emo_check.MapType _ | Emo_check.BoxType _ | Emo_check.AtomicType _
   | Emo_check.ListType _ | Emo_check.BuilderType _ | Emo_check.StructType _
   | Emo_check.ClassType _ | Emo_check.OptionalType _ | Emo_check.PNone
@@ -285,8 +285,7 @@ let c_type (t : Emo_check.t) : string option =
 let is_dyn (t : Emo_check.t) : bool =
   match t with
   | Emo_check.Unknown | Emo_check.AnyType | Emo_check.BlockType
-  | Emo_check.TypedBlockType _
-  | Emo_check.String | Emo_check.TupleType _
+  | Emo_check.TypedBlockType _ | Emo_check.String | Emo_check.TupleType _
   | Emo_check.ArrayType _ | Emo_check.MapType _ | Emo_check.BoxType _
   | Emo_check.AtomicType _ | Emo_check.ListType _ | Emo_check.BuilderType _
   | Emo_check.StructType _ | Emo_check.ClassType _ | Emo_check.OptionalType _
@@ -314,8 +313,7 @@ let dummy_value (t : Emo_check.t) : string =
   | Emo_check.Bool -> "false"
   | Emo_check.Void -> "emo_vvoid()"
   | Emo_check.Unknown | Emo_check.AnyType | Emo_check.BlockType
-  | Emo_check.TypedBlockType _
-  | Emo_check.String | Emo_check.TupleType _
+  | Emo_check.TypedBlockType _ | Emo_check.String | Emo_check.TupleType _
   | Emo_check.ArrayType _ | Emo_check.MapType _ | Emo_check.BoxType _
   | Emo_check.ListType _ | Emo_check.BuilderType _ | Emo_check.StructType _
   | Emo_check.ClassType _ | Emo_check.OptionalType _ | Emo_check.PNone
@@ -461,8 +459,7 @@ let shape_make_name env (t : Emo_check.t) : string =
 let may_own (t : Emo_check.t) : bool =
   match t with
   | Emo_check.Unknown | Emo_check.AnyType | Emo_check.BlockType
-  | Emo_check.TypedBlockType _
-  | Emo_check.String | Emo_check.TupleType _
+  | Emo_check.TypedBlockType _ | Emo_check.String | Emo_check.TupleType _
   | Emo_check.ArrayType _ | Emo_check.MapType _ | Emo_check.BoxType _
   | Emo_check.AtomicType _ | Emo_check.ListType _ | Emo_check.BuilderType _
   | Emo_check.StructType _ | Emo_check.InterfaceType _ | Emo_check.EnumType _
@@ -927,8 +924,7 @@ and foreign_call env (use_ty : Emo_check.t) (f : Emo_ir.func)
          emitter's own guard *)
       refuse "a struct-typed foreign return"
   | Emo_check.Void ->
-      if is_dyn use_ty then
-        Printf.sprintf "((void)(%s), emo_vvoid())" call
+      if is_dyn use_ty then Printf.sprintf "((void)(%s), emo_vvoid())" call
       else call
   | _ ->
       if f.Emo_ir.fresult = Emo_check.String then
@@ -1036,8 +1032,7 @@ and emit_expr env (e : Emo_ir.expr) : string =
       refuse "halt in a value position"
   | Builtin { name = "println"; args } -> println_code env args
   | Builtin { name = "printf"; args } -> emit_printf env args
-  | Builtin { name = "fence"; _ } ->
-      "((void)emo_atomic_fence(), emo_vvoid())"
+  | Builtin { name = "fence"; _ } -> "((void)emo_atomic_fence(), emo_vvoid())"
   | Builtin { name; args } when gc_heap_door name -> (
       (* the GC heap's doors: the Int64 and Float64 lanes answer
          native, wrapped when the use site wants the dynamic word;
@@ -1727,8 +1722,8 @@ and emit_method env (result_ty : Emo_check.t) (self_ : Emo_ir.expr)
           | _ -> refuse (Printf.sprintf "the String method `%s`" name))
       | _, _
         when match self_.Emo_ir.ety with
-             | Emo_check.Unknown | Emo_check.Void when is_dyn result_ty || true
-               ->
+             | (Emo_check.Unknown | Emo_check.Void)
+               when is_dyn result_ty || true ->
                  true
              | _ -> false ->
           (* An Unknown receiver: the checker loses the static type at
@@ -1753,8 +1748,8 @@ and emit_method env (result_ty : Emo_check.t) (self_ : Emo_ir.expr)
           (* an instance method: direct on a struct-typed receiver, through
          the vtable's thunk otherwise (interfaces, Unknown) *)
           match self_.Emo_ir.ety with
-          | Emo_check.StructType (display, _)
-          | Emo_check.ClassType (display, _) -> (
+          | Emo_check.StructType (display, _) | Emo_check.ClassType (display, _)
+            -> (
               match Hashtbl.find_opt env.structs display with
               | Some c -> (
                   (* The IR carries the plain mangled name; the C
@@ -1845,8 +1840,7 @@ and field_index_opt env (obj : Emo_ir.expr) (name : string) : int option =
   | Some cname -> (
       match Hashtbl.find_opt env.fields cname with
       | None -> None
-      | Some fields ->
-          List.find_index (fun f -> String.equal f name) fields)
+      | Some fields -> List.find_index (fun f -> String.equal f name) fields)
 
 and field_index env (obj : Emo_ir.expr) (name : string) : int =
   let cname = field_struct env obj in
@@ -2586,8 +2580,7 @@ and println_code env (args : Emo_ir.expr list) : string =
                 (wrap_owned Emo_check.Unknown (box_code arg e.Emo_ir.ety))
           | t ->
               refuse
-                (Printf.sprintf "println of `%s` values"
-                   (Emo_check.to_string t))
+                (Printf.sprintf "println of `%s` values" (Emo_check.to_string t))
       in
       Printf.sprintf "((void)(%s), emo_vvoid())" call
   | _ -> refuse "println with more than one argument"
@@ -3141,14 +3134,16 @@ and emit_stmt env (s : Emo_ir.stmt) : unit =
               match e.Emo_ir.desc with
               | Call { args; _ } -> emit_tail_rebind env callee args
               | _ -> assert false)
-          | None -> (
-              (* every exit releases the body's owned bindings, drains
+          | None ->
+              if
+                (* every exit releases the body's owned bindings, drains
                  the statement's pool, and closes the frame's autorelease
                  pool — the frame gives nothing back but the result. A
                  Void body's return is a dynamic word like every other:
                  the lowerer's closure tail call carries the callee's
                  answer, and a bare return carries the Void value. *)
-              if is_dyn env.fresult then begin
+                is_dyn env.fresult
+              then begin
                 put env "  emo_value __ret = emo_retain(%s);\n" (as_dyn env e);
                 unwind ();
                 put env "  return __ret;\n"
@@ -3158,7 +3153,7 @@ and emit_stmt env (s : Emo_ir.stmt) : unit =
                 put env "  __result = %s;\n" value;
                 unwind ();
                 put env "  return __result;\n"
-              end)))
+              end))
   | While { cond; body; _ } ->
       let c = emit_expr env cond in
       let c =
@@ -3692,7 +3687,8 @@ let rec emit_const_thunk env0 (f : Emo_ir.func) : unit =
    rebind, and every exit releases the body's owned bindings. [fstruct]
    makes `self` resolve fields when emitting a method. A const thunk
    (a zero-param def named in [pconsts]) memoizes instead. *)
-and emit_single env0 ?(fstruct : string option = None) (f : Emo_ir.func) : unit =
+and emit_single env0 ?(fstruct : string option = None) (f : Emo_ir.func) : unit
+    =
   if
     fstruct = None && f.Emo_ir.fparams = []
     && List.mem f.Emo_ir.fname !const_thunks
@@ -3898,8 +3894,11 @@ let emit_cluster env0 (index : int) (members : Emo_ir.func list) : unit =
     members;
   put env0 "  emo_drain();\n  emo_pool_exit();\n";
   if ret = "void" then put env0 "  return;\n"
-  else if List.exists (fun (m : Emo_ir.func) -> m.Emo_ir.fresult = Emo_check.Void) members then
-    put env0 "  return emo_vvoid();\n"
+  else if
+    List.exists
+      (fun (m : Emo_ir.func) -> m.Emo_ir.fresult = Emo_check.Void)
+      members
+  then put env0 "  return emo_vvoid();\n"
   else if dyn_ret then put env0 "  return (emo_value)0;\n"
   else put env0 "  return __result;\n";
   put env0 "}\n\n"
@@ -3989,8 +3988,7 @@ let emit_thunk env0 (c : Emo_ir.struct_) (m : Emo_ir.func) : unit =
       (String.concat ", " arg_code)
   in
   let result =
-    if is_dyn m.Emo_ir.fresult then call
-    else box_code call m.Emo_ir.fresult
+    if is_dyn m.Emo_ir.fresult then call else box_code call m.Emo_ir.fresult
   in
   put env0 "  return %s;\n}\n\n" result
 
@@ -4674,9 +4672,7 @@ let emit (program : Emo_ir.program) : string * string * bool =
         (fun (m : Emo_ir.func) ->
           let n = String.length c.Emo_ir.cname + 2 in
           let stripped =
-            if
-              String.starts_with ~prefix:(c.Emo_ir.cname ^ "__")
-                m.Emo_ir.fname
+            if String.starts_with ~prefix:(c.Emo_ir.cname ^ "__") m.Emo_ir.fname
             then String.sub m.Emo_ir.fname n (String.length m.Emo_ir.fname - n)
             else m.Emo_ir.fname
           in
@@ -4703,16 +4699,14 @@ let emit (program : Emo_ir.program) : string * string * bool =
       put env0 "static const char *const vt_%s_fields[] = {%s};\n"
         c.Emo_ir.cname
         (String.concat ", " (List.map c_string fs));
-    put env0
-      "static const emo_vtable vt_%s = { %s, %d, %s, %d, %s, %s };\n\n"
+    put env0 "static const emo_vtable vt_%s = { %s, %d, %s, %d, %s, %s };\n\n"
       c.Emo_ir.cname
       (c_string c.Emo_ir.cdisplay)
       (List.length methods)
       (if methods = [] then "NULL"
        else Printf.sprintf "vt_%s_methods" c.Emo_ir.cname)
       (List.length fs)
-      (if fs = [] then "NULL"
-       else Printf.sprintf "vt_%s_fields" c.Emo_ir.cname)
+      (if fs = [] then "NULL" else Printf.sprintf "vt_%s_fields" c.Emo_ir.cname)
       (if is_class then "true" else "false")
   in
   List.iter (emit_vtable false) program.pstructs;

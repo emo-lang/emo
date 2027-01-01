@@ -620,13 +620,18 @@ let first_sentence_zh (markdown : string) : string =
     | l :: rest when blank l -> List.rev acc
     | l :: rest -> until_blank (l :: acc) rest
   in
-  let text = inline (String.concat " " (until_blank [] (skip (lines markdown)))) in
+  let text =
+    inline (String.concat " " (until_blank [] (skip (lines markdown))))
+  in
   let stop = ref (String.length text) in
   let n = String.length text in
   let found = ref false in
   for i = 0 to n - 3 do
-    if (not !found) && text.[i] = '\xe3' && text.[i + 1] = '\x80'
-       && text.[i + 2] = '\x82'
+    if
+      (not !found)
+      && text.[i] = '\xe3'
+      && text.[i + 1] = '\x80'
+      && text.[i + 2] = '\x82'
     then begin
       found := true;
       stop := i
@@ -786,7 +791,7 @@ let list_page ?(zh = false) () =
     (reflow ~first:indent ~rest:indent
        [
          (if zh then "emo man — 按中文摘要列出编译器内嵌的手册页"
-         else "emo man — read the manual pages the binary carries");
+          else "emo man — read the manual pages the binary carries");
        ]);
   emit b "";
   emit b "SYNOPSIS";
@@ -799,27 +804,32 @@ let list_page ?(zh = false) () =
     (reflow ~first:indent ~rest:indent
        [
          (if zh then
-           "本列表列出编译器内嵌的手册页及其 docs/zh-CN 中文译文摘要。页名与英文手册完全一致（区分大小写）。加 --cn 并给页名（如 emo man plot_guide --cn）时，中文页面在终端上按 man 页排版，在管道中原样输出中文 Markdown；某页没有中文译文时报错退出 65，不静默回退英文。"
-         else
-           "The binary carries its own manual on three shelves: a reference page \
-            for every package of the bundled standard library, the language's \
-            introduction pages, and one page for each of its core structures. \
-            Without one, the pages it carries are listed; with one, that page \
-            is laid out for a terminal, and a piped run prints it as the \
-            markdown it is written in. `--cn` reads a page's Chinese mirror \
-            from docs/zh-CN the same way, or lists pages with Chinese summaries.");
+            "本列表列出编译器内嵌的手册页及其 docs/zh-CN 中文译文摘要。页名与英文手册完全一致（区分大小写）。加 --cn \
+             并给页名（如 emo man plot_guide --cn）时，中文页面在终端上按 man 页排版，在管道中原样输出中文 \
+             Markdown；某页没有中文译文时报错退出 65，不静默回退英文。"
+          else
+            "The binary carries its own manual on three shelves: a reference \
+             page for every package of the bundled standard library, the \
+             language's introduction pages, and one page for each of its core \
+             structures. Without one, the pages it carries are listed; with \
+             one, that page is laid out for a terminal, and a piped run prints \
+             it as the markdown it is written in. `--cn` reads a page's \
+             Chinese mirror from docs/zh-CN the same way, or lists pages with \
+             Chinese summaries.");
        ]);
   emit b "";
   List.iter (emit b)
     (reflow ~first:indent ~rest:indent
        [
          (if zh then
-           "页名按列表所示精确书写：包名小写（如 emo man bytes --cn），核心结构按类型拼写（如 emo man Bytes --cn；emo man string 无条目，emo man String 才有）。"
-         else
-           "A page is asked for by the name the listing shows, exactly: a \
-            package in lowercase (emo man bytes), a core structure as its type \
-            is spelled (emo man Bytes). A structure's page is not read by its \
-            file's name — emo man string has no entry, emo man String does.");
+            "页名按列表所示精确书写：包名小写（如 emo man bytes --cn），核心结构按类型拼写（如 emo man Bytes \
+             --cn；emo man string 无条目，emo man String 才有）。"
+          else
+            "A page is asked for by the name the listing shows, exactly: a \
+             package in lowercase (emo man bytes), a core structure as its \
+             type is spelled (emo man Bytes). A structure's page is not read \
+             by its file's name — emo man string has no entry, emo man String \
+             does.");
        ]);
   List.iter
     (fun (title, shelf) ->
@@ -932,9 +942,10 @@ let run ?(zh = false) (arg : string option) : int =
             | Some page -> serve ~zh:true page
             | None ->
                 prerr_endline
-                  (Printf.sprintf
-                     "emo man: no Chinese translation for `%s`" name);
+                  (Printf.sprintf "emo man: no Chinese translation for `%s`"
+                     name);
                 prerr_endline
-                  ("Run `emo man " ^ name ^ "` without `--cn` for the English page.");
+                  ("Run `emo man " ^ name
+                 ^ "` without `--cn` for the English page.");
                 65)
           else serve ~zh:false base)

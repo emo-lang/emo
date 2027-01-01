@@ -172,7 +172,8 @@ let syntax_member_items : item list =
     m "self_expr" "self_expr() -> Syntax — the self expression";
     m "member" "member(obj, name) -> Syntax — a member read";
     m "with_methods"
-      "with_methods(cls, methods) -> Syntax — the struct or class tree, methods attached";
+      "with_methods(cls, methods) -> Syntax — the struct or class tree, \
+       methods attached";
     m "bin_and" "bin_and(a, b) -> Syntax — a && expression";
     m "bin_eq" "bin_eq(a, b) -> Syntax — an == expression";
   ]
@@ -739,8 +740,7 @@ let member_items (ix : Ix.t) (items : Emo_ast.item list) (text : string)
     let container = Resolve.resolve_container ix items ~file offset segments in
     let new_item =
       match container with
-      | Some s
-        when s.Ix.kind = Ix.Kind.struct_ || s.Ix.kind = Ix.Kind.class_ ->
+      | Some s when s.Ix.kind = Ix.Kind.struct_ || s.Ix.kind = Ix.Kind.class_ ->
           [
             make ~label:"new" ~kind:Ix.Kind.constructor
               ~detail:("new " ^ s.Ix.name) ~insert_text:"new()"

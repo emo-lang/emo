@@ -3004,7 +3004,10 @@ case proxy_client.connect("127.0.0.1", origin.port(), "/direct", 5.0) {
         in
         Alcotest.(check string)
           "output"
-          "proxy saw CONNECT\necho: url over proxy\nproxy saw CONNECT\necho: connect over proxy\n"
+          "proxy saw CONNECT\n\
+           echo: url over proxy\n\
+           proxy saw CONNECT\n\
+           echo: connect over proxy\n"
           output);
     tc "websocket connect_url through with_proxy tunnels wss inside TLS"
       (fun () ->
@@ -3117,12 +3120,17 @@ def ws_proxy_loop(listener TcpListener) Int64 {
         in
         let source =
           Printf.sprintf
-            "import \"net\"\nimport \"websocket\"\n\n%s\n\
-             const (R.ok, origin) = net.listen_tls(\"127.0.0.1\", 0, \"%s\", \"%s\")\n\
+            "import \"net\"\n\
+             import \"websocket\"\n\n\
+             %s\n\
+             const (R.ok, origin) = net.listen_tls(\"127.0.0.1\", 0, \"%s\", \
+             \"%s\")\n\
              do ws_origin_loop(origin)\n\
              const (R.ok, proxy_listener) = net.listen(\"127.0.0.1\", 0)\n\
              do ws_proxy_loop(proxy_listener)\n\
-             case websocket.with_proxy(\"127.0.0.1\", proxy_listener.port()).connect_url(\"wss://localhost:\" + origin.port().to_string() + \"/ws/v5/public\", 5.0) {\n\
+             case websocket.with_proxy(\"127.0.0.1\", \
+             proxy_listener.port()).connect_url(\"wss://localhost:\" + \
+             origin.port().to_string() + \"/ws/v5/public\", 5.0) {\n\
              (R.error, why) then { println(\"wss failed: ${why}\") }\n\
              (R.ok, ws) then {\n\
              case ws.send_text(\"wss tunneled\") {\n\
@@ -3137,7 +3145,8 @@ def ws_proxy_loop(listener TcpListener) Int64 {
              ws.close()\n\
              }\n\
              }\n"
-            ws_origins (fixture "tls-server-cert.pem")
+            ws_origins
+            (fixture "tls-server-cert.pem")
             (fixture "tls-server-key.pem")
         in
         let entry =
@@ -3152,8 +3161,7 @@ def ws_proxy_loop(listener TcpListener) Int64 {
             ~finally:(fun () ->
               match previous_ca with
               | Some v -> Unix.putenv "SSL_CERT_FILE" v
-              | None -> (
-                  try Unix.putenv "SSL_CERT_FILE" "" with _ -> ()))
+              | None -> ( try Unix.putenv "SSL_CERT_FILE" "" with _ -> ()))
             (fun () ->
               capture_output (fun () ->
                   match
@@ -3175,8 +3183,8 @@ def ws_proxy_loop(listener TcpListener) Int64 {
                                   d.Emo_support.Diagnostic.message)
                               ds))))
         in
-        Alcotest.(check string) "output"
-          "proxy saw CONNECT\necho: wss tunneled\n" output);
+        Alcotest.(check string)
+          "output" "proxy saw CONNECT\necho: wss tunneled\n" output);
     tc "websocket with_proxy validates its route and CONNECT refusals"
       (fun () ->
         use_workspace_registry () |> ignore;
@@ -4601,8 +4609,7 @@ println("ok")
           [
             ( "const m = Map.new()\nm.set(1, \"a\")\njson.encode(m)",
               "json: a map key must be a String to encode" );
-            ( "json.encode(Bytes.new(2))",
-              "json: this value cannot be encoded" );
+            ("json.encode(Bytes.new(2))", "json: this value cannot be encoded");
             ( "var m Map = Map.new()\nm.set(\"self\", m)\njson.encode(m)",
               "json: a value nests past 64 levels to encode" );
           ]
@@ -4623,15 +4630,16 @@ println("ok")
             with
             | _ -> Alcotest.fail ("expected raise for " ^ fragment)
             | exception Emo_project.Static_errors ds ->
-                Alcotest.(check bool) fragment true
+                Alcotest.(check bool)
+                  fragment true
                   (List.exists
                      (fun (d : Emo_support.Diagnostic.t) ->
                        contains_substring d.message fragment)
                      ds)
             | exception Emo_eval.Error d ->
-                Alcotest.(check bool) fragment true
-                  (contains_substring
-                     d.Emo_support.Diagnostic.message fragment))
+                Alcotest.(check bool)
+                  fragment true
+                  (contains_substring d.Emo_support.Diagnostic.message fragment))
           cases);
     tc "json values support string and integer indexing" (fun () ->
         use_workspace_registry () |> ignore;
@@ -4650,14 +4658,16 @@ println("ok")
         let entry_for src =
           with_project
             [
-              ("package.emo", manifest);
-              ("main.emo", "import \"json\"\n" ^ src);
+              ("package.emo", manifest); ("main.emo", "import \"json\"\n" ^ src);
             ]
             "main.emo"
         in
         let positive_entry =
           entry_for
-            "const (R.ok, doc) = json.decode(\"{\\\"name\\\":\\\"okx\\\",\\\"tags\\\":[\\\"a\\\",\\\"b\\\"]}\")\nprintln(doc[\"name\"].as_string())\nprintln(doc[\"tags\"][1].as_string())"
+            "const (R.ok, doc) = \
+             json.decode(\"{\\\"name\\\":\\\"okx\\\",\\\"tags\\\":[\\\"a\\\",\\\"b\\\"]}\")\n\
+             println(doc[\"name\"].as_string())\n\
+             println(doc[\"tags\"][1].as_string())"
         in
         let positive =
           capture_output (fun () ->
@@ -4667,11 +4677,17 @@ println("ok")
         Alcotest.(check string) "indexed output" "okx\nb\n" positive;
         let cases =
           [
-            ("const (R.ok, d) = json.decode(\"{\\\"a\\\":1}\")\nprintln(d[\"b\"])", "json: no key `b` in object");
-            ("const (R.ok, d) = json.decode(\"[1]\")\nprintln(d[5])", "index 5 is out of bounds");
-            ("const (R.ok, d) = json.decode(\"[1]\")\nprintln(d[\"x\"])", "json: an array index must be an Int64");
-            ("const (R.ok, d) = json.decode(\"{\\\"a\\\":1}\")\nprintln(d[0])", "json: an object key must be a String");
-            ("const (R.ok, d) = json.decode(\"1\")\nprintln(d[0])", "json: expected an object or an array, got an integer");
+            ( "const (R.ok, d) = json.decode(\"{\\\"a\\\":1}\")\n\
+               println(d[\"b\"])",
+              "json: no key `b` in object" );
+            ( "const (R.ok, d) = json.decode(\"[1]\")\nprintln(d[5])",
+              "index 5 is out of bounds" );
+            ( "const (R.ok, d) = json.decode(\"[1]\")\nprintln(d[\"x\"])",
+              "json: an array index must be an Int64" );
+            ( "const (R.ok, d) = json.decode(\"{\\\"a\\\":1}\")\nprintln(d[0])",
+              "json: an object key must be a String" );
+            ( "const (R.ok, d) = json.decode(\"1\")\nprintln(d[0])",
+              "json: expected an object or an array, got an integer" );
           ]
         in
         List.iter
@@ -4723,7 +4739,8 @@ println(push.get("data").has("event"))
         in
         let entry =
           with_project
-            [ ("package.emo", manifest); ("main.emo", source) ] "main.emo"
+            [ ("package.emo", manifest); ("main.emo", source) ]
+            "main.emo"
         in
         let output =
           capture_output (fun () ->
@@ -4731,9 +4748,7 @@ println(push.get("data").has("event"))
                 ~sched:Emo_project.Own ())
         in
         Alcotest.(check string)
-          "output"
-          "true\nfalse\n41\nfalse\nfalse\n"
-          output);
+          "output" "true\nfalse\n41\nfalse\nfalse\n" output);
   ]
 
 let ffi_tests =
@@ -5986,9 +6001,8 @@ let bootstrap_tests =
         bootstrap_example
           (Filename.concat (examples_dir ()) "shop")
           "shop" "main.emo");
-    tc
-      "shared_eq_macro_demo compiles to a binary with the interpreter's \
-       output" (fun () ->
+    tc "shared_eq_macro_demo compiles to a binary with the interpreter's output"
+      (fun () ->
         bootstrap_example
           (Filename.concat (examples_dir ()) "shared_eq_macro_demo")
           "shared_eq_macro_demo" "main.emo");

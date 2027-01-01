@@ -263,35 +263,42 @@ const s String = d["k"]
 println(read(d))
 |}
         in
-        if List.length ok <> 0 then
-          Alcotest.fail ("codes: " ^ codes_dump ok);
+        if List.length ok <> 0 then Alcotest.fail ("codes: " ^ codes_dump ok);
         let ret_bad =
           check
-            "struct D {\n  def at(k String) String { return k }\n}\nconst n Int64 = D.new()[\"x\"]"
+            "struct D {\n\
+            \  def at(k String) String { return k }\n\
+             }\n\
+             const n Int64 = D.new()[\"x\"]"
         in
-        Alcotest.(check bool) "return type checked" true (has_code ret_bad "E4004"));
+        Alcotest.(check bool)
+          "return type checked" true (has_code ret_bad "E4004"));
     tc "at-method indexing refuses bad keys and non-indexables" (fun () ->
         let bad_key =
           check
-            "struct D {\n  def at(k String) String { return k }\n}\nprintln(D.new()[0])"
+            "struct D {\n\
+            \  def at(k String) String { return k }\n\
+             }\n\
+             println(D.new()[0])"
         in
         Alcotest.(check bool) "bad key type" true (has_code bad_key "E4004");
-        let no_at =
-          check "struct Plain {}\nprintln(Plain.new()[0])"
-        in
+        let no_at = check "struct Plain {}\nprintln(Plain.new()[0])" in
         Alcotest.(check bool) "no at method" true (has_code no_at "E4004");
         let map_idx = check "const m = { \"a\": 1 }\nprintln(m[\"a\"])" in
         Alcotest.(check string)
-          "map keeps its own error"
-          "a Map does not support indexing; use `get`"
-          (match map_idx with
-          | d :: _ -> d.Diagnostic.message
-          | [] -> "");
+          "map keeps its own error" "a Map does not support indexing; use `get`"
+          (match map_idx with d :: _ -> d.Diagnostic.message | [] -> "");
         let assign_bad =
           check
-            "struct D {\n  def at(k Int64) String { return \"x\" }\n}\nvar d = D.new()\nd[0] = \"y\""
+            "struct D {\n\
+            \  def at(k Int64) String { return \"x\" }\n\
+             }\n\
+             var d = D.new()\n\
+             d[0] = \"y\""
         in
-        Alcotest.(check bool) "index assign refused" true (has_code assign_bad "E4004"));
+        Alcotest.(check bool)
+          "index assign refused" true
+          (has_code assign_bad "E4004"));
     tc "indexing a function asks for the call" (fun () ->
         let diagnostics =
           check {|def f() Array[String] {
@@ -676,7 +683,8 @@ foreign def stretch(x Float64) Float64 = "stretch"|}
                "the foreign def `stretch` is defined twice in this module — \
                 the def at test.emo:1:1 came first")
         then Alcotest.fail ("unexpected message: " ^ first.Diagnostic.message));
-    tc "a top-level def and a struct method of one name stay distinct" (fun () ->
+    tc "a top-level def and a struct method of one name stay distinct"
+      (fun () ->
         let diagnostics =
           check
             {|struct Crate {
@@ -2750,15 +2758,14 @@ let cross_module_tests =
     tc "a dotted arrow parameter type must exist in its module" (fun () ->
         let check_ws lib_src ws_src =
           let u_lib =
-            ( [ "lib" ],
-              Emo_parser.parse_program ~file:"lib.emo" ~source:lib_src )
+            ([ "lib" ], Emo_parser.parse_program ~file:"lib.emo" ~source:lib_src)
           in
           let u_ws =
-            ( [ "ws" ], Emo_parser.parse_program ~file:"ws.emo" ~source:ws_src )
+            ([ "ws" ], Emo_parser.parse_program ~file:"ws.emo" ~source:ws_src)
           in
           let program, _ =
-            Emo_check.preregister_types ~packages:[] ~package_deps:[] ~aliases:[]
-              ~units:[ u_lib; u_ws ]
+            Emo_check.preregister_types ~packages:[] ~package_deps:[]
+              ~aliases:[] ~units:[ u_lib; u_ws ]
           in
           Emo_check.check_module ~modules:[ [ "lib" ]; [ "ws" ] ]
             ~current:[ "ws" ] ~program (snd u_ws)
@@ -2766,28 +2773,45 @@ let cross_module_tests =
         let lib_int = "enum Num { one }\ndef helper() Int64 { return 1 }\n" in
         let bad_diags, bad_refs, _ =
           check_ws lib_int
-            "struct Boxer {\n  def f() Int64 {\n    return [1].map() -> (item lib.Coin) { return 1 }.length()\n  }\n}"
+            "struct Boxer {\n\
+            \  def f() Int64 {\n\
+            \    return [1].map() -> (item lib.Coin) { return 1 }.length()\n\
+            \  }\n\
+             }"
         in
         if not (has_code bad_diags "E4005") then
           Alcotest.fail ("expected E4005, got: " ^ codes_dump bad_diags);
-        Alcotest.(check string) "names bad type" "unknown type `lib.Coin`"
+        Alcotest.(check string)
+          "names bad type" "unknown type `lib.Coin`"
           (message_of bad_diags "E4005");
-        Alcotest.(check int) "no phantom dependency edge" 0
+        Alcotest.(check int)
+          "no phantom dependency edge" 0
           (List.length (List.filter (fun r -> r = [ "lib" ]) bad_refs));
         let bare_diags, _, _ =
           check_ws lib_int
-            "struct Boxer {\n  def f() Int64 {\n    return [1].map() -> (item ExternalCb) { return 1 }.length()\n  }\n}"
+            "struct Boxer {\n\
+            \  def f() Int64 {\n\
+            \    return [1].map() -> (item ExternalCb) { return 1 }.length()\n\
+            \  }\n\
+             }"
         in
-        Alcotest.(check int) "bare external callback type stays lenient" 0
-          (List.length bare_diags);
+        Alcotest.(check int)
+          "bare external callback type stays lenient" 0 (List.length bare_diags);
         let good_diags, good_refs, _ =
           check_ws lib_int
-            "struct Boxer {\n  def f() Int64 {\n    return [lib.Num.one].map() -> (item lib.Num) { return 1 }.length()\n  }\n}"
+            "struct Boxer {\n\
+            \  def f() Int64 {\n\
+            \    return [lib.Num.one].map() -> (item lib.Num) { return 1 \
+             }.length()\n\
+            \  }\n\
+             }"
         in
         if good_diags <> [] then
           Alcotest.fail
-            ("expected clean qualified arrow type, got: " ^ codes_dump good_diags);
-        Alcotest.(check bool) "real type reference records module edge" true
+            ("expected clean qualified arrow type, got: "
+           ^ codes_dump good_diags);
+        Alcotest.(check bool)
+          "real type reference records module edge" true
           (List.exists (fun r -> r = [ "lib" ]) good_refs));
     tc "a type declaration names another module's type" (fun () ->
         let diagnostics =
@@ -3019,9 +3043,7 @@ emo Math {
     tc "a qualified call of a non-callable const is refused" (fun () ->
         List.iter
           (fun source ->
-            let diagnostics =
-              check_program [ ("lib", lib); ("app", source) ]
-            in
+            let diagnostics = check_program [ ("lib", lib); ("app", source) ] in
             Alcotest.(check int) "count" 1 (List.length diagnostics);
             Alcotest.(check string)
               "message" "Int64 is not callable"
@@ -3029,14 +3051,11 @@ emo Math {
           [ "println(lib.answer())"; "println(lib.counter())" ]);
     tc "a qualified call of a callable const checks its signature" (fun () ->
         let ok =
-          check_program
-            [ ("lib", lib); ("app", "println(lib.twice(21))") ]
+          check_program [ ("lib", lib); ("app", "println(lib.twice(21))") ]
         in
-        if List.length ok > 0 then
-          Alcotest.fail ("codes: " ^ codes_dump ok);
+        if List.length ok > 0 then Alcotest.fail ("codes: " ^ codes_dump ok);
         let bad_arg =
-          check_program
-            [ ("lib", lib); ("app", "println(lib.twice(\"x\"))") ]
+          check_program [ ("lib", lib); ("app", "println(lib.twice(\"x\"))") ]
         in
         Alcotest.(check bool) "E4004" true (has_code bad_arg "E4004");
         let bad_arity =
@@ -5335,8 +5354,8 @@ println(read(Cell.new("a")))|})
           "message" "argument `s` expects IntSource, got Cell[String]"
           (message_of diagnostics "E4004"));
     tc
-      "inside the struct the parameter's value is stored, compared, and read as \
-       a String" (fun () ->
+      "inside the struct the parameter's value is stored, compared, and read \
+       as a String" (fun () ->
         let diagnostics =
           check
             {|struct Holder[T] {
@@ -5489,8 +5508,7 @@ def f(v Any) String {
         in
         Alcotest.(check int) "count" 1 (List.length diagnostics);
         Alcotest.(check string)
-          "message"
-          "argument `s` expects String, got Any"
+          "message" "argument `s` expects String, got Any"
           (message_of diagnostics "E4004"));
     tc "operations on Any are refused until is narrows it" (fun () ->
         let diagnostics =
@@ -5595,8 +5613,7 @@ const a Array[Any] = [any(1), "two"]|}
         Alcotest.(check bool) "E4035" true (has_code param "E4035"));
     tc "is has no Any target" (fun () ->
         let diagnostics =
-          check
-            {|def f(v Any) {
+          check {|def f(v Any) {
   if v.is(Any) {
     println("x")
   }
@@ -5651,8 +5668,7 @@ println(apply(7, 1))|}
         in
         Alcotest.(check int) "one" 1 (List.length bad);
         Alcotest.(check string)
-          "message"
-          "argument `f` expects Block, got Int64"
+          "message" "argument `f` expects Block, got Int64"
           (message_of bad "E4004"));
     tc "a Block value refuses every non-callback use" (fun () ->
         let diagnostics =
@@ -5671,19 +5687,15 @@ println(apply(7, 1))|}
     tc "a Block value is accepted into Any and refused where a value is due"
       (fun () ->
         let ok =
-          check
-            {|def f(g Block) Any {
+          check {|def f(g Block) Any {
   const x Any = g
   return g
 }|}
         in
         Alcotest.(check int) "count" 0 (List.length ok);
-        let bad =
-          check
-            {|def f(v Any) Block {
+        let bad = check {|def f(v Any) Block {
   return v
-}|}
-        in
+}|} in
         Alcotest.(check bool) "E4008" true (has_code bad "E4008"));
     tc "is and equality and to_string are not callback uses" (fun () ->
         let diagnostics =
@@ -5701,7 +5713,8 @@ println(apply(7, 1))|}
         Alcotest.(check bool) "E4004" true (has_code diagnostics "E4004"));
     tc "a Block annotation holds a callback only" (fun () ->
         let bad = check "const g Block = 1" in
-        Alcotest.(check bool) "E4004" true (has_code bad "E4004"));    tc "a typed Block signature checks callbacks and call results" (fun () ->
+        Alcotest.(check bool) "E4004" true (has_code bad "E4004"));
+    tc "a typed Block signature checks callbacks and call results" (fun () ->
         let ok =
           check
             {|enum Coin { btc }
@@ -5735,33 +5748,38 @@ const from_arr Int64 = cbs[0](4)
     tc "a typed Block refuses mismatched callbacks at the boundary" (fun () ->
         let arity_bad =
           check
-            "def take(fn Block[(Int64), Int64]) Int64 { return fn(1) }\ntake(-> (a Int64, b Int64) { return a })"
+            "def take(fn Block[(Int64), Int64]) Int64 { return fn(1) }\n\
+             take(-> (a Int64, b Int64) { return a })"
         in
         Alcotest.(check (list string))
           "arity codes" [ "E4004" ] (codes_of arity_bad);
         Alcotest.(check string)
           "arity message"
-          "argument `fn` expects Block[(Int64), Int64], got (a: Int64, b: Int64) -> Int64"
+          "argument `fn` expects Block[(Int64), Int64], got (a: Int64, b: \
+           Int64) -> Int64"
           (message_of arity_bad "E4004");
         let param_bad =
           check
-            "def take(fn Block[(Int64), Int64]) Int64 { return fn(1) }\ntake(-> (s String) { return 1 })"
+            "def take(fn Block[(Int64), Int64]) Int64 { return fn(1) }\n\
+             take(-> (s String) { return 1 })"
         in
         Alcotest.(check bool) "param code" true (has_code param_bad "E4004");
         let ret_bad =
           check
-            "def take(fn Block[(Int64), Int64]) Int64 { return fn(1) }\ntake(-> (n Int64) { return \"s\" })"
+            "def take(fn Block[(Int64), Int64]) Int64 { return fn(1) }\n\
+             take(-> (n Int64) { return \"s\" })"
         in
         Alcotest.(check bool) "return code" true (has_code ret_bad "E4004");
         let bare_in =
           check
-            "def take(fn Block[(Int64), Int64]) Int64 { return fn(1) }\ndef f(b Block) { take(b) }"
+            "def take(fn Block[(Int64), Int64]) Int64 { return fn(1) }\n\
+             def f(b Block) { take(b) }"
         in
-        Alcotest.(check bool) "bare Block refused" true (has_code bare_in "E4004"));
+        Alcotest.(check bool)
+          "bare Block refused" true (has_code bare_in "E4004"));
     tc "a typed Block parameter checks its calls strictly inside" (fun () ->
         let arg_bad =
-          check
-            "def take(fn Block[(Int64), Int64]) Int64 { return fn(\"s\") }"
+          check "def take(fn Block[(Int64), Int64]) Int64 { return fn(\"s\") }"
         in
         Alcotest.(check string)
           "arg message" "callback argument expects Int64, got String"
@@ -5771,32 +5789,34 @@ const from_arr Int64 = cbs[0](4)
         in
         Alcotest.(check bool) "arity inside" true (has_code count_bad "E4009");
         let named_bad =
-          check
-            "def take(fn Block[(Int64), Int64]) Int64 { return fn(x: 1) }"
+          check "def take(fn Block[(Int64), Int64]) Int64 { return fn(x: 1) }"
         in
         Alcotest.(check bool) "named refused" true (has_code named_bad "E4009");
         let ret_bad =
           check
-            "def take(fn Block[(Int64), Float64]) String {\n  const s String = fn(1)\n  return s\n}"
+            "def take(fn Block[(Int64), Float64]) String {\n\
+            \  const s String = fn(1)\n\
+            \  return s\n\
+             }"
         in
-        Alcotest.(check bool) "return type not Unknown" true
-          (has_code ret_bad "E4004");
+        Alcotest.(check bool)
+          "return type not Unknown" true (has_code ret_bad "E4004");
         let ops_bad =
-          check
-            "def f(g Block[(Int64), Int64]) Bool {\n  return g == g\n}"
+          check "def f(g Block[(Int64), Int64]) Bool {\n  return g == g\n}"
         in
         Alcotest.(check bool) "no equality" true (has_code ops_bad "E4004"));
     tc "a typed Block type application validates its arguments" (fun () ->
         let not_tuple =
           check "const f Block[Int64, Int64] = -> (n Int64) { return n }"
         in
-        Alcotest.(check bool) "first arg tuple required" true
+        Alcotest.(check bool)
+          "first arg tuple required" true
           (has_code not_tuple "E4005");
         let one_arg =
           check "const f Block[Int64] = -> (n Int64) { return n }"
         in
-        Alcotest.(check bool) "two type args required" true
-          (has_code one_arg "E4005"));
+        Alcotest.(check bool)
+          "two type args required" true (has_code one_arg "E4005"));
     tc "a generic struct method can hold a typed Block over T" (fun () ->
         let ok =
           check
@@ -5852,13 +5872,10 @@ p.x = 2|}
     tc "P is reserved and bare none is ordinary" (fun () ->
         let reserved = check "class P {\n  def init() {}\n}" in
         Alcotest.(check bool) "E4023" true (has_code reserved "E4023");
-        let ok =
-          check
-            {|def f() Int64 {
+        let ok = check {|def f() Int64 {
   const none = 1
   return none
-}|}
-        in
+}|} in
         Alcotest.(check int) "count" 0 (List.length ok));
     tc "optional class references narrow with is(Node)" (fun () ->
         let diagnostics =
@@ -5877,7 +5894,8 @@ def read(c Node?) Int64 {
 }|}
         in
         Alcotest.(check int) "count" 0 (List.length diagnostics));
-    tc "a class satisfies an interface and is refused across the C ABI" (fun () ->
+    tc "a class satisfies an interface and is refused across the C ABI"
+      (fun () ->
         let ok =
           check
             {|class Node {

@@ -194,7 +194,8 @@ let ident_tests =
     tc "every keyword lexes" (fun () ->
         let source =
           "def const var emo class struct interface enum if else for while \
-           break continue case when receive import return raise self do default"
+           break continue case when receive import return raise self do \
+           default"
         in
         let expected =
           [

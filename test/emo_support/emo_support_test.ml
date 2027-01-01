@@ -151,8 +151,8 @@ let renderer_tests =
           (contains_substring text "... 2 more frame(s) hidden"));
     tc "a lone called-from hint prints under the excerpt" (fun () ->
         let d =
-          diagnostic
-            ~hint:"called from `f` (test.emo:2:3)" Severity.Error "boom"
+          diagnostic ~hint:"called from `f` (test.emo:2:3)" Severity.Error
+            "boom"
         in
         let text = Render.render ~hint_limit:10 ~source d in
         let lines = String.split_on_char '\n' text in

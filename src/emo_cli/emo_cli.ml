@@ -76,8 +76,8 @@ let render_errors ~(color : bool) ~(error_limit : int)
   | _ ->
       let source = Sys.getcwd () in
       prerr_endline
-        (Emo_support.Render.render_all ~color ~hint_limit:20 ~limit:(Some error_limit)
-           ~source diagnostics)
+        (Emo_support.Render.render_all ~color ~hint_limit:20
+           ~limit:(Some error_limit) ~source diagnostics)
 
 (* Renders one warning: the checker's verdict that refuses nothing, on
    stderr while the command goes on. *)
@@ -925,8 +925,7 @@ let build_file ~(entry : string) ~(output : string) ~(cclibs : string list)
             | other ->
                 prerr_endline
                   (Printf.sprintf
-                     "emo build: unknown target `%s` (c, wasm, riscv64)"
-                     other);
+                     "emo build: unknown target `%s` (c, wasm, riscv64)" other);
                 65
           with
           | Emo_project.Static_errors diagnostics ->
@@ -992,8 +991,7 @@ let build =
       required
       & opt (some string) None
       & info [ "t"; "target" ] ~docv:"TARGET"
-          ~doc:
-            "The compilation target (required): c, wasm, or riscv64.")
+          ~doc:"The compilation target (required): c, wasm, or riscv64.")
   in
   let profile =
     Arg.(
@@ -1094,8 +1092,8 @@ let run =
       & info [ "t"; "target" ] ~docv:"TARGET"
           ~doc:
             "Compile first and run the artifact (riscv64: the ELF boots under \
-            qemu-system-riscv64; wasm: the module runs under Node with the \
-            bundled host).")
+             qemu-system-riscv64; wasm: the module runs under Node with the \
+             bundled host).")
   in
   let curfew =
     Arg.(
@@ -1168,7 +1166,8 @@ let run =
         match find_sep 0 with
         | None -> true
         | Some i ->
-            i > 0 && non_blank (String.sub d 0 i)
+            i > 0
+            && non_blank (String.sub d 0 i)
             && non_blank (String.sub d (i + 2) (n - i - 2))
     in
     List.iter
@@ -1177,7 +1176,8 @@ let run =
           prerr_endline
             (Printf.sprintf
                "emo run: --dir needs HOST[::GUEST] with non-empty HOST and \
-                GUEST, got `%s`" d);
+                GUEST, got `%s`"
+               d);
           exit 64
         end)
       dirs;
@@ -1303,7 +1303,8 @@ let run =
               "node";
               Filename.quote host;
             ]
-            @ dir_tokens @ [ Filename.quote module_ ]
+            @ dir_tokens
+            @ [ Filename.quote module_ ]
           in
           exit (Sys.command (String.concat " " parts))
         end
@@ -1412,7 +1413,9 @@ let repl_loop ~(prompt : bool) ~(input : string -> answer)
   Emo_project.install_hooks session;
   let env = Emo_eval.global_env () in
   let evaluate source =
-    let render d = output (Emo_support.Render.render ~hint_limit:20 ~source d ^ "\n") in
+    let render d =
+      output (Emo_support.Render.render ~hint_limit:20 ~source d ^ "\n")
+    in
     match Emo_parser.parse_program_with_diagnostics ~file:"<repl>" ~source with
     | exception Emo_lexer.Error diagnostic -> render diagnostic
     | _, first :: rest ->
@@ -2843,8 +2846,8 @@ let man_cmd =
           ~doc:
             "Show the Chinese translation under docs/zh-CN for the page (or \
              the listing when no PAGE is given), laid out for a terminal or \
-             printed as Chinese markdown when piped. A page without a \
-             Chinese translation exits 65 rather than falling back.")
+             printed as Chinese markdown when piped. A page without a Chinese \
+             translation exits 65 rather than falling back.")
   in
   Cmd.v
     (Cmd.info "man" ~doc:"Read the manual pages the binary carries.")

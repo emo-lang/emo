@@ -141,7 +141,7 @@ and stmt =
       scrutinee : expr;
       branches : branch list;
       binding_msg : string option;
-        (* Some when the case is a desugared binding pattern: the message
+          (* Some when the case is a desugared binding pattern: the message
            naming the initializer whose value did not match the pattern. *)
     }
   | Receive of { branches : branch list }
@@ -543,7 +543,8 @@ and lower_expr env (e : Ast.expr) : expr =
                and a field read off a const (or a read inside another
                const's initializer) needs it to know the struct. *)
             expr (Call { func = mangled; args = [] })
-        | Some (S_func { mangled; _ }) | Some (S_struct { mangled; _ })
+        | Some (S_func { mangled; _ })
+        | Some (S_struct { mangled; _ })
         | Some (S_class { mangled; _ }) ->
             expr (Global mangled)
         | Some (S_global { gname }) -> expr (Global_var gname)
@@ -1024,8 +1025,8 @@ and resolve_callee env (callee : Ast.expr) : (string * string list) option =
       let module_path = relativize env (substitute_alias env module_path) in
       match Hashtbl.find_opt env.symbols (module_path, name) with
       | Some (S_func { mangled; params }) -> Some (mangled, params)
-      | Some (S_struct { mangled; params })
-      | Some (S_class { mangled; params }) ->
+      | Some (S_struct { mangled; params }) | Some (S_class { mangled; params })
+        ->
           Some (mangled, params)
       | Some S_enum
       | Some S_interface
@@ -1425,16 +1426,10 @@ and lower_stmt env (s : Ast.stmt) : stmt =
       | Ast.Member (base, field) ->
           let self_ =
             match base.Ast.desc with
-            | Ast.Self ->
-                { ety = Emo_check.Unknown; desc = Var "self" }
+            | Ast.Self -> { ety = Emo_check.Unknown; desc = Var "self" }
             | _ -> lower_expr env base
           in
-          Set_field
-            {
-              self_;
-              name = field;
-              value = lower_expr env value;
-            }
+          Set_field { self_; name = field; value = lower_expr env value }
       | Ast.Index (base, idx) ->
           Assign_index
             {
@@ -1444,8 +1439,7 @@ and lower_stmt env (s : Ast.stmt) : stmt =
             }
       | _ -> raise (Lower_error "invalid assignment target"))
   | Ast.Return (Some e) -> Return_stmt (lower_expr env e)
-  | Ast.Return None ->
-      Return_stmt { ety = Emo_check.Void; desc = Void_value }
+  | Ast.Return None -> Return_stmt { ety = Emo_check.Void; desc = Void_value }
   | Ast.Raise e -> Raise (lower_expr env e)
   | Ast.If { cond; then_body; else_body } ->
       If
