@@ -11,7 +11,7 @@ WasmGC 模块,供同样的二十个 `emo` 导入,把模块的输出逐行打进�
 工件 URL 打开页面:
 
 ```console
-$ emo build main.emo --target wasm -o demo-wasm
+$ emo build main.emo --target wasm -o demo-wasm.wasm
 $ python3 -m http.server 8090 &
 $ open 'http://127.0.0.1:8090/index.html?wasm=demo-wasm.wasm'
 ```

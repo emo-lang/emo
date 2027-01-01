@@ -38,7 +38,7 @@ for name in $GOLDENS; do
     [ -d "$dir" ] || { echo "MISSING  $name"; fail=$((fail + 1)); continue; }
     art="$OUT/$name"
     if (cd "$dir" && EMO_REGISTRY="$REGISTRY" "$EMO" build main.emo \
-            --target wasm -o "$art" > /dev/null 2>&1) \
+            --target wasm -o "$art.wasm" > /dev/null 2>&1) \
         && wasmtime compile "$art.wasm" -o "$OUT/$name.cwasm" 2> "$OUT/$name.validate.log"
     then
         pass=$((pass + 1))

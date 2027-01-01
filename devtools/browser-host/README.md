@@ -12,7 +12,7 @@ Serve this directory (ES modules do not load from `file://`), build an
 artifact, and open the page with the artifact's URL:
 
 ```console
-$ emo build main.emo --target wasm -o demo-wasm
+$ emo build main.emo --target wasm -o demo-wasm.wasm
 $ python3 -m http.server 8090 &
 $ open 'http://127.0.0.1:8090/index.html?wasm=demo-wasm.wasm'
 ```

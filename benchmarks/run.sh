@@ -28,7 +28,7 @@ build_wasm() {
     dir=$1
     (cd "benchmarks/$dir" && EMO_REGISTRY="$REGISTRY" \
         "$EMO" build main.emo --target wasm \
-        -o "$ROOT/benchmarks/$dir/main.wasm-art" > /dev/null)
+        -o "$ROOT/benchmarks/$dir/main.wasm-art.wasm" > /dev/null)
 }
 
 # wasm_ms <dir> — module execution alone: the driver compiles once and

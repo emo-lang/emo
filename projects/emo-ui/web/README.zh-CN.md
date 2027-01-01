@@ -42,7 +42,7 @@ web 后端:把 `ui` 核心的树画到 wasm target 的 `canvas` 门上,经
 ## 为浏览器构建
 
 ```console
-$ emo build main.emo --target wasm -o app
+$ emo build main.emo --target wasm -o app.wasm
 $ python3 -m http.server 8090 &
 $ open 'http://127.0.0.1:8090/devtools/browser-host/index.html?wasm=/path/to/app.wasm'
 ```

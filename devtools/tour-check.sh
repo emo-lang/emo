@@ -316,7 +316,7 @@ run_block() {
   } >"$proj/package.emo"
   cp "$work/$seq.code" "$proj/main.emo"
 
-  (cd "$proj" && with_timeout 60 "$EMO" build --target wasm -o prog main.emo) \
+  (cd "$proj" && with_timeout 60 "$EMO" build --target wasm -o prog.wasm main.emo) \
     >"$proj/build.out" 2>"$proj/build.err"
   bstat=$?
   if [ "$bstat" -ne 0 ]; then

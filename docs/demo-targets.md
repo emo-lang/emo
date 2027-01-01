@@ -49,8 +49,10 @@ riscv64:    ok (QEMU emulator version 11.1.2)
 | --- | --- | --- | --- |
 | interpreter (not a target) | none | — | `emo run main.emo` |
 | `c` | `emo build --target c main.emo` | native executable `main` | `./main` |
-| `wasm` | `emo build --target wasm main.emo -o demo-wasm` | `demo-wasm.wasm` | a JS host providing the `emo` imports (`emo run --target wasm` runs one under Node with the bundled host) |
-| `riscv64` | `emo build --target riscv64 main.emo -o demo-riscv` | freestanding ELF | `qemu-system-riscv64 ... -kernel` or `emo run --target riscv64` |
+| `wasm` | `emo build --target wasm main.emo -o demo-wasm.wasm` | `demo-wasm.wasm` | a JS host providing the `emo` imports (`emo run --target wasm` runs one under Node with the bundled host) |
+| `riscv64` | `emo build --target riscv64 main.emo -o demo-riscv.elf` | `demo-riscv.elf` | `qemu-system-riscv64 ... -kernel` or `emo run --target riscv64` |
+
+`-o` names the exact output file and nothing is appended to it; without `-o`, the output defaults to the entry's stem in the current directory (`main`, `main.wasm`, or `main.elf` by target).
 
 ## Interpreter
 
@@ -83,7 +85,7 @@ The artifact is a standalone native binary that needs no OCaml runtime; the only
 ## `wasm`
 
 ```console
-$ emo build --target wasm main.emo -o demo-wasm
+$ emo build --target wasm main.emo -o demo-wasm.wasm
 built demo-wasm.wasm
 $ ls demo-wasm.*
 demo-wasm.wasm
@@ -163,7 +165,7 @@ The Emo-written runtime runs the same artifact without Node: the
 `projects/emo-wasm`.
 
 ```console
-$ cd projects/emo-wasm && emo build --target wasm main.emo -o emo-wasm
+$ cd projects/emo-wasm && emo build --target c main.emo -o emo-wasm
 $ ./emo-wasm /path/to/demo-wasm.wasm
 Hello, world!
 ```
@@ -213,7 +215,7 @@ Points to keep in mind:
 ## `wasm --wasi` (the standard-runtime door)
 
 ```console
-$ emo build --target wasm --wasi main.emo -o demo-wasi
+$ emo build --target wasm --wasi main.emo -o demo-wasi.wasm
 built demo-wasi.wasm
 $ wasmtime run -S cli -W component-model-more-async-builtins=y --dir .::/ demo-wasi.wasm
 Hello, world!
@@ -247,7 +249,7 @@ Points to keep in mind:
 ## `riscv64`
 
 ```console
-$ emo build --target riscv64 main.emo -o demo-riscv
+$ emo build --target riscv64 main.emo -o demo-riscv.elf
 built demo-riscv.elf
 $ qemu-system-riscv64 -machine virt -nographic -kernel demo-riscv.elf
 ... OpenSBI boot messages ...

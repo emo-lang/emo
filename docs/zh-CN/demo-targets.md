@@ -48,8 +48,10 @@ riscv64:    ok (QEMU emulator version 11.1.2)
 | --- | --- | --- | --- |
 | 解释器（非 target） | 无 | — | `emo run main.emo` |
 | `c` | `emo build --target c main.emo` | 原生可执行文件 `main` | `./main` |
-| `wasm` | `emo build --target wasm main.emo -o demo-wasm` | `demo-wasm.wasm` | 提供 `emo` imports 的 JS 宿主(`emo run --target wasm` 用随编译器走的宿主在 Node 下运行) |
-| `riscv64` | `emo build --target riscv64 main.emo -o demo-riscv` | freestanding ELF | `qemu-system-riscv64 ... -kernel` 或 `emo run --target riscv64` |
+| `wasm` | `emo build --target wasm main.emo -o demo-wasm.wasm` | `demo-wasm.wasm` | 提供 `emo` imports 的 JS 宿主(`emo run --target wasm` 用随编译器走的宿主在 Node 下运行) |
+| `riscv64` | `emo build --target riscv64 main.emo -o demo-riscv.elf` | `demo-riscv.elf` | `qemu-system-riscv64 ... -kernel` 或 `emo run --target riscv64` |
+
+`-o` 指定精确的输出文件路径，不会自动追加扩展名；不传 `-o` 时，输出默认写到当前目录的入口主名（按 target 分别为 `main`、`main.wasm` 或 `main.elf`）。
 
 ## 解释器
 
@@ -82,7 +84,7 @@ $ ./demo-c
 ## `wasm`
 
 ```console
-$ emo build --target wasm main.emo -o demo-wasm
+$ emo build --target wasm main.emo -o demo-wasm.wasm
 built demo-wasm.wasm
 $ ls demo-wasm.*
 demo-wasm.wasm
@@ -133,7 +135,7 @@ $ emo run --target wasm --dir ./out::/ main.emo        # 把 ./out 挂到 guest 
 用 Emo 写的运行时不用 Node 也能跑同一个工件：`wasm` 包内建 `emo` 宿主，它的独立运行器是 `projects/emo-wasm`。
 
 ```console
-$ cd projects/emo-wasm && emo build --target wasm main.emo -o emo-wasm
+$ cd projects/emo-wasm && emo build --target c main.emo -o emo-wasm
 $ ./emo-wasm /path/to/demo-wasm.wasm
 Hello, world!
 ```
@@ -183,7 +185,7 @@ Hello, world!
 ## `wasm --wasi`（标准运行时之门）
 
 ```console
-$ emo build --target wasm --wasi main.emo -o demo-wasi
+$ emo build --target wasm --wasi main.emo -o demo-wasi.wasm
 built demo-wasi.wasm
 $ wasmtime run -S cli -W component-model-more-async-builtins=y --dir .::/ demo-wasi.wasm
 Hello, world!
@@ -217,7 +219,7 @@ Hello, world!
 ## `riscv64`
 
 ```console
-$ emo build --target riscv64 main.emo -o demo-riscv
+$ emo build --target riscv64 main.emo -o demo-riscv.elf
 built demo-riscv.elf
 $ qemu-system-riscv64 -machine virt -nographic -kernel demo-riscv.elf
 ... OpenSBI 启动信息 ...

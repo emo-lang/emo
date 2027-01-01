@@ -254,8 +254,10 @@ fi
 
 golden_build() {
   mkdir -p "$3"
+  out="$3/out"
+  if [ "$2" = wasm ]; then out="$3/out.wasm"; fi
   ( cd "$1" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$2" -o \
-      "$3/out" ) >"$OUT.log" 2>&1
+      "$out" ) >"$OUT.log" 2>&1
 }
 
 run_target() {

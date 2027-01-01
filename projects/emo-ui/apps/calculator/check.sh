@@ -78,7 +78,7 @@ build() {
 run_target() {
   case $1 in
     c)          "$2" >"$3" 2>&1 && rc=0 || rc=$? ;;
-    wasm)       node "$RUNNER" "$2.wasm" >"$3" 2>&1 && rc=0 || rc=$? ;;
+    wasm)       node "$RUNNER" "$2" >"$3" 2>&1 && rc=0 || rc=$? ;;
   esac
 }
 
@@ -104,10 +104,12 @@ hosted() {
     # artifact where the target would read it, and nothing of a run
     # before's may pass for this one's.
     : >"$root/$t.txt"
-    build "$dir" "$entry.emo" "$t" "$root/$t/out" && rc=0 || rc=$?
+    art="$root/$t/out"
+    if [ "$t" = wasm ]; then art="$root/$t/out.wasm"; fi
+    build "$dir" "$entry.emo" "$t" "$art" && rc=0 || rc=$?
     expect 0 "the $what builds for $t" "$rc"
     if [ "$rc" = 0 ]; then
-      run_target "$t" "$root/$t/out" "$root/$t.txt"
+      run_target "$t" "$art" "$root/$t.txt"
     else
       rc=99
     fi

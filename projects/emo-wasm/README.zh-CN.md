@@ -26,7 +26,7 @@ emo run main.emo -- path/to/module.wasm
 
 ```bash
 cd examples/hello_world
-emo build main.emo --target wasm -o hello-wasm
+emo build main.emo --target wasm -o hello-wasm.wasm
 ../../projects/emo-wasm/emo-wasm hello-wasm.wasm
 Hello, world!
 ```

@@ -1349,6 +1349,13 @@ let scratch_entry name source =
 let last_build_log = ref ""
 
 let build_entry ~target ?(cclibs = []) entry output =
+  let output =
+    match target with
+    | "wasm" when not (Filename.check_suffix output ".wasm") -> output ^ ".wasm"
+    | "riscv64" when not (Filename.check_suffix output ".elf") ->
+        output ^ ".elf"
+    | _ -> output
+  in
   let code, out, err =
     Emo_test_support.capture_io (fun () ->
         in_dir (Filename.dirname entry) (fun () ->
@@ -6888,6 +6895,71 @@ let manifest_entry_tests =
    directory. When that copy fails — the output exists and is read-only —
    the build fails and names the file: it used to print `built` and answer
    0 with the old file standing (2026-12-06). *)
+let build_output_path_tests =
+  [
+    tc "wasm -o writes the exact file name given" (fun () ->
+        let entry =
+          scratch_entry "cli-output-full-name" "println(\"exact\")\n"
+        in
+        let dir = Filename.dirname entry in
+        let src_dir = Filename.concat dir "src" in
+        if not (Sys.file_exists src_dir) then Unix.mkdir src_dir 0o755;
+        let out, _err, st =
+          run_emo dir
+            [ "build"; "-t"; "wasm"; "-o"; "src/foo.wasm"; "main.emo" ]
+        in
+        expect_exit "build -o src/foo.wasm exit" 0 st;
+        let wasm_path = Filename.concat dir "src/foo.wasm" in
+        Alcotest.(check bool) "src/foo.wasm written" true
+          (Sys.file_exists wasm_path);
+        Alcotest.(check bool)
+          "stdout names src/foo.wasm" true
+          (contains out "built src/foo.wasm");
+        let ic = open_in_bin wasm_path in
+        let magic = really_input_string ic 4 in
+        close_in ic;
+        Alcotest.(check string) "wasm magic" "\000asm" magic;
+        let _out2, _err2, st2 =
+          run_emo dir
+            [ "build"; "-t"; "wasm"; "-o"; "src/plain"; "main.emo" ]
+        in
+        expect_exit "build -o src/plain exit" 0 st2;
+        Alcotest.(check bool) "src/plain written as given" true
+          (Sys.file_exists (Filename.concat dir "src/plain"));
+        Alcotest.(check bool) "no .wasm appended to src/plain" false
+          (Sys.file_exists (Filename.concat dir "src/plain.wasm")));
+    tc "wasm -o naming an existing directory fails beside nothing" (fun () ->
+        let entry =
+          scratch_entry "cli-output-existing-dir" "println(\"dir\")\n"
+        in
+        let dir = Filename.dirname entry in
+        let target_dir = Filename.concat dir "src/foo" in
+        let src_dir = Filename.concat dir "src" in
+        if not (Sys.file_exists src_dir) then Unix.mkdir src_dir 0o755;
+        if not (Sys.file_exists target_dir) then
+          Unix.mkdir target_dir 0o755;
+        let _out, err, st =
+          run_emo dir [ "build"; "-t"; "wasm"; "-o"; "src/foo"; "main.emo" ]
+        in
+        expect_exit "build into existing directory exit" 70 st;
+        Alcotest.(check bool) "no sibling foo.wasm created" false
+          (Sys.file_exists (Filename.concat dir "src/foo.wasm"));
+        Alcotest.(check bool)
+          "stderr names the output path" true
+          (contains err "src/foo"));
+    tc "wasm build without -o defaults to main.wasm" (fun () ->
+        let entry =
+          scratch_entry "cli-output-default-name" "println(\"default\")\n"
+        in
+        let dir = Filename.dirname entry in
+        let _out, _err, st =
+          run_emo dir [ "build"; "-t"; "wasm"; "main.emo" ]
+        in
+        expect_exit "default wasm build exit" 0 st;
+        Alcotest.(check bool) "main.wasm exists" true
+          (Sys.file_exists (Filename.concat dir "main.wasm")));
+  ]
+
 let build_delivery_tests =
   [
     tc "a copy that cannot reach its output fails the build" (fun () ->
@@ -11945,6 +12017,7 @@ let () =
       ("plot", plot_tests);
       ("run", run_tests);
       ("build_delivery", build_delivery_tests);
+      ("build_output", build_output_path_tests);
       ("curfew", curfew_tests);
       ("repl", repl_tests);
       ("repl_edit", linenoise_tests);

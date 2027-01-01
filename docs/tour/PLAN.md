@@ -170,8 +170,8 @@ Environment: `EMO_REGISTRY` unset (the bundled stdlib is the registry),
 `node`; either missing is a distinct, named failure.
 
 Optional artifact mode for the website: `--emit-dir DIR` builds each
-block with `emo build --target wasm -o DIR/<id>` and keeps the
-`.wasm` beside the run.
+block to `$proj/prog.wasm` with `emo build --target wasm -o prog.wasm`
+and copies it to `DIR/<id>.wasm` beside the run.
 
 ## Tooling
 

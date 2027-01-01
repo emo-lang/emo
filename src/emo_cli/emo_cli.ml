@@ -199,8 +199,9 @@ let riscv_binutils_prefix () : string option =
     (fun p -> tool_exists (p ^ "-as") && tool_exists (p ^ "-ld"))
     [ "riscv64-unknown-elf"; "riscv64-elf" ]
 
-(* The build command: entry file → artifact at [-o] (default: the
-   entry's stem in the current directory). The target picks the
+(* The build command: entry file → artifact at [-o], the exact output
+   file path (default: the entry's stem in the current directory, with
+   [.wasm] or [.elf] for the wasm and riscv64 targets). The target picks the
    backend: c emits C compiled by the system cc into a standalone
    binary; wasm emits a WasmGC module; riscv64 emits a bare-metal image.
    A
@@ -523,23 +524,23 @@ let build_file ~(entry : string) ~(output : string) ~(cclibs : string list)
             match target with
             | "wasm" ->
                 let module_ = Emo_codegen.Wasm.assemble ~wasi program in
-                let out =
-                  if Filename.check_suffix output ".wasm" then output
-                  else output ^ ".wasm"
-                in
-                let oc = open_out_bin out in
-                if wasi then begin
-                  (* The WASI 0.3 command component: the --wasi core
-                     module inside the wrapper the probe validated
-                     (step 85). *)
-                  let core = Emo_codegen.Wasm.to_binary module_ in
-                  output_string oc (Emo_codegen.Component.command 2 core)
-                end
-                else begin
-                  output_string oc (Emo_codegen.Wasm.to_binary module_)
-                end;
-                close_out oc;
-                Printf.printf "built %s\n" out;
+                let oc = open_out_bin output in
+                (try
+                   if wasi then begin
+                     (* The WASI 0.3 command component: the --wasi core
+                        module inside the wrapper the probe validated
+                        (step 85). *)
+                     let core = Emo_codegen.Wasm.to_binary module_ in
+                     output_string oc (Emo_codegen.Component.command 2 core)
+                   end
+                   else begin
+                     output_string oc (Emo_codegen.Wasm.to_binary module_)
+                   end;
+                   close_out oc
+                 with exn ->
+                   close_out_noerr oc;
+                   raise exn);
+                Printf.printf "built %s\n" output;
                 0
             | "c" ->
                 (* Emit one main.c plus the Emo runtime sources, compile
@@ -817,10 +818,6 @@ let build_file ~(entry : string) ~(output : string) ~(cclibs : string list)
                     ~boot_stub:(native.Emo_project.ni_runtime = None)
                     ~profile program
                 in
-                let out =
-                  if Filename.check_suffix output ".elf" then output
-                  else output ^ ".elf"
-                in
                 let work_dir = fresh_build_scratch build_dir in
                 Fun.protect
                   ~finally:(fun () ->
@@ -910,7 +907,7 @@ let build_file ~(entry : string) ~(output : string) ~(cclibs : string list)
                             Emo_tool.run_status
                               (Printf.sprintf "%s-ld -T %s %s -o %s" prefix
                                  (Filename.quote script) objects
-                                 (Filename.quote out))
+                                 (Filename.quote output))
                         in
                         if exit_code <> 0 then begin
                           prerr_endline
@@ -921,7 +918,7 @@ let build_file ~(entry : string) ~(output : string) ~(cclibs : string list)
                           70
                         end
                         else begin
-                          Printf.printf "built %s\n" out;
+                          Printf.printf "built %s\n" output;
                           0
                         end)
             (* cache miss *)
@@ -967,7 +964,10 @@ let build_file ~(entry : string) ~(output : string) ~(cclibs : string list)
               65
           | Emo_ir.Lower_error message ->
               prerr_endline ("emo build: " ^ message);
-              65))
+              65
+          | Sys_error message ->
+              prerr_endline ("emo build: " ^ message);
+              70))
 
 let build =
   let entry =
@@ -978,7 +978,9 @@ let build =
       value
       & opt (some string) None
       & info [ "o" ] ~docv:"FILE"
-          ~doc:"Output binary (default: the entry's stem).")
+          ~doc:
+            "Output file (written to this exact path; default: the entry's \
+             stem, plus .wasm or .elf for the wasm and riscv64 targets).")
   in
   let cclib =
     Arg.(
@@ -1016,9 +1018,12 @@ let build =
     let out =
       match output with
       | Some o -> o
-      | None ->
+      | None -> (
           let stem = Filename.remove_extension (Filename.basename entry) in
-          stem
+          match target with
+          | "wasm" -> stem ^ ".wasm"
+          | "riscv64" -> stem ^ ".elf"
+          | _ -> stem)
     in
     match
       build_file ~entry ~output:out ~cclibs ~native:Emo_project.no_native_inputs
@@ -1220,7 +1225,7 @@ let run =
           prerr_endline (Printf.sprintf "emo run: cannot create %s" build_dir);
           exit 70
         end;
-        let wasm_out = Filename.concat build_dir "emo_run" in
+        let wasm_out = Filename.concat build_dir "emo_run.wasm" in
         let code =
           build_file ~entry:file ~output:wasm_out ~cclibs:[]
             ~native:Emo_project.no_native_inputs ~target:"wasm"

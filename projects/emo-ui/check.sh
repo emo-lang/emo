@@ -32,11 +32,16 @@ expect() {
   fi
 }
 
+# target_out <stem> <target> — the exact file [-o] writes for the target.
+target_out() {
+  if [ "$2" = wasm ]; then printf '%s.wasm' "$1"; else printf '%s' "$1"; fi
+}
+
 # build <dir> <file> <target> — status in $rc, log in $OUT.log. The
 # subshell keeps the `cd` from leaking; the `&&`/`||` keeps `set -e` from
 # ending the run.
 build() {
-  ( cd "$1" && "$EMO" build "$2" --target "$3" -o "$OUT" ) >"$OUT.log" 2>&1
+  ( cd "$1" && "$EMO" build "$2" --target "$3" -o "$(target_out "$OUT" "$3")" ) >"$OUT.log" 2>&1
 }
 
 # --- the package type-checks, and its test runs ---------------------------
@@ -182,7 +187,7 @@ mkdir -p "$G"
 # golden_build <target> <outdir> — status in $rc, log in $OUT.log.
 golden_build() {
   ( cd golden && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$1" -o \
-      "$2/out" ) >"$OUT.log" 2>&1
+      "$(target_out "$2/out" "$1")" ) >"$OUT.log" 2>&1
 }
 
 # run_target <target> <artifact> <capture> — the target's artifact runs the
@@ -268,7 +273,7 @@ for t in c wasm; do
   mkdir -p "$CG/$t"
   : >"$CG/$t.txt"
   ( cd "$CH" && EMO_REGISTRY="$CHREG" "$EMO" build main.emo --target "$t" \
-      -o "$CG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+      -o "$(target_out "$CG/$t/out" "$t")" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
   expect 0 "the chart corpus builds for $t" "$rc"
   run_built "$t" "$CG/$t/out" "$CG/$t.txt"
   expect 0 "the chart corpus exits 0 on $t" "$rc"
@@ -297,7 +302,7 @@ for t in c wasm; do
   mkdir -p "$PCG/$t"
   : >"$PCG/$t.txt"
   ( cd "$PC" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
-      -o "$PCG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+      -o "$(target_out "$PCG/$t/out" "$t")" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
   expect 0 "the pointer corpus builds for $t" "$rc"
   run_built "$t" "$PCG/$t/out" "$PCG/$t.txt"
   expect 0 "the pointer corpus exits 0 on $t" "$rc"
@@ -325,7 +330,7 @@ for t in c wasm; do
   mkdir -p "$FCG/$t"
   : >"$FCG/$t.txt"
   ( cd "$FC" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
-      -o "$FCG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+      -o "$(target_out "$FCG/$t/out" "$t")" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
   expect 0 "the focus corpus builds for $t" "$rc"
   run_built "$t" "$FCG/$t/out" "$FCG/$t.txt"
   expect 0 "the focus corpus exits 0 on $t" "$rc"
@@ -352,7 +357,7 @@ for t in c wasm; do
   mkdir -p "$ECG/$t"
   : >"$ECG/$t.txt"
   ( cd "$EC" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
-      -o "$ECG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+      -o "$(target_out "$ECG/$t/out" "$t")" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
   expect 0 "the effects corpus builds for $t" "$rc"
   run_built "$t" "$ECG/$t/out" "$ECG/$t.txt"
   expect 0 "the effects corpus exits 0 on $t" "$rc"
@@ -382,7 +387,7 @@ for t in c wasm; do
   mkdir -p "$SCG/$t"
   : >"$SCG/$t.txt"
   ( cd "$SC" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
-      -o "$SCG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+      -o "$(target_out "$SCG/$t/out" "$t")" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
   expect 0 "the style corpus builds for $t" "$rc"
   run_built "$t" "$SCG/$t/out" "$SCG/$t.txt"
   expect 0 "the style corpus exits 0 on $t" "$rc"
@@ -411,7 +416,7 @@ for t in c wasm; do
   mkdir -p "$LCG/$t"
   : >"$LCG/$t.txt"
   ( cd "$LC" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
-      -o "$LCG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+      -o "$(target_out "$LCG/$t/out" "$t")" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
   expect 0 "the layout corpus builds for $t" "$rc"
   run_built "$t" "$LCG/$t/out" "$LCG/$t.txt"
   expect 0 "the layout corpus exits 0 on $t" "$rc"
@@ -439,7 +444,7 @@ for t in c wasm; do
   mkdir -p "$WNG/$t"
   : >"$WNG/$t.txt"
   ( cd "$WN" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
-      -o "$WNG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+      -o "$(target_out "$WNG/$t/out" "$t")" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
   expect 0 "the window corpus builds for $t" "$rc"
   run_built "$t" "$WNG/$t/out" "$WNG/$t.txt"
   expect 0 "the window corpus exits 0 on $t" "$rc"
@@ -467,7 +472,7 @@ for t in c wasm; do
   mkdir -p "$TXG/$t"
   : >"$TXG/$t.txt"
   ( cd "$TX" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
-      -o "$TXG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+      -o "$(target_out "$TXG/$t/out" "$t")" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
   expect 0 "the text corpus builds for $t" "$rc"
   run_built "$t" "$TXG/$t/out" "$TXG/$t.txt"
   expect 0 "the text corpus exits 0 on $t" "$rc"
@@ -494,7 +499,7 @@ for pair in "theme_corpus" "placement_corpus" "rich_style_corpus"; do
     mkdir -p "$CG/$t"
     : >"$CG/$t.txt"
     ( cd "$CD" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
-        -o "$CG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+        -o "$(target_out "$CG/$t/out" "$t")" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
     expect 0 "the $pair builds for $t" "$rc"
     run_built "$t" "$CG/$t/out" "$CG/$t.txt"
     expect 0 "the $pair exits 0 on $t" "$rc"
@@ -523,7 +528,7 @@ for t in c wasm; do
   mkdir -p "$WCG/$t"
   : >"$WCG/$t.txt"
   ( cd "$WC" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
-      -o "$WCG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+      -o "$(target_out "$WCG/$t/out" "$t")" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
   expect 0 "the widget corpus builds for $t" "$rc"
   run_built "$t" "$WCG/$t/out" "$WCG/$t.txt"
   expect 0 "the widget corpus exits 0 on $t" "$rc"
@@ -551,7 +556,7 @@ for t in c wasm; do
   mkdir -p "$CCG/$t"
   : >"$CCG/$t.txt"
   ( cd "$CC" && EMO_REGISTRY="$REG" "$EMO" build main.emo --target "$t" \
-      -o "$CCG/$t/out" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
+      -o "$(target_out "$CCG/$t/out" "$t")" ) >"$OUT.log" 2>&1 && rc=0 || rc=$?
   expect 0 "the chart proof builds for $t" "$rc"
   run_built "$t" "$CCG/$t/out" "$CCG/$t.txt"
   expect 0 "the chart proof exits 0 on $t" "$rc"
