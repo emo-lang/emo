@@ -34,3 +34,34 @@ The new code is hand-formatted to match the tree's current style, and
 module fails to link there with the missing import named; the surface
 is the browser host's and the no-op legs are the Node host's. The twin
 grows the doors when a trigger needs drawing there.
+
+**`Registry.on(msg)` gives every equal message value one tag, and two
+buttons sharing a value break the web backend's press-lock (found
+2027-01-01, not fixed).** `on` dedupes by `reg[i] == msg`, so a
+toolbar pill and a watchlist pill registered with the same
+`Chart(coin: 2)` share one tag; the backend's press-lock resolves the
+tag with `frame_of`, which answers the FIRST frame carrying it, and
+the click delivers only when the release lands on that frame — a click
+on the second widget is swallowed. Worked around in
+`~/mzevo/run/emo/daqing/tradingview` by giving the watchlist its own
+`Pick` message; the core needs a decision — per-name tags the way
+`on_input` has them, or a press-lock that accepts any frame carrying
+the pressed tag — and the same question covers the macos/gtk `box.emo`
+copies, which carry their own `event_of`.
+
+**The web corpus never drives `point()` (found 2027-01-01, not
+fixed).** The convergence corpus steps the shared application through
+`deliver`/`deliver_text`/`deliver_key` only, so the whole pointer path
+— hit-testing, the press-lock, the canvas forwarding — has zero golden
+coverage; both browser bugs fixed on 2027-01-01 lived on that path and
+the corpus stayed green throughout. The corpus grows pointer steps
+(move, press, release, a canvas hover) once the press-lock question
+above is settled, so the pins name the settled semantics.
+
+**`emo build` does not reject a module reference cycle that `emo run`
+rejects (found 2027-01-01, not fixed).** A page whose `shell` and
+`app` modules referenced each other built cleanly as wasm
+(`E5003` silent) and the interpreter run of the same tree raised
+`E5003 module reference cycle`; the check lives on the run path only.
+The gate belongs where the module graph is walked, not where the
+interpreter happens to start.
