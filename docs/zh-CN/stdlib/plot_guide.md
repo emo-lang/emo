@@ -56,6 +56,8 @@ case file.write("squares.svg", c.to_svg()) {
   (R.ok, _)      then { println("wrote squares.svg") }
   (R.error, why) then { println("write failed: ${why}") }
 }
+// PNG 是二进制 Bytes；转成逐字节相同的 String 再交给 file.write：
+// file.write("squares.png", c.to_png().to_string())
 ```
 
 `file.write(path, contents String)` 返回 `(R.ok, 写入字节数)` 或 `(R.error, reason)`。PNG 是二进制 `Bytes`；`Bytes.to_string()` 不改字节地把字节缓冲转成 `String`，因此写 PNG 用 `file.write("squares.png", c.to_png().to_string())` 可以完整保留文件字节。
@@ -137,6 +139,8 @@ println(fig.to_svg())
 
 ```emo
 def canvas() Canvas                                  // plot.canvas()
+// Canvas.new() 构建同样的默认值。
+
 def session(fn Block[(Canvas), Canvas]) Figure
 ```
 
@@ -630,7 +634,7 @@ const corr = plot.table(
   { "row": ["alpha", "beta", "gamma"] }
 )
 plot.svg(plot.stat.heatmap(corr, plot.channels()))
-plot.svg(plot.heatmap(corr, {}))
+plot.svg(plot.heatmap(corr, {}))   // 与上面完全相同的 Map 形式调用
 ```
 
 - 矩阵的列是表的数值列（按 `Map.keys()` 顺序）；没有数值列的表 raise。行是表的行；零行 raise。
@@ -663,6 +667,7 @@ plot.stat.hist(exam, plot.channels().x("score").facet_row("class"))
 mark 是 `plot.mark` 中实现 `Mark` 并把自己画进 `Axes` 的值。它们接收显式坐标数组（不需要 `Table` 或 `Channels`），自带家族工厂的默认样式，可通过 `with_style` 或逐字段 `with_*` 细化——全部返回新值、不改原值。绘制顺序就是 mark 在 `Axes.marks` 中的顺序。
 
 ```emo
+// mark 工厂与样式工厂入口：
 def bar(labels Array[String], values Array[Float64]) Bar
 def bar_style() BarStyle
 
@@ -763,6 +768,388 @@ def legend_sample(r internal.svg.Renderer, x Float64, y Float64) Void
 ```
 
 `draw` 和 `legend_sample` 的参数类型来自 `internal/`，而 `internal/` 子树仅对 `plot` 内部可见——因此外部包通过组合内置 mark（以及 `Axes`/`Figure` 值）来建图，而不是针对私有渲染器类型去实现 `Mark`。所有内置 mark 都满足 `Mark`，可以在同一个 `Array[mark.Mark]` 或 `with_marks([...])` 字面量里自由混放。对已有形状的逐点颜色或尺寸自定义，`Scatter.colors`/`sizes` 和逐系列显式 mark 已能覆盖大多数需求。
+
+## mark 用法配方
+
+上文参考部分讲了每个 mark 画什么、校验什么。本节演示如何把它们组合成完整的图表。每段代码都构建一个 `Axes`，在 `import "plot"` 之下即可直接运行：用 `plot.svg(...)`、`plot.terminal(...)` 或 `plot.png(...)` 渲染构建出的 `Figure`。同样的配方也适用于 `Canvas`：系列捷径（`c.line`、`c.scatter`、`c.bar`、`c.area`、`c.band`、`c.hist`、`c.box`、`c.text`、`c.annotate` 等）返回可继续细化刚画 mark 的句柄，`c.add_marks([...])` 则把预算好的 `plot.mark` 值连同样式一起放进当前面板。
+
+### 先分清两个坐标家族
+
+每个 mark 都坐在两种 x 坐标系之一里，而一个面板只容纳一种：
+
+- **类别（categorical）**——`Bar`、`BoxPlot`、`Violin`、`Strip`、`Point`、`Heatmap`。每个类别占一个 band，点坐在 band 中心 `0.5, 1.5, ..., n - 0.5`，x 域为 `0..n`，mark 的 `labels` 数组成为 x 轴刻度标签。
+- **连续（continuous）**——`Line`、`Scatter`、`Area`、`Hist`、`Band`。坐标是原始数值，轴上标数字刻度。
+
+同一家族内可以自由叠加——`box` + `strip`、`bar` + `point`、`band` + `line` 是经典组合。把两个家族混进一个面板会拉伸同一把尺度、两头都走样，所以会 raise：在 `Canvas` 上是绘制调用即抛，在手搭 `Axes` 上是渲染时抛。`TextMark` 和 `Annotation` 是叠加层，两个家族都能进。
+
+### `Bar`：类别面上的柱
+
+`plot.mark.bar(labels, values)` 每个值画一根柱、高度即值本身、落在零基线上——它从不聚合（数据集图 `plot.bar(t, ch)` 按水平求均值，是另一个入口）。`Canvas.bar(labels, values)` 是带校验的日常形式。`width` 是每根柱占 band 的比例（默认 `0.8`；调小留出缝隙）；负值向下画，`y_min` 含 `0.0`，正负混合的柱状图直接可用：
+
+```emo
+const ax = plot.axes().with_x_label("Month").with_y_label("Sales")
+  .with_marks([plot.mark.bar(["Jan", "Feb", "Mar", "Apr"], [12.0, 18.0, 15.0, 24.0])
+    .with_color(plot.blue).with_width(0.6)])
+plot.svg(plot.figure().with_title("Sales").with_axes([ax]))
+```
+
+分组柱来自「每个类别×系列一根柱」的交错排法——`Bar` 没有第二系列的偏移：
+
+```emo
+plot.mark.bar(["Q1 plan", "Q1 actual", "Q2 plan", "Q2 actual", "Q3 plan", "Q3 actual"],
+              [20.0, 23.0, 28.0, 26.0, 34.0, 37.0])
+```
+
+柱中柱对比（整根实际值，计划值叠在里头）来自同一组 labels 上的两根 `Bar`：先画宽的，再画窄的盖上去——后画的 mark 盖住先画的：
+
+```emo
+const ax = plot.axes().with_y_label("Units").with_marks([
+  plot.mark.bar(["Q1", "Q2", "Q3", "Q4"], [23.0, 26.0, 37.0, 31.0]).with_width(0.8),
+  plot.mark.bar(["Q1", "Q2", "Q3", "Q4"], [20.0, 28.0, 34.0, 28.0])
+    .with_color(plot.black).with_width(0.4)
+])
+```
+
+### `Line`：多系列叠加与增长曲线
+
+`plot.mark.line(x, y)` 按行序描折线，只有设了 marker 才会盖章（`line_style` 默认 `marker` 为 `Marker.none`）。每系列叠一条 `Line`，用 `label` 驱动图例；光靠颜色分不清时再加 `dash`（灰度打印也认得出）或不同 marker：
+
+```emo
+const years = [2020.0, 2021.0, 2022.0, 2023.0, 2024.0]
+const ax = plot.axes().with_x_label("Year").with_y_label("USD m").with_marks([
+  plot.mark.line(years, [42.0, 51.0, 47.0, 62.0, 71.0])
+    .with_color(plot.blue).with_label("plan"),
+  plot.mark.line(years, [40.0, 53.0, 45.0, 66.0, 75.0]).with_style(
+    plot.mark.line_style().with_color(plot.red).with_dash(plot.mark.Dash.dashed)
+      .with_marker(plot.mark.Marker.circle).with_marker_size(5.0).with_label("actual"))
+])
+plot.svg(plot.figure().with_title("Revenue").with_axes([ax]))
+```
+
+在 `Canvas` 上同一张图写作 `c.line(x, y)` 或只给 y 的 `c.line_y(y)`（自动合成 `x = 0..n-1`），用返回的句柄上色——`.color(plot.blue).dash(plot.dashed).marker(plot.circle).label("actual")`——省略 `.color` 时自动轮换调色板。
+
+跨数量级的增长曲线在 log 轴上更好读（遇非正数值或边界会 raise）：
+
+```emo
+const ax = plot.axes().with_y_scale(plot.Scale.log).with_y_label("views").with_marks([
+  plot.mark.line([1.0, 2.0, 3.0, 4.0, 5.0], [10.0, 120.0, 900.0, 8500.0, 91000.0])
+    .with_marker(plot.mark.Marker.circle)
+])
+```
+
+### `Scatter`：分组、气泡与逐点覆盖
+
+`plot.mark.scatter(x, y)` 只盖章 marker、不连线。每组叠一个 `Scatter` 来分组，颜色不够用时就一组一个 marker 形状：
+
+```emo
+const ax = plot.axes().with_marks([
+  plot.mark.scatter([1.0, 2.0, 3.0], [1.0, 2.0, 3.0])
+    .with_color(plot.blue).with_marker(plot.mark.Marker.circle).with_label("control"),
+  plot.mark.scatter([1.0, 2.0, 3.0], [1.4, 1.8, 3.6])
+    .with_color(plot.red).with_marker(plot.mark.Marker.triangle).with_label("treated")
+])
+```
+
+逐点覆盖成就气泡图：`with_colors` 逐点着色（把列按观测跨度归一化后读色图——`Colormap.at(t)` 把 `t` 钳进 `0..1`），`with_sizes` 逐点缩放；越过覆盖数组长度的点回退到样式的颜色或尺寸：
+
+```emo
+const effort = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+const value = [2.0, 3.5, 3.0, 5.0, 4.5, 6.5]
+const weight = [10.0, 40.0, 25.0, 70.0, 55.0, 90.0]
+var fills = []
+var radii = []
+for var i = 0; i < 6; i = i + 1 {
+  fills = fills.append(plot.viridis().at(weight[i] / 100.0))
+  radii = radii.append(4.0 + 12.0 * (weight[i] / 100.0))
+}
+const ax = plot.axes().with_x_label("effort").with_y_label("value").with_marks([
+  plot.mark.scatter(effort, value).with_colors(fills).with_sizes(radii)
+])
+```
+
+marker 为 `Marker.none` 的 `Scatter` 什么都不画。`plot.stat.scatter(t, ch)` 会替你从 `Table` 读分组、色图和尺寸通道。
+
+### `Area`：填充、描边与手搭堆叠层
+
+`plot.mark.area(x, y)` 把折线到零基线之间的多边形填色（负值探到基线下方）。不设 `edge_width` 就没有上沿描边；用同色调描一条，轮廓更清晰：
+
+```emo
+const hours = [0.0, 3.0, 6.0, 9.0, 12.0, 15.0, 18.0, 21.0]
+const load = [120.0, 80.0, 60.0, 210.0, 480.0, 350.0, 190.0, 90.0]
+const ax = plot.axes().with_x_label("hour").with_y_label("requests").with_marks([
+  plot.mark.area(hours, load)
+    .with_color(plot.blue).with_edge_color(plot.blue).with_edge_width(1.5)
+])
+```
+
+面积图按层叠加，后画的盖先画的——先画后面的系列。没有堆叠原语：把上沿系列自己累加出来，让「总计」垫在「基数」后面：
+
+```emo
+var total = []
+for var i = 0; i < load.length(); i = i + 1 {
+  total = total.append(load[i] + 20.0 + i.to_float64())
+}
+const ax = plot.axes().with_marks([
+  plot.mark.area(hours, total).with_color(plot.blue).with_label("total"),
+  plot.mark.area(hours, load).with_color(plot.green).with_label("base")
+])
+```
+
+不透明度存了但还没渲染，重叠填充是遮挡而非混色——层次顺序要自己排好。
+
+### `Hist`：分箱选择与共域对比
+
+`plot.mark.hist(values, bins)` 把原始值数进观测 `[min, max]` 跨度上的等宽箱（最大值计入最后一箱）。`Canvas.hist(values)` 自动取 `ceil(sqrt(n))` 箱；`Canvas.hist_bins(values, bins)` 和 `mark.hist` 显式给箱数：
+
+```emo
+const scores = [62.0, 70.0, 75.0, 81.0, 88.0, 94.0, 58.0, 66.0, 73.0, 79.0, 85.0, 91.0]
+const ax = plot.axes().with_x_label("score").with_y_label("students").with_marks([
+  plot.mark.hist(scores, 5)
+])
+```
+
+`hist_style` 画白色描边（`edge_width 1.0`），相邻箱读得开；`with_edge_color` / `with_edge_width` 可调。如果你的代码已经数好了，直接携带计数——`lo` 是首箱左沿，`width` 是共用箱宽：
+
+```emo
+plot.mark.Hist.new(counts: [2.0, 5.0, 8.0, 4.0, 1.0], lo: 55.0, width: 9.0,
+  style: plot.mark.hist_style())
+```
+
+两张直方图直接叠加效果差——填充柱互相盖住——比较分布应改用共 x 域的多面板；默认 `Share.all` 下两个面板解析到同一并集域，箱宽可直接比：
+
+```emo
+const class_a = plot.axes().with_title("class A").with_x_label("score").with_y_label("students")
+  .with_marks([plot.mark.hist([62.0, 70.0, 75.0, 81.0, 88.0, 94.0], 5)])
+const class_b = plot.axes().with_title("class B").with_x_label("score").with_y_label("students")
+  .with_marks([plot.mark.hist([55.0, 68.0, 77.0, 83.0, 90.0, 97.0], 5)])
+plot.svg(plot.figure().with_grid(2, 1).with_axes([class_a, class_b]))
+```
+
+想在同一个面板里比分组，把表交给 `plot.hist(t, ch)`——它按水平着色，在共享分箱网格上每水平一条 `Hist`。
+
+### `Band`：置信包络与区间带
+
+`plot.mark.band(xs, lo, hi)` 填一个多边形——`hi` 曲线正向读、`lo` 曲线反向读——要求 `xs` 严格升序且至少两点。先画它，其余都盖在其上。回归三件套（带、拟合线、点）是它最经典的形状：
+
+```emo
+var grid = []
+var lo_band = []
+var hi_band = []
+for var i = 0; i < 10; i = i + 1 {
+  const gx = 1.0 + i.to_float64()
+  grid = grid.append(gx)
+  lo_band = lo_band.append(48.0 + 4.0 * gx - 3.0)
+  hi_band = hi_band.append(48.0 + 4.0 * gx + 3.0)
+}
+const ax = plot.axes().with_x_label("hours").with_y_label("score").with_marks([
+  plot.mark.band(grid, lo_band, hi_band).with_color((226, 233, 240)).with_label("95% band"),
+  plot.mark.line([1.0, 10.0], [52.0, 88.0]).with_color(plot.red).with_label("fit"),
+  plot.mark.scatter([1.0, 2.0, 3.0, 4.0, 5.0], [52.0, 55.0, 61.0, 64.0, 66.0]).with_size(5.0)
+])
+```
+
+同一个 mark 也承载任何不确定区间——每日最低/最高温，均值线描在其上。`band_style()` 安静的灰色 `(226, 233, 240)` 用 `with_color` 换色；数组长度不符、少于两点或 `xs` 非升序时工厂 raise：
+
+```emo
+const days = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]
+const ax = plot.axes().with_x_label("day").with_y_label("deg C").with_marks([
+  plot.mark.band(days, [12.0, 11.0, 14.0, 13.0, 15.0, 16.0, 14.0],
+                     [21.0, 23.0, 22.0, 25.0, 24.0, 26.0, 25.0]).with_label("min-max"),
+  plot.mark.line(days, [16.5, 17.0, 18.0, 19.0, 19.5, 21.0, 19.5])
+    .with_color(plot.red).with_label("mean")
+])
+```
+
+`plot.reg(t, ch)`（或 `Canvas.reg(x, y)`）从原始观测直接建回归三件套；包络自己算好了就用 `mark.band`。
+
+### `Box`：从原始行算摘要，或直接携带统计量
+
+对原始观测，`Canvas.box(labels, values)` 按水平算 Tukey 五数摘要——`labels` 是每行一个标签、与 `values` 平行——并追加一个 `BoxPlot`：须触及四分位 `1.5 · IQR` 内最极端的点，之外落成圆点离群值：
+
+```emo
+const c = plot.canvas()
+c.box(["A", "A", "A", "A", "A", "B", "B", "B", "B", "B"],
+      [62.0, 70.0, 75.0, 81.0, 88.0, 55.0, 68.0, 77.0, 83.0, 90.0])
+c.title("Scores by class").y_label("score")
+```
+
+统计量已经算好时，`mark.box` 直接携带——五个数组与 `labels` 平行，离群值给 band 坐标加数值（`width` 调箱占 band 的比例，默认 `0.5`）：
+
+```emo
+plot.mark.box(["A", "B"],
+  [62.0, 55.0],    // 下须
+  [66.5, 65.25],   // q1
+  [72.5, 80.0],    // 中位数
+  [80.25, 85.75],  // q3
+  [88.0, 90.0],    // 上须
+  [],              // 离群值 band 坐标
+  [])              // 离群值数值
+```
+
+招牌搭配是 box + strip——箱扛摘要，strip 保住原始行的可见性。两者都是类别家族，叠在一个面板上（离群值数组给空即可）：
+
+```emo
+const ax = plot.axes().with_y_label("score").with_marks([
+  plot.mark.box(["A", "B"], [62.0, 55.0], [66.5, 65.25], [72.5, 80.0],
+    [80.25, 85.75], [88.0, 90.0], [], []),
+  plot.mark.strip(["A", "B"],
+    [0.5, 0.5, 0.5, 0.5, 0.5, 1.5, 1.5, 1.5, 1.5, 1.5],
+    [62.0, 70.0, 75.0, 81.0, 88.0, 55.0, 68.0, 77.0, 83.0, 90.0])
+    .with_color(plot.gray).with_size(3.0)
+])
+```
+
+### `Violin`：数据集层的密度，或自备网格
+
+数据集入口从原始行算齐一切——Silverman 带宽、每水平 100 点密度网格、宽度按整行归一化让小提琴可比：
+
+```emo
+const exam = plot.table(
+  { "score": [62.0, 70.0, 75.0, 81.0, 88.0, 94.0, 58.0, 66.0, 73.0, 79.0,
+              55.0, 68.0, 77.0, 83.0, 90.0, 61.0, 72.0, 85.0, 64.0, 91.0] },
+  { "class": ["A", "A", "A", "A", "A", "A", "A", "A", "A", "A",
+              "B", "B", "B", "B", "B", "B", "B", "B", "B", "B"] }
+)
+plot.svg(plot.stat.violin(exam, plot.channels().x("class").y("score")))
+```
+
+`mark.violin` 是预计算形式，数组形状是唯一要拿准的东西：`xs` 和 `density` 是按 `points` 个点一段平铺的行主序网格，各标签共用一份 y 顺序；每个 density 条目是该点宽度占 band 半宽的比例，务必留在 `0.0..1.0`（按整行最宽的密度归一化），否则小提琴会挤进邻座。`internal.stats` 的 KDE 只对包内可见，所以手搭小提琴要配一条手算的网格——核函数、平滑直方图，都行：
+
+```emo
+var grid = []
+var dens = []
+for var g = 0; g < 20; g = g + 1 {
+  const v = 50.0 + g.to_float64() * 2.5
+  grid = grid.append(v)
+  dens = dens.append(1.0 - (v - 70.0) * (v - 70.0) / 900.0)
+}
+for var g = 0; g < 20; g = g + 1 {
+  const v = 50.0 + g.to_float64() * 2.5
+  grid = grid.append(v)
+  dens = dens.append(1.0 - (v - 80.0) * (v - 80.0) / 900.0)
+}
+const ax = plot.axes().with_y_label("score").with_marks([
+  plot.mark.violin(["A", "B"], 20, grid, dens),
+  plot.mark.strip(["A", "B"], [0.5, 0.5, 0.5, 1.5, 1.5],
+    [66.0, 70.0, 74.0, 78.0, 84.0]).with_color(plot.black).with_size(3.0)
+])
+```
+
+strip 压 violin 是这个 mark 的经典搭配。不想手滚密度、只想给数据集小提琴加原始点时，先建图的 `Axes` 再追加一条 `Strip`：`plot.stat.violin_axes(t, ch).with_mark(plot.mark.strip(...))`。
+
+### `Strip` 与 `Point`：原始行与每类摘要
+
+两者都是类别散点形状——点坐在 `labels` 的 band 中心——侧重不同。`Strip` 盖原始观测（`ScatterStyle`：圆点、尺寸 6），不抖动、按行序；重叠点原样保留为数据。`Point` 每个标签画一个值（`LineStyle`：连线、圆点），按 band 顺序相连——分组均值、目标值，每类一个摘要。strip 垫底、point 压顶就是「原始行 + 摘要」的搭配：
+
+```emo
+const ax = plot.axes().with_y_label("revenue").with_marks([
+  plot.mark.strip(["west", "east"],
+    [0.5, 0.5, 0.5, 0.5, 1.5, 1.5, 1.5, 1.5],
+    [12.0, 18.0, 15.0, 24.0, 9.0, 11.0, 16.0, 14.0]).with_color(plot.gray).with_size(4.0),
+  plot.mark.point(["west", "east"], [0.5, 1.5], [17.25, 12.5])
+    .with_color(plot.red).with_label("mean")
+])
+```
+
+`Point` 也压在柱子上——两者都是类别家族——充当目标线。它的 `xs` 数组是 band 坐标（每标签 `i + 0.5`）；跨类别连线是 `Point` 的职责，`Line` 需要连续 x：
+
+```emo
+const ax = plot.axes().with_y_label("units").with_marks([
+  plot.mark.bar(["Q1", "Q2", "Q3", "Q4"], [20.0, 28.0, 26.0, 34.0]).with_width(0.5),
+  plot.mark.point(["Q1", "Q2", "Q3", "Q4"], [0.5, 1.5, 2.5, 3.5],
+    [21.0, 29.0, 27.0, 35.0]).with_color(plot.black).with_label("target")
+])
+```
+
+`plot.stat.strip` / `plot.stat.point` 从 `Table` 直接建两者（含按水平求均值）。
+
+### `Heatmap`：矩阵、自定色带与格子标注
+
+对 `Table`，`plot.stat.heatmap(t, ch)` 读整个矩阵——数值列作格子的列，行作格子的行，剩余类别列恰有一列时命名行——把每格按观测跨度归一化，经主题色图着色（默认 `viridis`），并固定 `0..nc` / `0..nr` 域：
+
+```emo
+const corr = plot.table(
+  { "alpha": [1.00, 0.41, 0.18], "beta": [0.41, 1.00, 0.55], "gamma": [0.18, 0.55, 1.00] },
+  { "row": ["alpha", "beta", "gamma"] }
+)
+plot.svg(plot.stat.heatmap(corr, plot.channels()))
+```
+
+颜色想自己定——发散色带、阈值分段——就手搭：每格算一个颜色，`values` 和 `colors` 按 `cols × rows` 行主序传入；并给 mark 配固定域 `0..col_count` / `0..row_count`（数据集入口替你做了，裸 `axes()` 不会）。行 `r` 自下而上占数据 y `r..r+1`，所以第一个行名印在最底下：
+
+```emo
+const vals = [1.00, 0.41, 0.18, 0.41, 1.00, 0.55, 0.18, 0.55, 1.00]
+var cells = []
+for var i = 0; i < 9; i = i + 1 {
+  cells = cells.append(plot.diverging().at((vals[i] + 1.0) / 2.0))
+}
+const ax = plot.axes().with_x_domain(0.0, 3.0).with_y_domain(0.0, 3.0).with_marks([
+  plot.mark.Heatmap.new(
+    col_names: ["alpha", "beta", "gamma"],
+    row_names: ["alpha", "beta", "gamma"],
+    values: vals,
+    colors: cells)
+])
+```
+
+在格子中心叠 `TextMark` 就能把数值标进网格。marks 数组要显式标注 `Array[plot.mark.Mark]`——不带类型的字面量会推断成首元素的类型：
+
+```emo
+var marks Array[plot.mark.Mark] = [plot.mark.Heatmap.new(
+  col_names: ["alpha", "beta", "gamma"],
+  row_names: ["alpha", "beta", "gamma"],
+  values: vals,
+  colors: cells)]
+for var r = 0; r < 3; r = r + 1 {
+  for var cc = 0; cc < 3; cc = cc + 1 {
+    marks = marks.append(plot.mark.TextMark.new(
+      x: cc.to_float64() + 0.5, y: r.to_float64() + 0.5,
+      body: "${vals[r * 3 + cc]}", size: 11.0, color: (34, 34, 34),
+      anchor: plot.mark.AnchorText.middle))
+  }
+}
+const ax = plot.axes().with_x_domain(0.0, 3.0).with_y_domain(0.0, 3.0).with_marks(marks)
+```
+
+### `TextMark`：自由文本与锚点
+
+`plot.mark.text(x, y, body)` 把文本放在数据坐标上，字号 `12.0`、颜色 `(34, 34, 34)`、锚点 `start`（文本从坐标起笔、向右读）。`TextMark.new` 设其余——`AnchorText.middle` 以坐标居中（格子标注），`AnchorText.end` 右对齐（从点左侧标注）。文本从不进图例、也从不撑大自动域（它的跨度就是单独一个点）；构造后只有 `with_color` / `with_size` 能细化，改锚点要重建新值：
+
+```emo
+const ax = plot.axes().with_x_label("x").with_y_label("y").with_marks([
+  plot.mark.scatter([1.0, 2.0, 3.0], [1.0, 4.0, 9.0]),
+  plot.mark.TextMark.new(x: 3.0, y: 9.0, body: "peak", size: 12.0,
+    color: (34, 34, 34), anchor: plot.mark.AnchorText.start),
+  plot.mark.text(1.0, 1.0, "start")
+])
+```
+
+### `Annotation`：带指向箭头的文本
+
+`Canvas.annotate(body, x, y, tx, ty)` 画文本加箭头：箭头尖指向 `(x, y)`，文本以中锚点坐在文本位置 `(tx, ty)` 稍上方，连线穿行其间。注意参数顺序——两个入口都是尖端在前，工厂写法是 `plot.mark.annotate(x, y, tx, ty, body)`：
+
+```emo
+const c = plot.canvas()
+c.line_y([1.0, 4.0, 9.0, 16.0]).label("squares")
+c.annotate("quadratic growth", 3.0, 16.0, 1.5, 13.0).color(plot.red)
+c.title("Squares")
+```
+
+```emo
+const ax = plot.axes().with_y_label("units").with_marks([
+  plot.mark.bar(["Q1", "Q2", "Q3", "Q4"], [20.0, 28.0, 26.0, 34.0]),
+  plot.mark.annotate(3.5, 34.0, 1.5, 38.0, "best quarter")  // 尖端 (3.5, 34)，文本在 (1.5, 38)
+])
+```
+
+箭头头是纯向量几何（头长 `7` 像素、半翼 `3.5` 像素）——不依赖三角函数库，也不量字体——且两个端点直接映射到像素空间，所以文本一端落在紧固定域外也照画。`with_color` / `with_size`（或 `Canvas` 句柄的 `.color` / `.size`）同时改文本和箭头的样式。
+
+### 叠加顺序、图例与主题
+
+- **绘制顺序即数组顺序。** mark 在 `Axes.marks` 里从后往前（`Canvas` 上按绘制顺序）回到底前；网格线垫在一切之下，图例盖在最上。填充型 mark（area、band、violin、heatmap、bar）相互遮挡，层次要自己排。
+- **图例只收带标签的 mark。** 任何 mark 的非空标签（mark 上的 `with_label`、句柄上的 `.label(...)`）按 marks 顺序进面板图例。`Heatmap`、`TextMark`、`Annotation` 永不进。
+- **调色板槽位与显式颜色。** `with_color` / `.color` 钉死显式颜色，`with_theme` 换主题也不动它。五个带调色板槽位的样式（`BarStyle`、`LineStyle`、`ScatterStyle`、`AreaStyle`、`HistStyle`）有 `with_palette_slot(i, color)`；走槽位的 mark 在图换主题时随之重染——数据集图与 `Canvas` 自动轮换正是这样保持主题感知。跟主题走的叠加层用槽位，品牌固定色用显式颜色。
+- **家族规则在所有路径上都成立。** `Canvas` 画出混搭对时当场 raise；手搭的混搭 `Axes` 在渲染时 raise。想把类别视图与连续视图放在一起，就各给一个面板——`subplots(1, 2)` 加 `select`，或一张双 `Axes` 图。
 
 ## 输出格式
 

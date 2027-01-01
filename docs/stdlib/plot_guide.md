@@ -769,6 +769,388 @@ def legend_sample(r internal.svg.Renderer, x Float64, y Float64) Void
 
 `draw` and `legend_sample` take types from `internal/`, which is subtree-private to `plot` — external packages build figures by composing the built-in marks (and `Axes`/`Figure` values) rather than implementing `Mark` against private renderer types. All built-in marks satisfy `Mark` and can be mixed freely in one `Array[mark.Mark]` or `with_marks([...])` literal. For custom per-point colors or sizes on existing shapes, `Scatter.colors`/`sizes` and explicit per-series marks cover most needs without a new mark struct.
 
+## Mark usage recipes
+
+The reference above says what each mark draws and validates. This section shows how to combine them into finished charts. Every snippet builds one `Axes` and is complete under `import "plot"`: render the `Figure` it constructs with `plot.svg(...)`, `plot.terminal(...)`, or `plot.png(...)`. The same recipes work through `Canvas`, whose series shortcuts (`c.line`, `c.scatter`, `c.bar`, `c.area`, `c.band`, `c.hist`, `c.box`, `c.text`, `c.annotate`, ...) return handles that restyle the just-drawn mark, and whose `c.add_marks([...])` drops prebuilt `plot.mark` values into the current panel with their styles intact.
+
+### Coordinate families first
+
+Every mark sits in one of two x coordinate systems, and a panel holds exactly one:
+
+- **Categorical** — `Bar`, `BoxPlot`, `Violin`, `Strip`, `Point`, `Heatmap`. Each category owns a band; points sit at band centers `0.5, 1.5, ..., n - 0.5` over an x domain of `0..n`, and the mark's `labels` array becomes the x axis's tick labels.
+- **Continuous** — `Line`, `Scatter`, `Area`, `Hist`, `Band`. Coordinates are raw values and the axis ticks numbers.
+
+Overlay freely within a family — `box` + `strip`, `bar` + `point`, `band` + `line` are the classic pairs. Mixing the two families in one panel would stretch one scale over both and garble each, so it raises: on a `Canvas` at the drawing call, on a hand-built `Axes` when the figure renders. `TextMark` and `Annotation` are overlays that join either family.
+
+### `Bar`: bars on the categorical face
+
+`plot.mark.bar(labels, values)` draws one bar per value at its exact height on the zero baseline — it never aggregates (`plot.bar(t, ch)`, the dataset chart, means-by-level is a different entry point). `Canvas.bar(labels, values)` is the checked everyday form. `width` is the fraction of a band each bar occupies (`0.8` default; smaller leaves gaps); negative values draw downward, and `y_min` includes `0.0`, so mixed-sign bars just work:
+
+```emo
+const ax = plot.axes().with_x_label("Month").with_y_label("Sales")
+  .with_marks([plot.mark.bar(["Jan", "Feb", "Mar", "Apr"], [12.0, 18.0, 15.0, 24.0])
+    .with_color(plot.blue).with_width(0.6)])
+plot.svg(plot.figure().with_title("Sales").with_axes([ax]))
+```
+
+Grouped bars come from interleaving one bar per category-and-series — a `Bar` has no second-series offset:
+
+```emo
+plot.mark.bar(["Q1 plan", "Q1 actual", "Q2 plan", "Q2 actual", "Q3 plan", "Q3 actual"],
+              [20.0, 23.0, 28.0, 26.0, 34.0, 37.0])
+```
+
+A bar-in-bar comparison (whole actuals, plan overlaid inside) comes from two `Bar` marks on the same labels: the wide mark first, the narrow one over it — later marks paint over earlier ones:
+
+```emo
+const ax = plot.axes().with_y_label("Units").with_marks([
+  plot.mark.bar(["Q1", "Q2", "Q3", "Q4"], [23.0, 26.0, 37.0, 31.0]).with_width(0.8),
+  plot.mark.bar(["Q1", "Q2", "Q3", "Q4"], [20.0, 28.0, 34.0, 28.0])
+    .with_color(plot.black).with_width(0.4)
+])
+```
+
+### `Line`: overlaid series and growth curves
+
+`plot.mark.line(x, y)` strokes a polyline in row order and stamps markers only when you set one (`line_style` defaults `marker` to `Marker.none`). Overlay one `Line` per series and let `label` drive the legend; add `dash` (readable in grayscale print) or distinct markers when series also need telling apart point-by-point:
+
+```emo
+const years = [2020.0, 2021.0, 2022.0, 2023.0, 2024.0]
+const ax = plot.axes().with_x_label("Year").with_y_label("USD m").with_marks([
+  plot.mark.line(years, [42.0, 51.0, 47.0, 62.0, 71.0])
+    .with_color(plot.blue).with_label("plan"),
+  plot.mark.line(years, [40.0, 53.0, 45.0, 66.0, 75.0]).with_style(
+    plot.mark.line_style().with_color(plot.red).with_dash(plot.mark.Dash.dashed)
+      .with_marker(plot.mark.Marker.circle).with_marker_size(5.0).with_label("actual"))
+])
+plot.svg(plot.figure().with_title("Revenue").with_axes([ax]))
+```
+
+On a `Canvas` the same chart is `c.line(x, y)` or the `y`-only `c.line_y(y)` (which synthesizes `x = 0..n-1`), styled through the returned handle — `.color(plot.blue).dash(plot.dashed).marker(plot.circle).label("actual")` — with automatic palette cycling when `.color` is omitted.
+
+Series spanning decades read better on a log axis (which raises on nonpositive values or bounds):
+
+```emo
+const ax = plot.axes().with_y_scale(plot.Scale.log).with_y_label("views").with_marks([
+  plot.mark.line([1.0, 2.0, 3.0, 4.0, 5.0], [10.0, 120.0, 900.0, 8500.0, 91000.0])
+    .with_marker(plot.mark.Marker.circle)
+])
+```
+
+### `Scatter`: groups, bubbles, and per-point overrides
+
+`plot.mark.scatter(x, y)` stamps markers only, no connecting lines. Group by overlaying one `Scatter` per group, with a marker shape per group when color alone is not enough:
+
+```emo
+const ax = plot.axes().with_marks([
+  plot.mark.scatter([1.0, 2.0, 3.0], [1.0, 2.0, 3.0])
+    .with_color(plot.blue).with_marker(plot.mark.Marker.circle).with_label("control"),
+  plot.mark.scatter([1.0, 2.0, 3.0], [1.4, 1.8, 3.6])
+    .with_color(plot.red).with_marker(plot.mark.Marker.triangle).with_label("treated")
+])
+```
+
+Per-point overrides make the bubble chart: `with_colors` recolors each point (normalize your column over its observed span and read a colormap — `Colormap.at(t)` clamps `t` into `0..1`), `with_sizes` scales each marker; points past an override array's end fall back to the style's color or size:
+
+```emo
+const effort = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+const value = [2.0, 3.5, 3.0, 5.0, 4.5, 6.5]
+const weight = [10.0, 40.0, 25.0, 70.0, 55.0, 90.0]
+var fills = []
+var radii = []
+for var i = 0; i < 6; i = i + 1 {
+  fills = fills.append(plot.viridis().at(weight[i] / 100.0))
+  radii = radii.append(4.0 + 12.0 * (weight[i] / 100.0))
+}
+const ax = plot.axes().with_x_label("effort").with_y_label("value").with_marks([
+  plot.mark.scatter(effort, value).with_colors(fills).with_sizes(radii)
+])
+```
+
+A `Scatter` whose marker is `Marker.none` draws nothing. `plot.stat.scatter(t, ch)` reads the grouping, colormap, and size channels from a `Table` for you.
+
+### `Area`: fills, edges, and hand-stacked layers
+
+`plot.mark.area(x, y)` fills the polygon between the polyline and the zero baseline (negative dips draw below it). The fill has no top stroke until you set `edge_width`; stroke it in the same hue for a crisp rim:
+
+```emo
+const hours = [0.0, 3.0, 6.0, 9.0, 12.0, 15.0, 18.0, 21.0]
+const load = [120.0, 80.0, 60.0, 210.0, 480.0, 350.0, 190.0, 90.0]
+const ax = plot.axes().with_x_label("hour").with_y_label("requests").with_marks([
+  plot.mark.area(hours, load)
+    .with_color(plot.blue).with_edge_color(plot.blue).with_edge_width(1.5)
+])
+```
+
+Areas overlay as layers, later over earlier — draw the back series first. There is no stack primitive: build the upper series as cumulative sums and put the total behind the base:
+
+```emo
+var total = []
+for var i = 0; i < load.length(); i = i + 1 {
+  total = total.append(load[i] + 20.0 + i.to_float64())
+}
+const ax = plot.axes().with_marks([
+  plot.mark.area(hours, total).with_color(plot.blue).with_label("total"),
+  plot.mark.area(hours, load).with_color(plot.green).with_label("base")
+])
+```
+
+Opacity is stored on styles but not rendered yet, so overlapping fills occlude rather than blend — order them deliberately.
+
+### `Hist`: binning choices and shared-domain comparisons
+
+`plot.mark.hist(values, bins)` counts raw values into equal-width bins over the observed `[min, max]` span (the maximum counts into the last bin). `Canvas.hist(values)` picks `ceil(sqrt(n))` bins; `Canvas.hist_bins(values, bins)` and `mark.hist` take the count explicitly:
+
+```emo
+const scores = [62.0, 70.0, 75.0, 81.0, 88.0, 94.0, 58.0, 66.0, 73.0, 79.0, 85.0, 91.0]
+const ax = plot.axes().with_x_label("score").with_y_label("students").with_marks([
+  plot.mark.hist(scores, 5)
+])
+```
+
+`hist_style` draws white outlines (`edge_width 1.0`) so adjacent bins read separately; `with_edge_color` / `with_edge_width` retune them. When your code has already counted, carry the counts directly — `lo` is the first bin's left edge and `width` the shared bin width:
+
+```emo
+plot.mark.Hist.new(counts: [2.0, 5.0, 8.0, 4.0, 1.0], lo: 55.0, width: 9.0,
+  style: plot.mark.hist_style())
+```
+
+Two histograms overlay poorly — filled bars paint over each other — so compare distributions across panels on one shared x domain instead; under the default `Share.all` both panels resolve onto one union domain and bin widths compare:
+
+```emo
+const class_a = plot.axes().with_title("class A").with_x_label("score").with_y_label("students")
+  .with_marks([plot.mark.hist([62.0, 70.0, 75.0, 81.0, 88.0, 94.0], 5)])
+const class_b = plot.axes().with_title("class B").with_x_label("score").with_y_label("students")
+  .with_marks([plot.mark.hist([55.0, 68.0, 77.0, 83.0, 90.0, 97.0], 5)])
+plot.svg(plot.figure().with_grid(2, 1).with_axes([class_a, class_b]))
+```
+
+To compare groups inside one panel, hand the table to `plot.hist(t, ch)` — it colors one `Hist` mark per level over a shared bin grid.
+
+### `Band`: confidence envelopes and range ribbons
+
+`plot.mark.band(xs, lo, hi)` fills one polygon — the `hi` curve read forward, the `lo` curve back — over a strictly ascending `xs` of at least two points. Draw it first; everything else paints over it. The regression trio (band, fit line, points) is the canonical shape:
+
+```emo
+var grid = []
+var lo_band = []
+var hi_band = []
+for var i = 0; i < 10; i = i + 1 {
+  const gx = 1.0 + i.to_float64()
+  grid = grid.append(gx)
+  lo_band = lo_band.append(48.0 + 4.0 * gx - 3.0)
+  hi_band = hi_band.append(48.0 + 4.0 * gx + 3.0)
+}
+const ax = plot.axes().with_x_label("hours").with_y_label("score").with_marks([
+  plot.mark.band(grid, lo_band, hi_band).with_color((226, 233, 240)).with_label("95% band"),
+  plot.mark.line([1.0, 10.0], [52.0, 88.0]).with_color(plot.red).with_label("fit"),
+  plot.mark.scatter([1.0, 2.0, 3.0, 4.0, 5.0], [52.0, 55.0, 61.0, 64.0, 66.0]).with_size(5.0)
+])
+```
+
+The same mark carries any uncertainty range — daily min/max with the mean stroked over it. `band_style()`'s quiet gray `(226, 233, 240)` recolors with `with_color`; the factory raises on mismatched array lengths, fewer than two points, or non-ascending `xs`:
+
+```emo
+const days = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]
+const ax = plot.axes().with_x_label("day").with_y_label("deg C").with_marks([
+  plot.mark.band(days, [12.0, 11.0, 14.0, 13.0, 15.0, 16.0, 14.0],
+                     [21.0, 23.0, 22.0, 25.0, 24.0, 26.0, 25.0]).with_label("min-max"),
+  plot.mark.line(days, [16.5, 17.0, 18.0, 19.0, 19.5, 21.0, 19.5])
+    .with_color(plot.red).with_label("mean")
+])
+```
+
+`plot.reg(t, ch)` (or `Canvas.reg(x, y)`) builds the regression trio from raw observations; reach for `mark.band` when you compute the envelope yourself.
+
+### `Box`: summaries from raw rows or carried statistics
+
+From raw observations, `Canvas.box(labels, values)` computes the Tukey five-number summary per level — `labels` is one label per row, parallel to `values` — and appends one `BoxPlot`: whiskers reach the most extreme points within `1.5 · IQR` of the quartiles, points beyond land as circle fliers:
+
+```emo
+const c = plot.canvas()
+c.box(["A", "A", "A", "A", "A", "B", "B", "B", "B", "B"],
+      [62.0, 70.0, 75.0, 81.0, 88.0, 55.0, 68.0, 77.0, 83.0, 90.0])
+c.title("Scores by class").y_label("score")
+```
+
+When the statistics are already computed, `mark.box` carries them directly — the five arrays parallel to `labels`, fliers as band positions plus values (`width` styles the box's band fraction, `0.5` default):
+
+```emo
+plot.mark.box(["A", "B"],
+  [62.0, 55.0],    // whisker low
+  [66.5, 65.25],   // q1
+  [72.5, 80.0],    // median
+  [80.25, 85.75],  // q3
+  [88.0, 90.0],    // whisker high
+  [],              // flier band positions
+  [])              // flier values
+```
+
+The signature pairing is box + strip — the box carries the summary, the strip keeps the raw rows visible. Both are categorical, so they overlay on one panel (empty flier arrays are fine):
+
+```emo
+const ax = plot.axes().with_y_label("score").with_marks([
+  plot.mark.box(["A", "B"], [62.0, 55.0], [66.5, 65.25], [72.5, 80.0],
+    [80.25, 85.75], [88.0, 90.0], [], []),
+  plot.mark.strip(["A", "B"],
+    [0.5, 0.5, 0.5, 0.5, 0.5, 1.5, 1.5, 1.5, 1.5, 1.5],
+    [62.0, 70.0, 75.0, 81.0, 88.0, 55.0, 68.0, 77.0, 83.0, 90.0])
+    .with_color(plot.gray).with_size(3.0)
+])
+```
+
+### `Violin`: densities from the dataset layer or your own grid
+
+The dataset entry computes everything from raw rows — Silverman bandwidth, a 100-point density grid per level, widths normalized across the row so violins compare:
+
+```emo
+const exam = plot.table(
+  { "score": [62.0, 70.0, 75.0, 81.0, 88.0, 94.0, 58.0, 66.0, 73.0, 79.0,
+              55.0, 68.0, 77.0, 83.0, 90.0, 61.0, 72.0, 85.0, 64.0, 91.0] },
+  { "class": ["A", "A", "A", "A", "A", "A", "A", "A", "A", "A",
+              "B", "B", "B", "B", "B", "B", "B", "B", "B", "B"] }
+)
+plot.svg(plot.stat.violin(exam, plot.channels().x("class").y("score")))
+```
+
+`mark.violin` is the precomputed form, and its array shape is the one thing to get right: `xs` and `density` are flat row-major grids with `points` entries per label in a shared y order; each density entry is that point's width as a fraction of the band half-width, so keep entries in `0.0..1.0` (normalize per row by the widest density) or violins will spill into their neighbors. The `internal.stats` KDE is subtree-private, so a hand-built violin pairs with a hand-computed grid — kernel, smoothed histogram, anything:
+
+```emo
+var grid = []
+var dens = []
+for var g = 0; g < 20; g = g + 1 {
+  const v = 50.0 + g.to_float64() * 2.5
+  grid = grid.append(v)
+  dens = dens.append(1.0 - (v - 70.0) * (v - 70.0) / 900.0)
+}
+for var g = 0; g < 20; g = g + 1 {
+  const v = 50.0 + g.to_float64() * 2.5
+  grid = grid.append(v)
+  dens = dens.append(1.0 - (v - 80.0) * (v - 80.0) / 900.0)
+}
+const ax = plot.axes().with_y_label("score").with_marks([
+  plot.mark.violin(["A", "B"], 20, grid, dens),
+  plot.mark.strip(["A", "B"], [0.5, 0.5, 0.5, 1.5, 1.5],
+    [66.0, 70.0, 74.0, 78.0, 84.0]).with_color(plot.black).with_size(3.0)
+])
+```
+
+Strip-over-violin is this mark's classic pairing. To add raw points to a dataset violin instead of hand-rolling one, build the chart's `Axes` and append a `Strip`: `plot.stat.violin_axes(t, ch).with_mark(plot.mark.strip(...))`.
+
+### `Strip` and `Point`: raw rows and per-category summaries
+
+Both are categorical scatter shapes — points at band centers over `labels` — differing in emphasis. `Strip` stamps raw observations (a `ScatterStyle`: circles at size 6) unjittered and in row order; overlapping points are kept as data. `Point` draws one value per label (a `LineStyle`: line, circle markers) connected in band order — group means, targets, one summary per category. Strip-under-point is the "raw rows plus the summary" pairing:
+
+```emo
+const ax = plot.axes().with_y_label("revenue").with_marks([
+  plot.mark.strip(["west", "east"],
+    [0.5, 0.5, 0.5, 0.5, 1.5, 1.5, 1.5, 1.5],
+    [12.0, 18.0, 15.0, 24.0, 9.0, 11.0, 16.0, 14.0]).with_color(plot.gray).with_size(4.0),
+  plot.mark.point(["west", "east"], [0.5, 1.5], [17.25, 12.5])
+    .with_color(plot.red).with_label("mean")
+])
+```
+
+`Point` also rides on top of bars — both categorical — as a target line over actuals. The `xs` arrays are band positions (`i + 0.5` per label); connecting values across categories is `Point`'s job, since `Line` needs a continuous x:
+
+```emo
+const ax = plot.axes().with_y_label("units").with_marks([
+  plot.mark.bar(["Q1", "Q2", "Q3", "Q4"], [20.0, 28.0, 26.0, 34.0]).with_width(0.5),
+  plot.mark.point(["Q1", "Q2", "Q3", "Q4"], [0.5, 1.5, 2.5, 3.5],
+    [21.0, 29.0, 27.0, 35.0]).with_color(plot.black).with_label("target")
+])
+```
+
+`plot.stat.strip` / `plot.stat.point` build both from a `Table` (per-level means included).
+
+### `Heatmap`: matrices, custom ramps, cell annotations
+
+From a `Table`, `plot.stat.heatmap(t, ch)` reads the whole matrix — numeric columns become cell columns, rows become cell rows, exactly one remaining label column names the rows — normalizes every cell over the observed span, colors through the theme colormap (`viridis` by default), and fixes the `0..nc` / `0..nr` domains:
+
+```emo
+const corr = plot.table(
+  { "alpha": [1.00, 0.41, 0.18], "beta": [0.41, 1.00, 0.55], "gamma": [0.18, 0.55, 1.00] },
+  { "row": ["alpha", "beta", "gamma"] }
+)
+plot.svg(plot.stat.heatmap(corr, plot.channels()))
+```
+
+Hand-building is the way in when the colors are yours — a diverging ramp, thresholds. Compute one color per cell and pass `values` and `colors` row-major over `cols × rows`; pair the mark with fixed domains `0..col_count` / `0..row_count` (the dataset entries do this for you, a bare `axes()` does not). Row `r` spans data y `r..r+1` bottom-up, so the first row name prints at the bottom:
+
+```emo
+const vals = [1.00, 0.41, 0.18, 0.41, 1.00, 0.55, 0.18, 0.55, 1.00]
+var cells = []
+for var i = 0; i < 9; i = i + 1 {
+  cells = cells.append(plot.diverging().at((vals[i] + 1.0) / 2.0))
+}
+const ax = plot.axes().with_x_domain(0.0, 3.0).with_y_domain(0.0, 3.0).with_marks([
+  plot.mark.Heatmap.new(
+    col_names: ["alpha", "beta", "gamma"],
+    row_names: ["alpha", "beta", "gamma"],
+    values: vals,
+    colors: cells)
+])
+```
+
+Layer `TextMark`s at the cell centers to annotate values into the grid. Type the marks array as `Array[plot.mark.Mark]` — an untyped literal infers the first element's type:
+
+```emo
+var marks Array[plot.mark.Mark] = [plot.mark.Heatmap.new(
+  col_names: ["alpha", "beta", "gamma"],
+  row_names: ["alpha", "beta", "gamma"],
+  values: vals,
+  colors: cells)]
+for var r = 0; r < 3; r = r + 1 {
+  for var cc = 0; cc < 3; cc = cc + 1 {
+    marks = marks.append(plot.mark.TextMark.new(
+      x: cc.to_float64() + 0.5, y: r.to_float64() + 0.5,
+      body: "${vals[r * 3 + cc]}", size: 11.0, color: (34, 34, 34),
+      anchor: plot.mark.AnchorText.middle))
+  }
+}
+const ax = plot.axes().with_x_domain(0.0, 3.0).with_y_domain(0.0, 3.0).with_marks(marks)
+```
+
+### `TextMark`: free text with an anchor
+
+`plot.mark.text(x, y, body)` places text at a data coordinate with size `12.0`, color `(34, 34, 34)`, and anchor `start` (the text begins at the coordinate, reading rightward). `TextMark.new` sets the rest — `AnchorText.middle` centers on the coordinate (cell annotation), `AnchorText.end` right-aligns it (label a point from its left). Text never enters the legend and never expands the auto domain (its span is its single point); after construction only `with_color` / `with_size` refine it, so changing the anchor means building a new value:
+
+```emo
+const ax = plot.axes().with_x_label("x").with_y_label("y").with_marks([
+  plot.mark.scatter([1.0, 2.0, 3.0], [1.0, 4.0, 9.0]),
+  plot.mark.TextMark.new(x: 3.0, y: 9.0, body: "peak", size: 12.0,
+    color: (34, 34, 34), anchor: plot.mark.AnchorText.start),
+  plot.mark.text(1.0, 1.0, "start")
+])
+```
+
+### `Annotation`: text with a pointing arrow
+
+`Canvas.annotate(body, x, y, tx, ty)` draws text plus an arrow: the arrowhead points at the tip `(x, y)`, the text sits anchored middle a little above the text position `(tx, ty)`, and the line runs between. Mind the argument order — the two entry points both put the tip first, and the factory spelling is `plot.mark.annotate(x, y, tx, ty, body)`:
+
+```emo
+const c = plot.canvas()
+c.line_y([1.0, 4.0, 9.0, 16.0]).label("squares")
+c.annotate("quadratic growth", 3.0, 16.0, 1.5, 13.0).color(plot.red)
+c.title("Squares")
+```
+
+```emo
+const ax = plot.axes().with_y_label("units").with_marks([
+  plot.mark.bar(["Q1", "Q2", "Q3", "Q4"], [20.0, 28.0, 26.0, 34.0]),
+  plot.mark.annotate(3.5, 34.0, 1.5, 38.0, "best quarter")  // tip (3.5, 34), text at (1.5, 38)
+])
+```
+
+The arrowhead is pure vector geometry (7 px head, 3.5 px half-wing) — no trig library, no font metrics — and annotations map their endpoints to pixel space directly, so a text end outside a tight fixed domain still renders. `with_color` / `with_size` (or the Canvas handle's `.color` / `.size`) restyle both text and arrow.
+
+### Overlay order, legends, and themes
+
+- **Draw order is array order.** Marks draw back-to-front in `Axes.marks` (or in drawing order on a `Canvas`); gridlines sit behind everything and the legend on top. Filled marks (areas, bands, violins, heatmaps, bars) occlude, so layer them deliberately.
+- **Legends collect labeled marks.** Any mark's non-empty label (`with_label` on the mark, `.label(...)` on a handle) enters the panel legend in marks order. `Heatmap`, `TextMark`, and `Annotation` never do.
+- **Palette slots versus explicit colors.** `with_color` / `.color` pin an explicit color that survives `with_theme`. The five palette-slot styles (`BarStyle`, `LineStyle`, `ScatterStyle`, `AreaStyle`, `HistStyle`) carry `with_palette_slot(i, color)`; marks styled through a slot recolor when the figure's theme changes — how dataset charts and `Canvas` cycling stay theme-aware. Theme-bound overlays use slots; brand-fixed accents pin explicit colors.
+- **The family rule holds on every path.** A `Canvas` raises as you draw a mixing pair; a hand-built mixed `Axes` raises at render. To set a categorical view beside a continuous one, give each family its own panel — `subplots(1, 2)` plus `select`, or a two-`Axes` figure.
+
 ## Output formats
 
 One figure value walks one `render(r, fig)` pass through the internal `Renderer` interface (`rect`, `circle`, `line`, `polygon`, `text`, `finish`) — the three output functions only construct different renderers. `Figure` methods `to_svg`, `to_terminal`, and `to_png` are thin wrappers over the same three functions.
