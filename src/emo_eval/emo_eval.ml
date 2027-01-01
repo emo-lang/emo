@@ -695,6 +695,26 @@ let global_env () =
       "time_now_ms";
       "time_mono_ns";
       "time_sleep_ms";
+      "canvas_clear";
+      "canvas_rect";
+      "canvas_line";
+      "canvas_text";
+      "canvas_set_clip";
+      "canvas_clear_clip";
+      "canvas_set_font";
+      "canvas_frame_request";
+      "canvas_timer_request";
+      "canvas_timer_cancel";
+      "canvas_input_focus";
+      "canvas_input_caret";
+      "canvas_size";
+      "canvas_image";
+      "canvas_stream_open";
+      "canvas_stream_close";
+      "canvas_event_sink";
+      "canvas_pointer_sink";
+      "canvas_event_deliver";
+      "canvas_event_pointer";
     ]
   in
   let doors_env = { frame = Frame_tbl.create 64; parent = None } in
@@ -857,6 +877,18 @@ let default_output s =
 let output : (string -> unit) ref = ref default_output
 let set_output f = output := f
 let reset_output () = output := default_output
+
+(* The canvas package's event sinks: the closures the module registers
+   through the sink doors and the host's events re-enter through. The
+   interpreter has no host to fire them, so the stepping doors
+   (`canvas_event_deliver` / `canvas_event_pointer`) invoke the stored
+   closure by hand — the golden's path. *)
+let deliver_sink : value option ref = ref None
+let pointer_sink : value option ref = ref None
+
+let reset_event_sinks () =
+  deliver_sink := None;
+  pointer_sink := None
 
 (* The List deque's operations: O(1) push and pop at both ends, and the
    elements front to back. Popping an empty List is a domain error, like
@@ -5222,6 +5254,240 @@ and apply_runtime_impl span name args =
     | "time_sleep_ms", vs ->
         error span "E3007"
           (Printf.sprintf "`time_sleep_ms` expects (ms Int64), got %d arguments"
+             (List.length vs))
+    (* ---- the canvas package: the browser surface's drawing doors.
+       The interpreter owns no surface, so every door renders its own
+       op as one text line through the same output channel println
+       uses — the op stream is the interpreter's golden form, the
+       browser's pixels are the compiled targets'. Colours print as
+       the packed word in hex, floats through the one stringification
+       rule, a text op's body escaped for the stream. ---- *)
+    | "canvas_clear", [ Int64 color ] ->
+        !output (Printf.sprintf "canvas.clear #%08LX\n" color);
+        Void
+    | "canvas_clear", vs ->
+        error span "E3007"
+          (Printf.sprintf "`canvas_clear` expects (color Int64), got %d arguments"
+             (List.length vs))
+    | "canvas_rect", [ Float x; Float y; Float w; Float h; Float radius; Int64 color ]
+      ->
+        !output
+          (Printf.sprintf "canvas.rect x=%s y=%s w=%s h=%s r=%s fill=#%08LX\n"
+             (to_string (Float x)) (to_string (Float y))
+             (to_string (Float w)) (to_string (Float h))
+             (to_string (Float radius)) color);
+        Void
+    | "canvas_rect", vs ->
+        error span "E3007"
+          (Printf.sprintf
+             "`canvas_rect` expects (x, y, w, h, radius Float64, color Int64), \
+              got %d arguments"
+             (List.length vs))
+    | "canvas_line",
+      [ Float x1; Float y1; Float x2; Float y2; Float width; Int64 dash; Int64 color ]
+      ->
+        let dash_text =
+          match dash with
+          | 0L -> "solid"
+          | 1L -> "dotted"
+          | 2L -> "dashed"
+          | n -> Int64.to_string n
+        in
+        !output
+          (Printf.sprintf "canvas.line x1=%s y1=%s x2=%s y2=%s width=%s dash=%s stroke=#%08LX\n"
+             (to_string (Float x1)) (to_string (Float y1))
+             (to_string (Float x2)) (to_string (Float y2))
+             (to_string (Float width)) dash_text color);
+        Void
+    | "canvas_line", vs ->
+        error span "E3007"
+          (Printf.sprintf
+             "`canvas_line` expects (x1, y1, x2, y2, width Float64, dash Int64, \
+              color Int64), got %d arguments"
+             (List.length vs))
+    | "canvas_text",
+      [ String body; Float x; Float y; Float size; Int64 weight; Int64 color ] ->
+        let esc =
+          String.fold_left
+            (fun acc c ->
+              acc
+              ^ (match c with
+                 | '\\' -> "\\\\"
+                 | '"' -> "\\\""
+                 | '\n' -> "\\n"
+                 | c -> String.make 1 c))
+            "" body
+        in
+        !output
+          (Printf.sprintf "canvas.text \"%s\" x=%s y=%s size=%s weight=%Ld color=#%08LX\n"
+             esc (to_string (Float x)) (to_string (Float y))
+             (to_string (Float size)) weight color);
+        Void
+    | "canvas_text", vs ->
+        error span "E3007"
+          (Printf.sprintf
+             "`canvas_text` expects (body String, x, y, size Float64, weight \
+              Int64, color Int64), got %d arguments"
+             (List.length vs))
+    | "canvas_set_clip", [ Float x; Float y; Float w; Float h ] ->
+        !output
+          (Printf.sprintf "canvas.clip x=%s y=%s w=%s h=%s\n"
+             (to_string (Float x)) (to_string (Float y))
+             (to_string (Float w)) (to_string (Float h)));
+        Void
+    | "canvas_set_clip", vs ->
+        error span "E3007"
+          (Printf.sprintf
+             "`canvas_set_clip` expects (x, y, w, h Float64), got %d arguments"
+             (List.length vs))
+    | "canvas_clear_clip", [] ->
+        !output "canvas.clip.reset\n";
+        Void
+    | "canvas_clear_clip", vs ->
+        error span "E3007"
+          (Printf.sprintf
+             "`canvas_clear_clip` expects no arguments, got %d arguments"
+             (List.length vs))
+    | "canvas_set_font", [ String family ] ->
+        !output (Printf.sprintf "canvas.font \"%s\"\n" family);
+        Void
+    | "canvas_set_font", vs ->
+        error span "E3007"
+          (Printf.sprintf "`canvas_set_font` expects (family String), got %d arguments"
+             (List.length vs))
+    (* ---- the canvas package's event half. The scheduling doors
+       record their ask in the op stream like the drawing doors; the
+       sink doors store the module's own closures; the stepping doors
+       invoke them, the golden's path for an event the interpreter
+       cannot receive from any host. ---- *)
+    | "canvas_frame_request", [ Int64 tag ] ->
+        !output (Printf.sprintf "canvas.frame tag=%Ld\n" tag);
+        Void
+    | "canvas_frame_request", vs ->
+        error span "E3007"
+          (Printf.sprintf "`canvas_frame_request` expects (tag Int64), got %d arguments"
+             (List.length vs))
+    | "canvas_timer_request", [ Int64 tag; Int64 ms ] ->
+        !output (Printf.sprintf "canvas.timer tag=%Ld every=%Ld\n" tag ms);
+        Void
+    | "canvas_timer_request", vs ->
+        error span "E3007"
+          (Printf.sprintf
+             "`canvas_timer_request` expects (tag Int64, ms Int64), got %d arguments"
+             (List.length vs))
+    | "canvas_timer_cancel", [ Int64 tag ] ->
+        !output (Printf.sprintf "canvas.timer.cancel tag=%Ld\n" tag);
+        Void
+    | "canvas_timer_cancel", vs ->
+        error span "E3007"
+          (Printf.sprintf "`canvas_timer_cancel` expects (tag Int64), got %d arguments"
+             (List.length vs))
+    | "canvas_input_focus", [] ->
+        !output "canvas.input.focus\n";
+        Void
+    | "canvas_input_focus", vs ->
+        error span "E3007"
+          (Printf.sprintf "`canvas_input_focus` expects no arguments, got %d arguments"
+             (List.length vs))
+    | "canvas_input_caret", [ Float x; Float y; Float w; Float h ] ->
+        !output
+          (Printf.sprintf "canvas.input.caret x=%s y=%s w=%s h=%s\n"
+             (to_string (Float x)) (to_string (Float y))
+             (to_string (Float w)) (to_string (Float h)));
+        Void
+    | "canvas_input_caret", vs ->
+        error span "E3007"
+          (Printf.sprintf
+             "`canvas_input_caret` expects (x, y, w, h Float64), got %d arguments"
+             (List.length vs))
+    | "canvas_size", [ Float w; Float h ] ->
+        !output
+          (Printf.sprintf "canvas.size w=%s h=%s\n"
+             (to_string (Float w)) (to_string (Float h)));
+        Void
+    | "canvas_size", vs ->
+        error span "E3007"
+          (Printf.sprintf
+             "`canvas_size` expects (w Float64, h Float64), got %d arguments"
+             (List.length vs))
+    | "canvas_image", [ String src; Float x; Float y; Float w; Float h ] ->
+        !output
+          (Printf.sprintf "canvas.image \"%s\" x=%s y=%s w=%s h=%s\n" src
+             (to_string (Float x)) (to_string (Float y))
+             (to_string (Float w)) (to_string (Float h)));
+        Void
+    | "canvas_image", vs ->
+        error span "E3007"
+          (Printf.sprintf
+             "`canvas_image` expects (src String, x, y, w, h Float64), got %d arguments"
+             (List.length vs))
+    | "canvas_stream_open", [ Int64 tag; String url ] ->
+        !output (Printf.sprintf "canvas.stream tag=%Ld url=\"%s\"\n" tag url);
+        Void
+    | "canvas_stream_open", vs ->
+        error span "E3007"
+          (Printf.sprintf
+             "`canvas_stream_open` expects (tag Int64, url String), got %d arguments"
+             (List.length vs))
+    | "canvas_stream_close", [ Int64 tag ] ->
+        !output (Printf.sprintf "canvas.stream.close tag=%Ld\n" tag);
+        Void
+    | "canvas_stream_close", vs ->
+        error span "E3007"
+          (Printf.sprintf
+             "`canvas_stream_close` expects (tag Int64), got %d arguments"
+             (List.length vs))
+    | "canvas_event_sink", [ f ] ->
+        deliver_sink := Some f;
+        Void
+    | "canvas_event_sink", vs ->
+        error span "E3007"
+          (Printf.sprintf "`canvas_event_sink` expects (f Block), got %d arguments"
+             (List.length vs))
+    | "canvas_pointer_sink", [ f ] ->
+        pointer_sink := Some f;
+        Void
+    | "canvas_pointer_sink", vs ->
+        error span "E3007"
+          (Printf.sprintf "`canvas_pointer_sink` expects (f Block), got %d arguments"
+             (List.length vs))
+    | "canvas_event_deliver", [ Int64 tag; String text; Int64 key ] -> (
+        match !deliver_sink with
+        | None ->
+            error span "E3007" "`canvas_event_deliver` needs a registered sink"
+        | Some f ->
+            ignore
+              (apply f span
+                 [ (None, Int64 tag); (None, String text); (None, Int64 key) ]);
+            Void)
+    | "canvas_event_deliver", vs ->
+        error span "E3007"
+          (Printf.sprintf
+             "`canvas_event_deliver` expects (tag Int64, text String, key Int64), \
+              got %d arguments"
+             (List.length vs))
+    | "canvas_event_pointer",
+      [ Int64 tag; Int64 code; Float x; Float y; Float dx; Float dy ] -> (
+        match !pointer_sink with
+        | None ->
+            error span "E3007" "`canvas_event_pointer` needs a registered sink"
+        | Some f ->
+            ignore
+              (apply f span
+                 [
+                   (None, Int64 tag);
+                   (None, Int64 code);
+                   (None, Float x);
+                   (None, Float y);
+                   (None, Float dx);
+                   (None, Float dy);
+                 ]);
+            Void)
+    | "canvas_event_pointer", vs ->
+        error span "E3007"
+          (Printf.sprintf
+             "`canvas_event_pointer` expects (tag, code Int64, x, y, dx, dy \
+              Float64), got %d arguments"
              (List.length vs))
     | "os_read", [ Int64 fd; Int64 n ] ->
         if n < 0L then

@@ -2147,6 +2147,7 @@ let run_tests ?(fail_fast = false) ?(on_warning = print_warning) () :
                  | [] -> (
                      let buf = Buffer.create 256 in
                      Emo_eval.set_output (Buffer.add_string buf);
+                     Emo_eval.reset_event_sinks ();
                      let outcome =
                        Fun.protect ~finally:Emo_eval.reset_output (fun () ->
                            try

@@ -73,6 +73,24 @@ let t_time_i64 = 55
 let t_vbyte = 56
 let t_vpid = 57
 let t_vvoid = 58
+let t_canvas_clear = 59
+let t_canvas_rect = 60
+let t_canvas_line = 61
+let t_canvas_text = 62
+let t_canvas_clip = 63
+let t_canvas_nop = 64
+let t_canvas_font = 65
+let t_canvas_frame = 66
+let t_canvas_timer = 67
+let t_canvas_cancel = 68
+let t_canvas_focus = 69
+let t_canvas_caret = 70
+let t_canvas_size = 71
+let t_canvas_image = 72
+let t_canvas_stream = 73
+let t_canvas_close = 74
+let t_deliver_export = 75
+let t_pointer_export = 76
 let t_int_str = 17
 let t_bool_str = 18
 let t_char_str = 19
@@ -268,6 +286,43 @@ let runtime_types : W.typ list =
        and the `()` literal never read as one another. Two immutable
        scalar fields (i32, i64) match no runtime type and no struct or
        closure shape (their fields are mutable anyref or ref-typed). *)
+    W.FuncT ([ W.I64 ], []);
+    (* canvas_clear: (color) -> nothing *)
+    W.FuncT ([ W.F64; W.F64; W.F64; W.F64; W.F64; W.I64 ], []);
+    (* canvas_rect: (x, y, w, h, radius, color) -> nothing *)
+    W.FuncT ([ W.F64; W.F64; W.F64; W.F64; W.F64; W.I64; W.I64 ], []);
+    (* canvas_line: (x1, y1, x2, y2, width, dash, color) -> nothing *)
+    W.FuncT ([ W.I32; W.I32; W.F64; W.F64; W.F64; W.I64; W.I64 ], []);
+    (* canvas_text: (body ptr, body len, x, y, size, weight, color) ->
+       nothing *)
+    W.FuncT ([ W.F64; W.F64; W.F64; W.F64 ], []);
+    (* canvas_set_clip: (x, y, w, h) -> nothing *)
+    W.FuncT ([], []);
+    (* canvas_clear_clip: () -> nothing *)
+    W.FuncT ([ W.I32; W.I32 ], []);
+    (* canvas_set_font: (family ptr, family len) -> nothing *)
+    W.FuncT ([ W.I64 ], []);
+    (* canvas_frame_request: (tag) -> nothing *)
+    W.FuncT ([ W.I64; W.I64 ], []);
+    (* canvas_timer_request: (tag, ms) -> nothing *)
+    W.FuncT ([ W.I64 ], []);
+    (* canvas_timer_cancel: (tag) -> nothing *)
+    W.FuncT ([], []);
+    (* canvas_input_focus: () -> nothing *)
+    W.FuncT ([ W.F64; W.F64; W.F64; W.F64 ], []);
+    (* canvas_input_caret: (x, y, w, h) -> nothing *)
+    W.FuncT ([ W.F64; W.F64 ], []);
+    (* canvas_size: (width, height) -> nothing *)
+    W.FuncT ([ W.I32; W.I32; W.F64; W.F64; W.F64; W.F64 ], []);
+    (* canvas_image: (src ptr, src len, x, y, w, h) -> nothing *)
+    W.FuncT ([ W.I64; W.I32; W.I32 ], []);
+    (* canvas_stream_open: (tag, url ptr, url len) -> nothing *)
+    W.FuncT ([ W.I64 ], []);
+    (* canvas_stream_close: (tag) -> nothing *)
+    W.FuncT ([ W.I64; W.I32; W.I32; W.I64 ], []);
+    (* the deliver export: (tag, text ptr, text len, key) -> nothing *)
+    W.FuncT ([ W.I64; W.I64; W.F64; W.F64; W.F64; W.F64 ], []);
+    (* the pointer export: (tag, code, x, y, dx, dy) -> nothing *)
   ]
 
 let i_print = 0
@@ -290,6 +345,22 @@ let i_os_chdir = 16
 let i_rand_bytes = 17
 let i_time_now_ms = 18
 let i_time_mono_ns = 19
+let i_canvas_clear = 20
+let i_canvas_rect = 21
+let i_canvas_line = 22
+let i_canvas_text = 23
+let i_canvas_set_clip = 24
+let i_canvas_clear_clip = 25
+let i_canvas_set_font = 26
+let i_canvas_frame_request = 27
+let i_canvas_timer_request = 28
+let i_canvas_timer_cancel = 29
+let i_canvas_input_focus = 30
+let i_canvas_input_caret = 31
+let i_canvas_size = 32
+let i_canvas_image = 33
+let i_canvas_stream_open = 34
+let i_canvas_stream_close = 35
 
 (* The --wasi import indices: twenty-seven imports. The stdio doors and
    the exit channel ride the shape the stdout probe validated; the
@@ -418,8 +489,11 @@ let wasi_clock_cell = 0x1620
 (* the stream.read scratch, 4096 bytes *)
 let wasi_scratch = 0x2000
 
-(* Every defined function's index follows the imports. *)
-let import_count = 20
+(* Every defined function's index follows the imports: the twenty
+   doors a module always carries, the canvas package's seven drawing
+   doors, its six scheduling and affordance doors, the picture door,
+   and the two stream doors. *)
+let import_count = 36
 
 (* The ABI mode: the Node canonical host's twenty `emo.*` imports, or
    the WASI 0.3 component's twenty-nine — the stdio doors, the exit
@@ -430,6 +504,59 @@ let import_count = 20
 let wasi_mode = ref false
 let import_base = ref import_count
 let wasi_import_base = wasi_import_count
+
+(* The type table's indices are spelled twice — once as the table's
+   order, once as the `t_*` constants — and a type inserted between the
+   two without both moving produced two modules that failed validation
+   at the host (a door called with another door's signature). The pair
+   is checked here, at every build, against the table itself: a constant
+   that no longer names its position is a wrong module, and this is
+   where it says so. *)
+let () =
+  let at i =
+    match List.nth_opt runtime_types i with
+    | Some (W.FuncT (params, results)) ->
+        List.length params, List.length results
+    | Some _ -> (-1, -1)
+    | None -> (-2, -2)
+  in
+  let check name i params results =
+    if at i <> (params, results) then
+      raise
+        (Failure
+           (Printf.sprintf
+              "emo_wasm: the type constant %s = %d does not name a %d->%d                function type in the table (the table has %d->%d there)"
+              name i params results (fst (at i)) (snd (at i))))
+  in
+  check "t_canvas_clear" t_canvas_clear 1 0;
+  check "t_canvas_rect" t_canvas_rect 6 0;
+  check "t_canvas_line" t_canvas_line 7 0;
+  check "t_canvas_text" t_canvas_text 7 0;
+  check "t_canvas_clip" t_canvas_clip 4 0;
+  check "t_canvas_nop" t_canvas_nop 0 0;
+  check "t_canvas_font" t_canvas_font 2 0;
+  check "t_canvas_frame" t_canvas_frame 1 0;
+  check "t_canvas_timer" t_canvas_timer 2 0;
+  check "t_canvas_cancel" t_canvas_cancel 1 0;
+  check "t_canvas_focus" t_canvas_focus 0 0;
+  check "t_canvas_caret" t_canvas_caret 4 0;
+  check "t_canvas_size" t_canvas_size 2 0;
+  check "t_canvas_image" t_canvas_image 6 0;
+  check "t_canvas_stream" t_canvas_stream 3 0;
+  check "t_canvas_close" t_canvas_close 1 0;
+  check "t_deliver_export" t_deliver_export 4 0;
+  check "t_pointer_export" t_pointer_export 6 0;
+  (* and the import count is the node host's door list's own length —
+     the twenty doors before the canvas package, in the table's order,
+     with `os_path` the one type four of them share *)
+  let canvas_doors = 16 in
+  if import_count <> 20 + canvas_doors then
+    raise
+      (Failure
+         (Printf.sprintf
+            "emo_wasm: import_count = %d but the node host carries %d doors (twenty before the canvas package, %d in it)"
+            import_count (20 + canvas_doors) canvas_doors))
+
 
 (* The bump cursor: the wasi mode's guest allocations advance the same
    shared cell the provider's realloc advances. *)
@@ -2842,6 +2969,176 @@ let rec expr env (x : Emo_ir.expr) : unit =
            ^ "` is not available on the wasm target");
           e env (W.Call (rt "throw"));
           e env W.Unreachable
+      | "canvas_clear", [ color ] ->
+          (* the browser surface's drawing doors: each lowers onto its
+             import, the host answers with Canvas 2D calls. The Node
+             host accepts them as no-ops, so a headless run of an
+             artifact that draws stays a run. *)
+          es env
+            (expr_block env color
+            @ [ W.Ref_cast t_vint; W.Struct_get (t_vint, 0) ]
+            @ [ W.Call i_canvas_clear ])
+      | "canvas_rect", [ x; y; w; h; radius; color ] ->
+          es env
+            (List.concat_map
+               (fun v ->
+                 expr_block env v
+                 @ [ W.Ref_cast t_vfloat; W.Struct_get (t_vfloat, 0) ])
+               [ x; y; w; h; radius ]
+            @ (expr_block env color
+              @ [ W.Ref_cast t_vint; W.Struct_get (t_vint, 0) ])
+            @ [ W.Call i_canvas_rect ])
+      | "canvas_line", [ x1; y1; x2; y2; width; dash; color ] ->
+          es env
+            (List.concat_map
+               (fun v ->
+                 expr_block env v
+                 @ [ W.Ref_cast t_vfloat; W.Struct_get (t_vfloat, 0) ])
+               [ x1; y1; x2; y2; width ]
+            @ (expr_block env dash @ [ W.Ref_cast t_vint; W.Struct_get (t_vint, 0) ])
+            @ (expr_block env color
+              @ [ W.Ref_cast t_vint; W.Struct_get (t_vint, 0) ])
+            @ [ W.Call i_canvas_line ])
+      | "canvas_text", [ body; x; y; size; weight; color ] ->
+          es env
+            (string_args env (expr_block env body)
+            @ List.concat_map
+                (fun v ->
+                  expr_block env v
+                  @ [ W.Ref_cast t_vfloat; W.Struct_get (t_vfloat, 0) ])
+                [ x; y; size ]
+            @ (expr_block env weight
+              @ [ W.Ref_cast t_vint; W.Struct_get (t_vint, 0) ])
+            @ (expr_block env color
+              @ [ W.Ref_cast t_vint; W.Struct_get (t_vint, 0) ])
+            @ [ W.Call i_canvas_text ])
+      | "canvas_set_clip", [ x; y; w; h ] ->
+          es env
+            (List.concat_map
+               (fun v ->
+                 expr_block env v
+                 @ [ W.Ref_cast t_vfloat; W.Struct_get (t_vfloat, 0) ])
+               [ x; y; w; h ]
+            @ [ W.Call i_canvas_set_clip ])
+      | "canvas_clear_clip", [] -> es env [ W.Call i_canvas_clear_clip ]
+      | "canvas_set_font", [ family ] ->
+          es env
+            (string_args env (expr_block env family)
+            @ [ W.Call i_canvas_set_font ])
+      | "canvas_frame_request", [ tag ] ->
+          es env
+            (expr_block env tag
+            @ [ W.Ref_cast t_vint; W.Struct_get (t_vint, 0) ]
+            @ [ W.Call i_canvas_frame_request ])
+      | "canvas_timer_request", [ tag; ms ] ->
+          es env
+            (expr_block env tag
+            @ [ W.Ref_cast t_vint; W.Struct_get (t_vint, 0) ]
+            @ (expr_block env ms @ [ W.Ref_cast t_vint; W.Struct_get (t_vint, 0) ])
+            @ [ W.Call i_canvas_timer_request ])
+      | "canvas_timer_cancel", [ tag ] ->
+          es env
+            (expr_block env tag
+            @ [ W.Ref_cast t_vint; W.Struct_get (t_vint, 0) ]
+            @ [ W.Call i_canvas_timer_cancel ])
+      | "canvas_input_focus", [] -> es env [ W.Call i_canvas_input_focus ]
+      | "canvas_input_caret", [ x; y; w; h ] ->
+          es env
+            (List.concat_map
+               (fun v ->
+                 expr_block env v
+                 @ [ W.Ref_cast t_vfloat; W.Struct_get (t_vfloat, 0) ])
+               [ x; y; w; h ]
+            @ [ W.Call i_canvas_input_caret ])
+      | "canvas_size", [ w; h ] ->
+          es env
+            (List.concat_map
+               (fun v ->
+                 expr_block env v
+                 @ [ W.Ref_cast t_vfloat; W.Struct_get (t_vfloat, 0) ])
+               [ w; h ]
+            @ [ W.Call i_canvas_size ])
+      | "canvas_stream_open", [ tag; url ] ->
+          es env
+            ((expr_block env tag
+              @ [ W.Ref_cast t_vint; W.Struct_get (t_vint, 0) ])
+            @ string_args env (expr_block env url)
+            @ [ W.Call i_canvas_stream_open ])
+      | "canvas_stream_close", [ tag ] ->
+          es env
+            (expr_block env tag
+            @ [ W.Ref_cast t_vint; W.Struct_get (t_vint, 0) ]
+            @ [ W.Call i_canvas_stream_close ])
+      | "canvas_image", [ src; x; y; w; h ] ->
+          es env
+            (string_args env (expr_block env src)
+            @ List.concat_map
+                (fun v ->
+                  expr_block env v
+                  @ [ W.Ref_cast t_vfloat; W.Struct_get (t_vfloat, 0) ])
+                [ x; y; w; h ]
+            @ [ W.Call i_canvas_image ])
+      | "canvas_event_sink", [ f ] ->
+          (* the sink doors: the module stores its own closure in the
+             null Anyref cell the exported deliver/pointer entries read
+             back out — the host's events re-enter through them *)
+          es env (expr_block env f @ [ W.Global_set (global_var_cell env "__canvas_deliver_sink") ])
+      | "canvas_pointer_sink", [ f ] ->
+          es env (expr_block env f @ [ W.Global_set (global_var_cell env "__canvas_pointer_sink") ])
+      | "canvas_event_deliver", [ tag; text; key ] ->
+          (* the stepping door: invoke the stored sink with the boxed
+             (tag, text, key) — the values stay the boxes they already
+             are, the closure's own anyref parameters *)
+          let struct_t, sig_t = closure_type env 3 in
+          let cl = fresh_local env "__sink_cl" (W.RefNull struct_t) in
+          let g = global_var_cell env "__canvas_deliver_sink" in
+          es env
+            [
+              W.Block
+                ( W.Void,
+                  [ W.Global_get g; W.Ref_is_null; W.Br_if 0 ]
+                  @ expr_block env tag
+                  @ expr_block env text
+                  @ expr_block env key
+                  @ [
+                      W.Global_get g;
+                      W.Ref_cast struct_t;
+                      W.Local_tee cl;
+                      W.Struct_get (struct_t, 1);
+                      W.Local_get cl;
+                      W.Struct_get (struct_t, 0);
+                      W.Ref_cast sig_t;
+                      W.Call_ref sig_t;
+                      W.Drop;
+                    ] );
+            ]
+      | "canvas_event_pointer", [ tag; code; x; y; dx; dy ] ->
+          let struct_t, sig_t = closure_type env 6 in
+          let cl = fresh_local env "__sink_cl" (W.RefNull struct_t) in
+          let g = global_var_cell env "__canvas_pointer_sink" in
+          es env
+            [
+              W.Block
+                ( W.Void,
+                  [ W.Global_get g; W.Ref_is_null; W.Br_if 0 ]
+                  @ expr_block env tag
+                  @ expr_block env code
+                  @ expr_block env x
+                  @ expr_block env y
+                  @ expr_block env dx
+                  @ expr_block env dy
+                  @ [
+                      W.Global_get g;
+                      W.Ref_cast struct_t;
+                      W.Local_tee cl;
+                      W.Struct_get (struct_t, 1);
+                      W.Local_get cl;
+                      W.Struct_get (struct_t, 0);
+                      W.Ref_cast sig_t;
+                      W.Call_ref sig_t;
+                      W.Drop;
+                    ] );
+            ]
       | _ ->
           raise
             (Emo_ir.Lower_error
@@ -4175,6 +4472,10 @@ and stmt env (s : Emo_ir.stmt) ~(tail : bool) : W.instr list =
          call and its answer still needs the drop. *)
       | Emo_ir.Builtin { name = "fence"; _ } -> code
       | Emo_ir.Method { name = "store"; args = [ _ ]; _ } -> code
+      (* The canvas doors answer nothing, like println: a draw is the
+         statement's whole effect. *)
+      | Emo_ir.Runtime_impl { name; _ }
+        when String.starts_with ~prefix:"canvas_" name -> code
       | _ -> code @ [ W.Drop ])
   | Emo_ir.Let { mutable_; name; init }
     when mutable_ && List.mem name env.captured ->
@@ -15880,7 +16181,11 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
           program.Emo_ir.pclasses;
       hidden = [];
       consts = program.Emo_ir.pconsts;
-      gvars = List.map fst program.Emo_ir.pglobals;
+      gvars =
+        (* The canvas package's two event sinks ride the module-level
+           var block: null Anyref cells the sink doors store into and
+           the exported deliver/pointer entries read back out. *)
+        "__canvas_deliver_sink" :: "__canvas_pointer_sink" :: List.map fst program.Emo_ir.pglobals;
       memo_idx = [];
       cps_funcs;
       cps_body = false;
@@ -16164,7 +16469,7 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
   let hidden =
     List.sort (fun (a, _) (b, _) -> compare a b) env.hidden
   in
-  let funcs =
+  let funcs0 =
     rt_funcs
     @ [
         rt_spawn_fresh g ~ftype:t_spawn_fresh;
@@ -16295,6 +16600,79 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
       ]
     @ List.map snd lowered @ List.map snd struct_funcs @ List.map snd hidden
   in
+  (* The two event entries the host calls back through: each boxes its
+     raw words and invokes the sink the canvas package's sink doors
+     stored. A null sink answers nothing — an event that arrives before
+     registration vanishes, the honest shape for a host that fires
+     early. The closures ride the Call_value sequence: args, then the
+     captures (field 1), then the code (field 0). *)
+  let sink_deliver_g = global_var_cell env "__canvas_deliver_sink" in
+  let sink_pointer_g = global_var_cell env "__canvas_pointer_sink" in
+  let deliver_struct_t, deliver_sig_t = closure_type env 3 in
+  let pointer_struct_t, pointer_sig_t = closure_type env 6 in
+  let deliver_trampoline =
+    {
+      W.ftype_idx = t_deliver_export;
+      flocals = [ (1, W.RefNull deliver_struct_t) ];
+      fbody =
+        [
+          W.Block
+            ( W.Void,
+              [ W.Global_get sink_deliver_g; W.Ref_is_null; W.Br_if 0 ]
+            @ [ W.Local_get 0; W.Struct_new t_vint ]
+            @ [
+                W.Local_get 1;
+                W.Local_get 2;
+                W.Call (rt "bytes_from_mem");
+                W.Struct_new t_vstring;
+              ]
+            @ [ W.Local_get 3; W.Struct_new t_vint ]
+            @ [
+                W.Global_get sink_deliver_g;
+                W.Ref_cast deliver_struct_t;
+                W.Local_tee 4;
+                W.Struct_get (deliver_struct_t, 1);
+                W.Local_get 4;
+                W.Struct_get (deliver_struct_t, 0);
+                W.Ref_cast deliver_sig_t;
+                W.Call_ref deliver_sig_t;
+                W.Drop;
+              ] );
+        ];
+    }
+  in
+  let pointer_trampoline =
+    {
+      W.ftype_idx = t_pointer_export;
+      flocals = [ (1, W.RefNull pointer_struct_t) ];
+      fbody =
+        [
+          W.Block
+            ( W.Void,
+              [ W.Global_get sink_pointer_g; W.Ref_is_null; W.Br_if 0 ]
+              @ [ W.Local_get 0; W.Struct_new t_vint ]
+              @ [ W.Local_get 1; W.Struct_new t_vint ]
+              @ List.concat_map
+                  (fun i -> [ W.Local_get i; W.Struct_new t_vfloat ])
+                  [ 2; 3; 4; 5 ]
+              @ [
+                  W.Global_get sink_pointer_g;
+                  W.Ref_cast pointer_struct_t;
+                  W.Local_tee 6;
+                  W.Struct_get (pointer_struct_t, 1);
+                  W.Local_get 6;
+                  W.Struct_get (pointer_struct_t, 0);
+                  W.Ref_cast pointer_sig_t;
+                  W.Call_ref pointer_sig_t;
+                  W.Drop;
+                ] );
+        ];
+    }
+  in
+  let funcs =
+    funcs0
+    @ if !wasi_mode then [] else [ deliver_trampoline; pointer_trampoline ]
+  in
   (* main rides the map; the List ops follow it before the program's
      functions start at runtime_count. *)
   let main_idx = rt "main" in
@@ -16363,6 +16741,58 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
       { W.imodule = "emo"; W.iname = "rand_bytes"; W.itype_idx = t_rand_bytes };
       { W.imodule = "emo"; W.iname = "time_now_ms"; W.itype_idx = t_time_i64 };
       { W.imodule = "emo"; W.iname = "time_mono_ns"; W.itype_idx = t_time_i64 };
+      {
+        W.imodule = "emo";
+        W.iname = "canvas_clear";
+        W.itype_idx = t_canvas_clear;
+      };
+      { W.imodule = "emo"; W.iname = "canvas_rect"; W.itype_idx = t_canvas_rect };
+      { W.imodule = "emo"; W.iname = "canvas_line"; W.itype_idx = t_canvas_line };
+      { W.imodule = "emo"; W.iname = "canvas_text"; W.itype_idx = t_canvas_text };
+      {
+        W.imodule = "emo";
+        W.iname = "canvas_set_clip";
+        W.itype_idx = t_canvas_clip;
+      };
+      {
+        W.imodule = "emo";
+        W.iname = "canvas_clear_clip";
+        W.itype_idx = t_canvas_nop;
+      };
+      {
+        W.imodule = "emo";
+        W.iname = "canvas_set_font";
+        W.itype_idx = t_canvas_font;
+      };
+      {
+        W.imodule = "emo";
+        W.iname = "canvas_frame_request";
+        W.itype_idx = t_canvas_frame;
+      };
+      {
+        W.imodule = "emo";
+        W.iname = "canvas_timer_request";
+        W.itype_idx = t_canvas_timer;
+      };
+      {
+        W.imodule = "emo";
+        W.iname = "canvas_timer_cancel";
+        W.itype_idx = t_canvas_cancel;
+      };
+      {
+        W.imodule = "emo";
+        W.iname = "canvas_input_focus";
+        W.itype_idx = t_canvas_focus;
+      };
+      {
+        W.imodule = "emo";
+        W.iname = "canvas_input_caret";
+        W.itype_idx = t_canvas_caret;
+      };
+      { W.imodule = "emo"; W.iname = "canvas_size"; W.itype_idx = t_canvas_size };
+      { W.imodule = "emo"; W.iname = "canvas_image"; W.itype_idx = t_canvas_image };
+      { W.imodule = "emo"; W.iname = "canvas_stream_open"; W.itype_idx = t_canvas_stream };
+      { W.imodule = "emo"; W.iname = "canvas_stream_close"; W.itype_idx = t_canvas_close };
     ]
   in
   let wasi_imports =
@@ -16443,7 +16873,14 @@ let assemble ~(wasi : bool) (program : Emo_ir.program) : W.module_ =
           (W.I32, true);
         ];
     start = rt "init";
-    exports = [ ((if !wasi_mode then "run" else "main"), main_idx) ];
+    exports =
+      [ ((if !wasi_mode then "run" else "main"), main_idx) ]
+      @ if !wasi_mode then []
+      else
+        [
+          ("deliver", !import_base + List.length funcs0);
+          ("pointer", !import_base + List.length funcs0 + 1);
+        ];
   }
 
 (* The serializer the CLI writes. *)

@@ -2312,6 +2312,210 @@ let runtime_impl_bindings =
         depth = 0;
         span = Emo_support.Span.zero;
       } );
+    (* The canvas package's doors: the wasm target's browser surface.
+       The names stay admitted on every target — the package itself is
+       `["wasm"]`-only at the resolution gate, and a hosted target
+       without the surface names the capability at the call. *)
+    ( "canvas_clear",
+      {
+        vtype = FuncType ([ ("color", Int64) ], Void);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    ( "canvas_rect",
+      {
+        vtype =
+          FuncType
+            ( [
+                ("x", Float64);
+                ("y", Float64);
+                ("w", Float64);
+                ("h", Float64);
+                ("radius", Float64);
+                ("color", Int64);
+              ],
+              Void );
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    ( "canvas_line",
+      {
+        vtype =
+          FuncType
+            ( [
+                ("x1", Float64);
+                ("y1", Float64);
+                ("x2", Float64);
+                ("y2", Float64);
+                ("width", Float64);
+                ("dash", Int64);
+                ("color", Int64);
+              ],
+              Void );
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    ( "canvas_text",
+      {
+        vtype =
+          FuncType
+            ( [
+                ("body", String);
+                ("x", Float64);
+                ("y", Float64);
+                ("size", Float64);
+                ("weight", Int64);
+                ("color", Int64);
+              ],
+              Void );
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    ( "canvas_set_clip",
+      {
+        vtype =
+          FuncType
+            ([ ("x", Float64); ("y", Float64); ("w", Float64); ("h", Float64) ],
+             Void);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    ( "canvas_clear_clip",
+      {
+        vtype = FuncType ([], Void);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    ( "canvas_set_font",
+      {
+        vtype = FuncType ([ ("family", String) ], Void);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    (* The canvas package's event half: the scheduling and affordance
+       doors the host answers, and the sink doors — the module stores
+       its own closures and the host's events re-enter through the
+       exported deliver and pointer entries. *)
+    ( "canvas_frame_request",
+      {
+        vtype = FuncType ([ ("tag", Int64) ], Void);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    ( "canvas_timer_request",
+      {
+        vtype = FuncType ([ ("tag", Int64); ("ms", Int64) ], Void);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    ( "canvas_timer_cancel",
+      {
+        vtype = FuncType ([ ("tag", Int64) ], Void);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    ( "canvas_input_focus",
+      {
+        vtype = FuncType ([], Void);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    ( "canvas_input_caret",
+      {
+        vtype =
+          FuncType
+            ([ ("x", Float64); ("y", Float64); ("w", Float64); ("h", Float64) ],
+             Void);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    ( "canvas_size",
+      {
+        vtype = FuncType ([ ("w", Float64); ("h", Float64) ], Void);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    ( "canvas_image",
+      {
+        vtype =
+          FuncType
+            ( [
+                ("src", String);
+                ("x", Float64);
+                ("y", Float64);
+                ("w", Float64);
+                ("h", Float64);
+              ],
+              Void );
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    ( "canvas_stream_open",
+      {
+        vtype = FuncType ([ ("tag", Int64); ("url", String) ], Void);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    ( "canvas_stream_close",
+      {
+        vtype = FuncType ([ ("tag", Int64) ], Void);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    ( "canvas_event_sink",
+      {
+        vtype = FuncType ([ ("f", BlockType) ], Void);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    ( "canvas_pointer_sink",
+      {
+        vtype = FuncType ([ ("f", BlockType) ], Void);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    ( "canvas_event_deliver",
+      {
+        vtype = FuncType ([ ("tag", Int64); ("text", String); ("key", Int64) ], Void);
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
+    ( "canvas_event_pointer",
+      {
+        vtype =
+          FuncType
+            ( [
+                ("tag", Int64);
+                ("code", Int64);
+                ("x", Float64);
+                ("y", Float64);
+                ("dx", Float64);
+                ("dy", Float64);
+              ],
+              Void );
+        is_var = false;
+        depth = 0;
+        span = Emo_support.Span.zero;
+      } );
   ]
 
 let runtime_impl_type (name : string) : t option =
