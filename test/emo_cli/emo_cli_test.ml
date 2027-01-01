@@ -1467,18 +1467,22 @@ case emo.file_read("/emo-wasm-outside.txt") {
       in
       check_run "node" (node "") none)
 
+(* A lazy anchor: every top-level binding evaluates at process start,
+   and the @emo_os seat initializes this module in a sandbox that ships
+   no emo.exe — its c_examples shard builds in-process. *)
 let wasm_grant_cli_exe =
-  let cwd = Sys.getcwd () in
-  let candidates =
-    (match Sys.getenv_opt "EMO_EXE" with
-    | Some p -> [ p ]
-    | None -> [])
-    @ [ "../../src/emo_cli/emo.exe" ]
-  in
-  let abs p = if Filename.is_relative p then Filename.concat cwd p else p in
-  match List.find_opt (fun p -> Sys.file_exists (abs p)) candidates with
-  | Some p -> abs p
-  | None -> Alcotest.failf "no built emo executable found from %s" cwd
+  lazy
+    (let cwd = Sys.getcwd () in
+     let candidates =
+       (match Sys.getenv_opt "EMO_EXE" with
+       | Some p -> [ p ]
+       | None -> [])
+       @ [ "../../src/emo_cli/emo.exe" ]
+     in
+     let abs p = if Filename.is_relative p then Filename.concat cwd p else p in
+     match List.find_opt (fun p -> Sys.file_exists (abs p)) candidates with
+     | Some p -> abs p
+     | None -> Alcotest.failf "no built emo executable found from %s" cwd)
 
 let wasm_grant_manifest =
   {|package {
@@ -1504,7 +1508,7 @@ let wasm_grant_project name =
 let run_emo dir args =
   run_cmd
     (Printf.sprintf "cd %s && %s %s" (Filename.quote dir)
-       (Filename.quote wasm_grant_cli_exe)
+       (Filename.quote (Lazy.force wasm_grant_cli_exe))
        (String.concat " " args))
 
 let expect_exit label expected (status : Unix.process_status) =
