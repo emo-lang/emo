@@ -2295,10 +2295,11 @@ struct PointerEvent {
 enum SubKind { timer, once, frame, channel, resize }
 
 struct Sub {
-  def init(kind SubKind, tag Int64, ms Int64) {
+  def init(kind SubKind, tag Int64, ms Int64, url String) {
     self.kind = kind
     self.tag = tag
     self.ms = ms
+    self.url = url
   }
 
   def kind() SubKind {
@@ -2312,34 +2313,51 @@ struct Sub {
   def ms() Int64 {
     return self.ms
   }
+
+  // Where a channel's text comes from — the stream's URL, in the
+  // host's own spelling (a WebSocket's in a browser). Empty for every
+  // other kind, and for a channel the host feeds by its own means.
+  def url() String {
+    return self.url
+  }
 }
 
 // A recurring timer: the tag every `ms` milliseconds.
 def every(tag Int64, ms Int64) Sub {
-  return Sub.new(kind: SubKind.timer, tag: tag, ms: ms)
+  return Sub.new(kind: SubKind.timer, tag: tag, ms: ms, url: "")
 }
 
 // A one-shot: the tag once, after `ms`.
 def after(tag Int64, ms Int64) Sub {
-  return Sub.new(kind: SubKind.once, tag: tag, ms: ms)
+  return Sub.new(kind: SubKind.once, tag: tag, ms: ms, url: "")
 }
 
 // An animation frame: the tag on every frame the backend draws. The
 // period is the backend's; the model names only the delivery.
 def on_frame(tag Int64) Sub {
-  return Sub.new(kind: SubKind.frame, tag: tag, ms: 0)
+  return Sub.new(kind: SubKind.frame, tag: tag, ms: 0, url: "")
 }
 
-// A live channel: the tag whenever the backend's source produces. The
-// transport is the backend's; the loop only knows the delivery.
+// A live channel the backend's own source feeds (step 99): the tag
+// whenever it produces. The transport is the backend's; the loop only
+// knows the delivery.
 def on_channel(tag Int64) Sub {
-  return Sub.new(kind: SubKind.channel, tag: tag, ms: 0)
+  return Sub.new(kind: SubKind.channel, tag: tag, ms: 0, url: "")
+}
+
+// A live channel over a stream (step 109): the tag once per text
+// message the host reads from the WebSocket at `url`. The subscription
+// is the model's to hold — the stream opens when the model names it
+// and closes when the model drops it, so `subs` decides which feeds
+// are live the way it decides which timers tick.
+def on_stream(tag Int64, url String) Sub {
+  return Sub.new(kind: SubKind.channel, tag: tag, ms: 0, url: url)
 }
 
 // A window resize (step 104): the tag when the backend's window changes
 // size or scale. The application re-reads its `Screen` on the message.
 def on_resize(tag Int64) Sub {
-  return Sub.new(kind: SubKind.resize, tag: tag, ms: 0)
+  return Sub.new(kind: SubKind.resize, tag: tag, ms: 0, url: "")
 }
 
 // The backend's effect seam. `schedule` replaces the active set whole: a

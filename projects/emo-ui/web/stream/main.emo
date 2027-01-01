@@ -1,0 +1,14 @@
+import "emo/ui"
+import "emo/ui_web"
+
+// The browser's entry of the stream proof: the host feeds the channel
+// from the socket, and the model's own count ends the subscription
+// after three. The application is `app.emo`, a module of this package.
+
+def main() {
+  const backend = ui_web.backend(300.0, 120.0)
+  ui.run_subs(app.view, app.update, app.subs, app.initial(), backend,
+    ui_web.effects(backend))
+}
+
+main()

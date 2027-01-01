@@ -1,0 +1,677 @@
+import "emo/ui"
+import "canvas"
+
+// The web backend (the wasm target's fifth painter): the core's tree
+// painted onto the canvas doors, the events re-entering through the
+// module's own exports. The box model is the macOS backend's walk (the
+// package's `box` module, the core's arithmetic in points), the paint
+// is a full repaint per frame — the canvas holds no widgets, so a
+// rebuild paints whole — and the scene's ops land through a `Painter`
+// that translates into the doors.
+//
+// The events follow the toolkit backends' shape: the host delivers raw
+// events under the host tag -1 (the browser host's pointer, wheel, keys and the
+// hidden input's text), the backend maps them — a text or a key rides
+// to the focused field's tag, a click on a button delivers the button's
+// tag on the release, a pointer over a canvas hands the canvas its own
+// local point through the pointer sink — and an explicit tag (a tick, a
+// step-door event) goes straight through. The layout is the hit table:
+// paint order is z order, the scan runs backwards.
+//
+// `run` drives nothing: the browser is the loop here. A frame the
+// application asks for comes back through `frame_request`, a heartbeat
+// through `timer_request`, both as deliver events.
+//
+// The text metric is the core's own `ui.text_width` (0.6 of the size
+// per byte), the same number the layout measures with, so a label sits
+// in the box its measurement named on every host.
+
+const default_ink = 0xFFD1D4DC
+
+// The pointer kind the host asks for a repaint with, through the
+// pointer entry: the ui core's own kinds stop at 6, so 8 is free.
+def repaint_kind() Int64 {
+  return 8
+}
+
+const default_ground = 0xFF131722
+
+// The scene's Dash as the door's code.
+def dash_code(d ui.scene.Dash) Int64 {
+  case d {
+    ui.scene.Dash.solid then { return canvas.dash_solid }
+    ui.scene.Dash.dotted then { return canvas.dash_dotted }
+    ui.scene.Dash.dashed then { return canvas.dash_dashed }
+  }
+}
+
+// The scene's Weight as the door's number.
+def weight_of(w ui.scene.Weight) Int64 {
+  case w {
+    ui.scene.Weight.regular then { return 400 }
+    ui.scene.Weight.bold then { return 700 }
+  }
+}
+
+// The style's Weight, a different enum from the scene's.
+def style_weight_of(w ui.Weight) Int64 {
+  case w {
+    ui.Weight.regular then { return 400 }
+    ui.Weight.bold then { return 700 }
+  }
+}
+
+// The style's slots with their defaults: an unset size paints at 13.0,
+// an unset colour at the default ink.
+def size_of(s ui.Style) Float64 {
+  case s.size() {
+    (R.ok, v) then { return v }
+    (R.error, _) then { return 13.0 }
+  }
+}
+
+def color_of(s ui.Style, fallback Int64) Int64 {
+  case s.color() {
+    (R.ok, packed) then { return packed }
+    (R.error, _) then { return fallback }
+  }
+}
+
+def weight_int_of(s ui.Style) Int64 {
+  return style_weight_of(s.weight())
+}
+
+// The scene's ops over the canvas doors, translated by the canvas
+// frame's origin — the coordinate space is the node's own.
+class WebPainter {
+  def init(ox Float64, oy Float64) {
+    self.ox = ox
+    self.oy = oy
+  }
+
+  // The canvas doors carry both properties natively: the corner
+  // radius and the dash are the medium's own.
+  def rect(x Float64, y Float64, w Float64, h Float64,
+           fill ui.scene.Color, radius Float64) Void {
+    canvas.rect(self.ox + x, self.oy + y, w, h, radius, fill.to_int())
+  }
+
+  def line(x1 Float64, y1 Float64, x2 Float64, y2 Float64, width Float64,
+           stroke ui.scene.Color, dash ui.scene.Dash) Void {
+    canvas.line(self.ox + x1, self.oy + y1, self.ox + x2, self.oy + y2,
+      width, dash_code(dash), stroke.to_int())
+  }
+
+  def text(x Float64, y Float64, body String, size Float64,
+           anchor ui.scene.Anchor, weight ui.scene.Weight,
+           fill ui.scene.Color) Void {
+    const w = ui.text_width(body, size)
+    var px = self.ox + x
+    case anchor {
+      ui.scene.Anchor.start then { }
+      ui.scene.Anchor.middle then { px = px - w / 2.0 }
+      ui.scene.Anchor.end then { px = px - w }
+    }
+    canvas.text(body, px, self.oy + y, size, weight_of(weight), fill.to_int())
+  }
+
+  // The canvas door draws it: the host loads the src and draws what
+  // has arrived, and asks for a repaint when one lands.
+  def picture(x Float64, y Float64, w Float64, h Float64, src String) Void {
+    canvas.image(src, self.ox + x, self.oy + y, w, h)
+  }
+}
+
+// The sink before `mount`, the debug backend's own shapes: a backend
+// is built before the loop hands it the application.
+struct Unmounted {
+  def deliver(tag Int64, text String, key Int64) Void {
+  }
+}
+
+def unmounted() ui.Events {
+  return Unmounted.new()
+}
+
+struct UnmountedPointer {
+  def point(tag Int64, code Int64, x Float64, y Float64, dx Float64,
+            dy Float64) Void {
+  }
+}
+
+def unmounted_pointer() ui.Pointer {
+  return UnmountedPointer.new()
+}
+
+// A control is a leaf a person clicks or types into: a button or an
+// input. A label and a spacer take no hover state.
+def is_control(d box.Draw) Bool {
+  return d.kind() == box.Kind.button || d.kind() == box.Kind.input
+}
+
+// A packed colour's channel, and the word put back together.
+def channel(word Int64, shift Int64) Int64 {
+  return (word >> shift) & 255
+}
+
+def pack_word(a Int64, r Int64, g Int64, b Int64) Int64 {
+  return (a << 24) | (r << 16) | (g << 8) | b
+}
+
+// The colour `by` of the way toward white; `by` is 0..1.
+def lighten(word Int64, by Float64) Int64 {
+  const r = channel(word, 16)
+  const g = channel(word, 8)
+  const b = channel(word, 0)
+  return pack_word(channel(word, 24),
+    r + ((255 - r).to_float64() * by).to_int64(),
+    g + ((255 - g).to_float64() * by).to_int64(),
+    b + ((255 - b).to_float64() * by).to_int64())
+}
+
+// The colour `by` of the way toward black.
+def darken(word Int64, by Float64) Int64 {
+  const r = channel(word, 16)
+  const g = channel(word, 8)
+  const b = channel(word, 0)
+  return pack_word(channel(word, 24),
+    (r.to_float64() * (1.0 - by)).to_int64(),
+    (g.to_float64() * (1.0 - by)).to_int64(),
+    (b.to_float64() * (1.0 - by)).to_int64())
+}
+
+// The effects clock over the canvas doors: the loop hands it the current
+// set after every delivery, and it hands the backend's own translation
+// the sink to deliver on. A class rather than the backend itself, so
+// the backend's surface stays the `Backend` three and the clock is one
+// value the loop owns.
+class WebEffects {
+  def init(backend Web) {
+    self.backend = backend
+  }
+
+  def schedule(subs Array[ui.Sub], events ui.Events) Void {
+    self.backend.schedule(subs, events)
+  }
+}
+
+// The entry point an application passes to `ui.run` /
+// `ui.run_subs`, the other backends' own spelling. The same value is
+// the backend and the clock's owner: `ui.run_subs` takes the backend
+// and the clock separately, and both come from one `Web`.
+def backend(width Float64, height Float64) Web {
+  return Web.new(width: width, height: height)
+}
+
+// The effects clock for `ui.run_subs`, built over the backend.
+def effects(b Web) ui.Effects {
+  return WebEffects.new(backend: b)
+}
+
+class Web {
+  def init(width Float64, height Float64) {
+    self.screen = ui.ManualScreen.new(width: width, height: height,
+      scale: 1.0)
+    self.sink = unmounted()
+    self.pointer_sink = unmounted_pointer()
+    const frames Array[box.Frame] = []
+    self.frames = frames
+    const regions Array[box.Draw] = []
+    self.regions = regions
+    self.focus_event = 0 - 1
+    self.font = ""
+    self.ground = default_ground
+    const scheduled Array[Int64] = []
+    self.scheduled = scheduled
+    self.frame_tag = 0 - 1
+    self.resize_tag = 0 - 1
+    // The streams the last schedule left open, tag -> url: the channel
+    // set replaces whole, so a stream the model still names stays, one
+    // it drops closes, and a renamed one reopens.
+    const open_urls Array[String] = []
+    self.open_urls = open_urls
+    const open_tags Array[Int64] = []
+    self.open_tags = open_tags
+    // The leaf under the pointer and the leaf a press locked, by event
+    // tag — a tag is what survives a rebuilt frame, an index does not.
+    // Hover and drag are the painter's and the hit table's business,
+    // never the model's.
+    self.hover = 0 - 1
+    self.pressed = 0 - 1
+  }
+
+  // The page ground: the colour `clear` fills before a frame paints.
+  def set_ground(color Int64) Void {
+    self.ground = color
+  }
+
+  // The canvas's size, in CSS pixels. The host sizes its element to
+  // match, so the frame the layout names is the frame the page shows;
+  // a later call resizes, and the application repaints on its next
+  // frame.
+  def resize(width Float64, height Float64) Void {
+    self.screen.resize(width, height, 1.0)
+    canvas.size(width, height)
+  }
+
+  def mount(root ui.Node, events ui.Events, pointer ui.Pointer) {
+    self.sink = events
+    self.pointer_sink = pointer
+    const win = self.screen.window()
+    canvas.size(win.width(), win.height())
+    canvas.event_sink(
+      -> (tag Int64, text String, key Int64) {
+        self.on_deliver(tag, text, key)
+      }
+    )
+    canvas.pointer_sink(
+      -> (tag Int64, code Int64, x Float64, y Float64, dx Float64,
+          dy Float64) {
+        self.on_pointer(tag, code, x, y, dx, dy)
+      }
+    )
+    self.paint(ui.fresh(root))
+  }
+
+  def window() ui.Window {
+    return self.screen.window()
+  }
+
+  // The effects clock (step 99): the model's current set, handed over
+  // after every delivery, replaces the host's schedule whole — so a
+  // subscription the model stops naming stops. Each subscription
+  // translates by its own tag: a `timer` is the host's periodic timer
+  // at its period, a `frame` the host's animation frame (asked for
+  // again each time it comes back), a `once` the periodic timer the
+  // application drops when it arrives (the manual clock's own rule),
+  // and a `channel` has no transport here yet.
+  def effects() ui.Effects {
+    return WebEffects.new(backend: self)
+  }
+
+  def schedule(subs Array[ui.Sub], events ui.Events) Void {
+    self.sink = events
+    const previous = self.scheduled
+    for var i = 0; i < previous.length(); i = i + 1 {
+      canvas.timer_cancel(previous[i])
+    }
+    const tags = ArrayBuilder.new()
+    const channels = ArrayBuilder.new()
+    var frame_tag = 0 - 1
+    var resize_tag = 0 - 1
+    for var i = 0; i < subs.length(); i = i + 1 {
+      const s = subs[i]
+      case s.kind() {
+        ui.SubKind.timer then {
+          canvas.timer_request(s.tag(), s.ms())
+          tags.push(s.tag())
+        }
+        ui.SubKind.once then {
+          canvas.timer_request(s.tag(), s.ms())
+          tags.push(s.tag())
+        }
+        ui.SubKind.frame then { frame_tag = s.tag() }
+        ui.SubKind.resize then { resize_tag = s.tag() }
+        ui.SubKind.channel then {
+          // a channel with a url is a stream; one without is the
+          // backend's own source, and this backend has none
+          if s.url() != "" {
+            channels.push(s)
+          }
+        }
+      }
+    }
+    self.scheduled = tags.to_array()
+    self.frame_tag = frame_tag
+    self.resize_tag = resize_tag
+    if frame_tag >= 0 {
+      canvas.frame_request(frame_tag)
+    }
+    // the channel set replaces whole, like the timers: a stream the
+    // model now names opens, one it dropped closes, one whose url
+    // changed reopens
+    const wanted = channels.to_array()
+    for var i = 0; i < self.open_tags.length(); i = i + 1 {
+      const t = self.open_tags[i]
+      var still = false
+      for var j = 0; j < wanted.length(); j = j + 1 {
+        if wanted[j].tag() == t && wanted[j].url() == self.open_urls[i] {
+          still = true
+        }
+      }
+      if !still {
+        canvas.stream_close(t)
+      }
+    }
+    const keep_tags = ArrayBuilder.new()
+    const keep_urls = ArrayBuilder.new()
+    for var j = 0; j < wanted.length(); j = j + 1 {
+      const sub = wanted[j]
+      const t = sub.tag()
+      const url = sub.url()
+      var was = false
+      for var i = 0; i < self.open_tags.length(); i = i + 1 {
+        if self.open_tags[i] == t && self.open_urls[i] == url {
+          was = true
+        }
+      }
+      if !was {
+        canvas.stream_open(t, url)
+      }
+      keep_tags.push(t)
+      keep_urls.push(url)
+    }
+    self.open_tags = keep_tags.to_array()
+    self.open_urls = keep_urls.to_array()
+  }
+
+  def patch(old ui.Node, next ui.Node) {
+    self.paint(ui.diff(old, next))
+  }
+
+  def run() {
+  }
+
+  // The step doors, the debug backend's own: an event delivered by
+  // hand through the canvas package's stepping doors, so a corpus
+  // scripts the interpreter's run exactly as the debug entry does —
+  // the same bytes, with the op stream after them.
+  def deliver(tag Int64) {
+    canvas.event_deliver(tag, "", 0)
+  }
+
+  def deliver_text(tag Int64, text String) {
+    canvas.event_deliver(tag, text, 0)
+  }
+
+  def deliver_key(tag Int64, key Int64) {
+    canvas.event_deliver(tag, "", key)
+  }
+
+  def point(tag Int64, kind Int64, x Float64, y Float64, dx Float64,
+            dy Float64, mods Int64) {
+    canvas.event_pointer(tag, ui.pointer_code(kind, mods), x, y, dx, dy)
+  }
+
+  // One frame: the layout, then a full repaint. The focus reset comes
+  // first so a field the tree no longer marks stops receiving text.
+  def paint(p ui.Patch) {
+    const win = self.screen.window()
+    const all = box.layout_of(p, win.width(), win.height())
+    const frames_b = ArrayBuilder.new()
+    const regions_b = ArrayBuilder.new()
+    for var i = 0; i < all.length(); i = i + 1 {
+      const d = all[i].draw()
+      if d.kind() == box.Kind.viewport {
+        regions_b.push(d)
+      } else {
+        frames_b.push(all[i])
+      }
+    }
+    self.frames = frames_b.to_array()
+    self.regions = regions_b.to_array()
+    self.focus_event = 0 - 1
+    canvas.clear(self.ground)
+    const frames = self.frames
+    for var i = 0; i < frames.length(); i = i + 1 {
+      self.paint_leaf(frames[i])
+    }
+  }
+
+  // One leaf: the look's fill under it, then the kind's own paint.
+  // The style rides the slot; the draw carries the frame.
+  def paint_leaf(fr box.Frame) Void {
+    const d = fr.draw()
+    const n = fr.slot().node()
+    const s = n.style()
+    const fam = s.font()
+    if fam != "" && fam != self.font {
+      canvas.set_font(fam)
+      self.font = fam
+    }
+    // A control under the pointer lightens, a pressed one darkens —
+    // the hover and press states every toolkit paints for its own
+    // widgets, painted here because the canvas holds none. A label
+    // takes no state: only a control (a button, an input) does.
+    var state = 0 - 1
+    if self.hover == d.event() && is_control(d) {
+      state = 0
+    }
+    if self.pressed == d.event() && is_control(d) {
+      state = 1
+    }
+    case s.fill() {
+      (R.ok, packed) then {
+        var tone = packed
+        if state == 0 {
+          tone = lighten(packed, 0.12)
+        }
+        if state == 1 {
+          tone = darken(packed, 0.18)
+        }
+        canvas.rect(d.x(), d.y(), d.w(), d.h(), s.radius(), tone)
+      }
+      (R.error, _) then {
+        // a control with no fill of its own still shows its state, on
+        // a tint of the page ground
+        if state == 0 {
+          canvas.rect(d.x(), d.y(), d.w(), d.h(), s.radius(), lighten(self.ground, 0.10))
+        }
+        if state == 1 {
+          canvas.rect(d.x(), d.y(), d.w(), d.h(), s.radius(), darken(self.ground, 0.12))
+        }
+      }
+    }
+    case d.kind() {
+      box.Kind.label then {
+        self.paint_text(d.text(), d.x(), d.y() + 14.0, size_of(s),
+          weight_int_of(s), color_of(s, default_ink))
+      }
+      box.Kind.button then {
+        const size = size_of(s)
+        const tw = ui.text_width(d.text(), size)
+        self.paint_text(d.text(), d.x() + (d.w() - tw) / 2.0,
+          d.y() + d.h() / 2.0 + 4.5, size, weight_int_of(s),
+          color_of(s, default_ink))
+      }
+      box.Kind.input then {
+        if n.is(ui.TextInput) {
+          const size = size_of(s)
+          const ink = color_of(s, default_ink)
+          if n.focused() {
+            self.focus_event = d.event()
+          }
+          self.paint_text(n.value(), d.x() + 8.0, d.y() + d.h() / 2.0 + 4.0,
+            size, weight_int_of(s), ink)
+          if n.focused() {
+            const cw = ui.text_width(n.value(), size)
+            canvas.line(d.x() + 8.0 + cw, d.y() + 4.0,
+              d.x() + 8.0 + cw, d.y() + d.h() - 4.0, 1.0, canvas.dash_solid,
+              ink)
+          }
+        }
+      }
+      box.Kind.image then {
+        // The node's picture, drawn into the frame the layout gave it;
+        // the host loads the src and repaints when it lands.
+        canvas.image(d.text(), d.x(), d.y(), d.w(), d.h())
+      }
+      box.Kind.canvas then {
+        ui.scene.paint(d.ops(), WebPainter.new(ox: d.x(), oy: d.y()))
+      }
+      box.Kind.viewport then { }
+    }
+  }
+
+  def paint_text(body String, x Float64, y Float64, size Float64,
+                 weight Int64, color Int64) Void {
+    if body.length() > 0 {
+      canvas.text(body, x, y, size, weight, color)
+    }
+  }
+
+  // ---- the event half: the host's raw events under the host tag ----
+  //
+  // The host delivers raw events under `-1` — a tag no registration
+  // can hold (the registry counts from 0) — so a raw click, text or
+  // key never collides with an application's own tag, the way 0 would.
+
+  def on_deliver(tag Int64, text String, key Int64) Void {
+    if tag >= 0 {
+      // an application's tag — a tick, a frame, a step-door event:
+      // straight through, and a frame asks for the next one on its way
+      if tag == self.frame_tag {
+        canvas.frame_request(tag)
+      }
+      self.sink.deliver(tag, text, key)
+      return
+    }
+    // the host's own text and keys ride to the focused field's tag —
+    // the toolkit backends' rule; with no focused field there is
+    // nothing to receive them
+    if self.focus_event >= 0 {
+      self.sink.deliver(self.focus_event, text, key)
+    }
+  }
+
+  def on_pointer(tag Int64, code Int64, x Float64, y Float64, dx Float64,
+                 dy Float64) Void {
+    const kind = ui.pointer_kind(code)
+    if kind == ui.pointer_wheel() {
+      // the wheel is the viewport's: the scroll sink hit-tests the
+      // regions the last frame laid out
+      const v = self.region_at(x, y)
+      if v >= 0 {
+        self.pointer_sink.point(v, code, x, y, dx, dy)
+      }
+      return
+    }
+    if kind == repaint_kind() {
+      // the host has something new to show — a picture landed: repaint
+      // the last frame, the tree being unchanged
+      self.repaint()
+      return
+    }
+    if kind == ui.pointer_leave() {
+      // the pointer left the canvas: nothing is hovered, and a press
+      // that was locked is released without a click
+      const was = self.hover
+      self.hover = 0 - 1
+      self.pressed = 0 - 1
+      if was >= 0 {
+        self.repaint()
+      }
+      return
+    }
+    // A press locks its leaf: every move and the release go to the leaf
+    // the press landed on, wherever the pointer wanders — a drag keeps
+    // its canvas, and a button clicks only if the release is inside it.
+    if kind == ui.pointer_down() {
+      const i = self.leaf_at(x, y)
+      self.pressed = if i >= 0 { self.frames[i].draw().event() } else { 0 - 1 }
+      if i >= 0 {
+        const d = self.frames[i].draw()
+        if d.kind() == box.Kind.canvas {
+          self.pointer_sink.point(d.event(), code, x - d.x(), y - d.y(), dx, dy)
+        }
+      }
+      self.set_hover(i)
+      return
+    }
+    if kind == ui.pointer_up() {
+      const tag_pressed = self.pressed
+      self.pressed = 0 - 1
+      const j = self.frame_of(tag_pressed)
+      const k = self.leaf_at(x, y)
+      if j >= 0 {
+        const d = self.frames[j].draw()
+        if d.kind() == box.Kind.canvas {
+          self.pointer_sink.point(d.event(), code, x - d.x(), y - d.y(), dx, dy)
+        }
+        // a button clicks when the release lands inside it
+        if d.kind() == box.Kind.button && k == j {
+          self.sink.deliver(d.event(), "", 0)
+        }
+      }
+      self.set_hover(k)
+      return
+    }
+    // a move (or an enter): a pressed canvas hears every move wherever
+    // the pointer is; otherwise the leaf under the pointer does
+    const j = self.frame_of(self.pressed)
+    if j >= 0 && self.frames[j].draw().kind() == box.Kind.canvas {
+      const d = self.frames[j].draw()
+      self.pointer_sink.point(d.event(), code, x - d.x(), y - d.y(), dx, dy)
+      self.set_hover(j)
+      return
+    }
+    const i = self.leaf_at(x, y)
+    self.set_hover(i)
+    if i >= 0 {
+      const d = self.frames[i].draw()
+      if d.kind() == box.Kind.canvas {
+        self.pointer_sink.point(d.event(), code, x - d.x(), y - d.y(), dx, dy)
+      }
+    }
+  }
+
+  // The frame carrying the event tag, -1 when none does — a leaf the
+  // tree dropped between frames is simply not found, and the press or
+  // hover on it ends.
+  def frame_of(tag Int64) Int64 {
+    if tag < 0 {
+      return 0 - 1
+    }
+    for var i = 0; i < self.frames.length(); i = i + 1 {
+      if self.frames[i].draw().event() == tag {
+        return i
+      }
+    }
+    return 0 - 1
+  }
+
+  // The hovered control changed: the frame is repainted so the new one
+  // lightens and the old one does not. Only a control's hover is worth
+  // a frame — a label under the pointer looks the same.
+  def set_hover(i Int64) Void {
+    const was_control = self.hover >= 0 && is_control(self.frames[self.hover].draw())
+    const now_control = i >= 0 && is_control(self.frames[i].draw())
+    if was_control != now_control || (now_control && i != self.hover) {
+      self.hover = i
+      self.repaint()
+      return
+    }
+    self.hover = i
+  }
+
+  // Repaint the last frame: the tree is unchanged, only the painter's
+  // state (hover, press) moved.
+  def repaint() Void {
+    canvas.clear(self.ground)
+    for var i = 0; i < self.frames.length(); i = i + 1 {
+      self.paint_leaf(self.frames[i])
+    }
+  }
+
+  // The topmost leaf whose frame holds the point. Paint order is z
+  // order (no z-order exists), so the scan runs backwards.
+  def leaf_at(x Float64, y Float64) Int64 {
+    for var i = self.frames.length() - 1; i >= 0; i = i - 1 {
+      const d = self.frames[i].draw()
+      if x >= d.x() && x < d.x() + d.w() && y >= d.y() && y < d.y() + d.h() {
+        return i
+      }
+    }
+    return 0 - 1
+  }
+
+  def region_at(x Float64, y Float64) Int64 {
+    for var i = 0; i < self.regions.length(); i = i + 1 {
+      const d = self.regions[i]
+      if x >= d.x() && x < d.x() + d.w() && y >= d.y() && y < d.y() + d.h() {
+        return d.event()
+      }
+    }
+    return 0 - 1
+  }
+}

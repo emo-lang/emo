@@ -1,0 +1,65 @@
+import "emo/ui"
+import "emo/ui_web"
+
+// The web backend's showcase: one screen that carries every property
+// the step added — the rounded corner, the dash, the picture — and the
+// hover and press states the painter gives a control. It is what the
+// calculator is to EmoUI: the smallest application that proves the
+// surface, pinned by the interpreter's op stream.
+
+struct Click {
+  def init(n Int64) {
+    self.n = n
+  }
+
+  def n() Int64 {
+    return self.n
+  }
+}
+
+struct Model {
+  def init(pressed Int64) {
+    self.pressed = pressed
+  }
+
+  def pressed() Int64 {
+    return self.pressed
+  }
+}
+
+def update(msg Any, m Model) Model {
+  if msg.is(Click) {
+    println("clicked ${msg.n()}")
+    return Model.new(pressed: msg.n())
+  }
+  return m
+}
+
+def view(reg ui.Registry, m Model) ui.Node {
+  const a = reg.on(Click.new(n: 1))
+  const b = reg.on(Click.new(n: 2))
+  return ui.column([
+    ui.text("showcase — pressed ${m.pressed()}", ui.style()),
+    ui.row([
+      ui.button("rounded", a, ui.style().with_fill(0xFF2A2E39).with_radius(8.0)),
+      ui.button("sharp", b, ui.style().with_fill(0xFF2A2E39))
+    ], ui.style().with_gap(8.0)),
+    ui.canvas([
+      ui.scene.rounded_rect(0.0, 0.0, 120.0, 40.0, ui.scene.rgb(42, 46, 57), 10.0),
+      ui.scene.dashed_line(0.0, 60.0, 300.0, 60.0, 1.0, ui.scene.rgb(120, 123, 134),
+        ui.scene.Dash.dotted),
+      ui.scene.dashed_line(0.0, 80.0, 300.0, 80.0, 1.0, ui.scene.rgb(120, 123, 134),
+        ui.scene.Dash.dashed),
+      ui.scene.picture(0.0, 100.0, 32.0, 32.0, "logo.svg"),
+      ui.scene.text(40.0, 122.0, "a picture", 12.0, ui.scene.Anchor.start,
+        ui.scene.Weight.regular, ui.scene.rgb(209, 212, 220))
+    ], 0 - 1, ui.style().with_width(300.0).with_height(140.0))
+  ], ui.style().with_padding(12.0).with_gap(10.0))
+}
+
+def main() {
+  const backend = ui_web.backend(340.0, 240.0)
+  ui.run(view, update, Model.new(pressed: 0), backend)
+}
+
+main()

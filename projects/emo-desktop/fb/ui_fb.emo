@@ -282,7 +282,7 @@ struct FbPainter {
   }
 
   def rect(x Float64, y Float64, w Float64, h Float64,
-           fill ui.scene.Color) Void {
+           fill ui.scene.Color, radius Float64) Void {
     const r = clip(x.to_int64(), y.to_int64(), w.to_int64(), h.to_int64(),
       self.fw, self.fh)
     if r.w() > 0 && r.h() > 0 {
@@ -291,7 +291,7 @@ struct FbPainter {
   }
 
   def line(x1 Float64, y1 Float64, x2 Float64, y2 Float64, width Float64,
-           stroke ui.scene.Color) Void {
+           stroke ui.scene.Color, dash ui.scene.Dash) Void {
     const n = fp_max(1, width.to_int64())
     var px = x1.to_int64()
     var py = y1.to_int64()
@@ -350,6 +350,12 @@ struct FbPainter {
       pen = pen + self.f.advance(self.f.glyph_of_cp(cp))
       i = i + raster.utf8_len(bs, i)
     }
+  }
+
+  // A picture is the medium's own: the shim does not draw one yet, and
+  // a painter that cannot paints nothing rather than refusing — the
+  // scene's rule for the picture op.
+  def picture(x Float64, y Float64, w Float64, h Float64, src String) Void {
   }
 
   def spot(lx Int64, ly Int64, n Int64, word Int64) Void {

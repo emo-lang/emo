@@ -124,32 +124,53 @@ def rgba(r Int64, g Int64, b Int64, a Int64) Color
 
 enum Anchor { start, middle, end }
 enum Weight { regular, bold }
+enum Dash { solid, dotted, dashed }
 
 interface Op { }
 
 def rect(x Float64, y Float64, w Float64, h Float64, fill Color) Op
+def rounded_rect(x Float64, y Float64, w Float64, h Float64, fill Color,
+                 radius Float64) Op
 def line(x1 Float64, y1 Float64, x2 Float64, y2 Float64, width Float64,
          stroke Color) Op
+def dashed_line(x1 Float64, y1 Float64, x2 Float64, y2 Float64,
+                width Float64, stroke Color, dash Dash) Op
 def text(x Float64, y Float64, body String, size Float64, anchor Anchor,
          weight Weight, fill Color) Op
+def picture(x Float64, y Float64, w Float64, h Float64, src String) Op
 
 interface Painter {
-  def rect(x Float64, y Float64, w Float64, h Float64, fill Color) Void
+  def rect(x Float64, y Float64, w Float64, h Float64, fill Color,
+           radius Float64) Void
   def line(x1 Float64, y1 Float64, x2 Float64, y2 Float64, width Float64,
-           stroke Color) Void
+           stroke Color, dash Dash) Void
   def text(x Float64, y Float64, body String, size Float64, anchor Anchor,
            weight Weight, fill Color) Void
+  def picture(x Float64, y Float64, w Float64, h Float64, src String) Void
 }
 
 def paint(ops Array[Op], p Painter) Void
 ```
 
 The scene is **data**, not a paint callback: a closure cannot cross the
-FFI, and a value can be cached, compared and pinned. Three ops are the
+FFI, and a value can be cached, compared and pinned. Four ops are the
 whole vocabulary — a candle is a filled rect and a wick line, a grid and
-a crosshair are lines, an axis and a tooltip are text. A circle, a
-polygon, a transform and a dash each wait for a named trigger; `plot`'s
-adoption is the trigger for the first two.
+a crosshair are lines, an axis and a tooltip are text, a logo is a
+picture. A circle, a polygon and a transform each wait for a named
+trigger; `plot`'s adoption is the trigger for the first two.
+
+Two properties grew on the first two ops (step 109, the web
+backend's): a rect's **corner radius** (0.0 the sharp corner) and a
+line's **dash** (`solid` the line every scene drew before). The plain
+constructors spell the defaults, `rounded_rect` and `dashed_line` the
+others, and a painter may **ignore** a property no layout depends on —
+`marked_text`'s own rule: the web backend draws both through the canvas
+doors, the native shims draw the sharp, solid shape until they grow
+them. The text form prints a property only where it is not the default,
+so every golden from before the property reads as it did. A **picture**
+is the host's own business by its `src` — a URL in a browser, resolved
+against the module's — scaled into its frame; a painter that cannot
+draw one paints nothing, and the host repaints when the picture lands.
 
 Coordinates are **canvas-local**, in the backend's own unit — points on
 AppKit and GTK, pixels on the framebuffer — with
@@ -165,6 +186,7 @@ mean by a text origin. The data-to-pixel mapping stays in the application.
 | `ui_fb` | `Surface.fill` / `blend`, a Bresenham line, `Surface.ink` |
 | `ui_macos` | Core Graphics into a bitmap, the view's image |
 | `ui_gtk` | cairo into an image surface, the drawing area's draw func |
+| `ui_web` | the `canvas` package's doors, Canvas 2D in the browser |
 
 The **scene is cross-backend comparable; the pixels are not.** Antialias-
 ing, hinting and gamma differ between Core Graphics, cairo, Canvas 2D and
@@ -292,6 +314,7 @@ def every(tag Int64, ms Int64) Sub      // a recurring timer
 def after(tag Int64, ms Int64) Sub      // a one-shot
 def on_frame(tag Int64) Sub             // the backend's animation frame
 def on_channel(tag Int64) Sub           // the backend's live source
+def on_stream(tag Int64, url String) Sub   // a WebSocket's text messages
 def on_resize(tag Int64) Sub            // the backend's window changed
 
 interface Effects {

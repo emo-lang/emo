@@ -1,0 +1,18 @@
+import "emo/ui"
+import "emo/ui_web"
+import "emo/ui_chart"
+
+// The web entry of the chart proof (step 103): the milestone's
+// application — pan, zoom, a crosshair and a live feed — through the
+// web backend. The canvas is 320 by 180 points in the application's
+// own scene; the window gives it room for the description line and the
+// feed row. The live candle rides a `timer` subscription, which the
+// backend translates to the host's periodic timer.
+
+def main() {
+  const backend = ui_web.backend(400.0, 260.0)
+  ui.run_subs(ui_chart.view, ui_chart.update, ui_chart.subs,
+    ui_chart.initial(), backend, ui_web.effects(backend))
+}
+
+main()

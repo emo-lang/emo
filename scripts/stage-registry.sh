@@ -59,6 +59,12 @@ mkfamily emo/ui_gtk
 put "$UI/gtk" emo/ui_gtk package.emo ui_gtk.emo box.emo shim.c
 mkfamily emo/ui_macos
 put "$UI/macos" emo/ui_macos package.emo ui_macos.emo box.emo shim.m
+mkfamily emo/ui_web
+put "$UI/web" emo/ui_web package.emo ui_web.emo box.emo
+mkfamily emo/ui_web_showcase
+put "$UI/web/showcase" emo/ui_web_showcase package.emo main.emo logo.svg
+mkfamily emo/ui_web_stream
+put "$UI/web/stream" emo/ui_web_stream package.emo app.emo main.emo step.emo
 
 mkfamily emo/ui_fb
 put "$FB" emo/ui_fb package.emo ui_fb.emo pointer.emo raster.emo \
