@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Emo — browser host</title>
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      margin: 0;
+      background: #131722;
+      color: #d1d4dc;
+      font: 13px/1.5 "SF Mono", Menlo, Consolas, monospace;
+    }
+    header {
+      padding: 8px 14px;
+      border-bottom: 1px solid #2a2e39;
+      color: #787b86;
+    }
+    header b { color: #d1d4dc; }
+    #status { padding: 4px 14px; color: #787b86; white-space: pre-wrap; }
+    #status.err { color: #f23645; }
+    #out {
+      margin: 0;
+      padding: 10px 14px;
+      white-space: pre-wrap;
+      word-break: break-all;
+      min-height: 40vh;
+    }
+    canvas {
+      display: block;
+      margin: 10px 14px;
+      border: 1px solid #2a2e39;
+      background: #000;
+    }
+    #emo-input {
+      position: fixed;
+      opacity: 0;
+      border: none;
+      padding: 0;
+      margin: 0;
+      z-index: -1;
+    }
+  </style>
+</head>
+<body>
+  <header><b>Emo</b> browser host — <span id="module-url"></span></header>
+  <div id="status">loading…</div>
+  <canvas id="emo-canvas" width="960" height="540"></canvas>
+  <pre id="out"></pre>
+  <input id="emo-input" autocomplete="off" spellcheck="false">
+  <script type="module" src="host.mjs"></script>
+</body>
+</html>

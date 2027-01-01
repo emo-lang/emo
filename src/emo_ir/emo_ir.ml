@@ -307,6 +307,7 @@ let is_runtime_impl = function
       || (String.length name >= 5 && String.sub name 0 5 = "file_")
       || (String.length name >= 3 && String.sub name 0 3 = "os_")
       || (String.length name >= 5 && String.sub name 0 5 = "rand_")
+      || (String.length name >= 7 && String.sub name 0 7 = "canvas_")
       || is_time_impl name
 
 (* The checker's type of an expression as the IR reads it — erasure. A

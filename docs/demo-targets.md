@@ -113,6 +113,31 @@ The artifact is a **WasmGC** module (values are GC structs and arrays). It is no
 | `emo.rand_bytes` | `(i64 n) -> (i32 tag, i32 size)` | n bytes from the host's entropy source (Node's CSPRNG), through `fetch` |
 | `emo.time_now_ms` | `() -> i64` | the wall clock, UTC epoch milliseconds (the `time` package's clock half) |
 | `emo.time_mono_ns` | `() -> i64` | the monotonic clock, nanoseconds floor'd from `performance.now()` |
+| `emo.canvas_clear` | `(i64 color) -> ()` | fill the frame with the packed RGBA word (`canvas` package) |
+| `emo.canvas_rect` | `(f64 x, f64 y, f64 w, f64 h, f64 radius, i64 color) -> ()` | a filled rectangle, `radius` rounding the corners |
+| `emo.canvas_line` | `(f64 x1, f64 y1, f64 x2, f64 y2, f64 width, i64 dash, i64 color) -> ()` | a stroked segment; `dash` 0 solid, 1 dotted, 2 dashed |
+| `emo.canvas_text` | `(i32 ptr, i32 len, f64 x, f64 y, f64 size, i64 weight, i64 color) -> ()` | a run of text at a pen (`x` left edge, `y` baseline) |
+| `emo.canvas_set_clip` | `(f64 x, f64 y, f64 w, f64 h) -> ()` | clip every later op to the rectangle |
+| `emo.canvas_clear_clip` | `() -> ()` | lift the clip |
+| `emo.canvas_set_font` | `(i32 ptr, i32 len) -> ()` | set the family the text door renders with |
+| `emo.canvas_frame_request` | `(i64 tag) -> ()` | one animation frame; the host delivers the tag through `deliver` |
+| `emo.canvas_timer_request` | `(i64 tag, i64 ms) -> ()` | start (or replace) the tag's periodic timer |
+| `emo.canvas_timer_cancel` | `(i64 tag) -> ()` | stop the tag's timer |
+| `emo.canvas_input_focus` | `() -> ()` | focus the host's text affordance (the hidden input) |
+| `emo.canvas_input_caret` | `(f64 x, f64 y, f64 w, f64 h) -> ()` | anchor the IME candidate window at the painted caret |
+| `emo.canvas_size` | `(f64 w, f64 h) -> ()` | name the canvas's size in CSS pixels; the host sizes its element to match |
+| `emo.canvas_image` | `(i32 ptr, i32 len, f64 x, f64 y, f64 w, f64 h) -> ()` | draw the picture at the src into the rectangle, scaled to fit; a relative src resolves against the module's URL |
+| `emo.canvas_stream_open` | `(i64 tag, i32 ptr, i32 len) -> ()` | open the WebSocket at the url; each text message arrives as a `deliver` on the tag |
+| `emo.canvas_stream_close` | `(i64 tag) -> ()` | close the tag's stream |
+
+The sixteen `canvas_*` doors are the `canvas` package's surface, and the package is `["wasm"]`-only: the browser host answers them with Canvas 2D calls and real scheduling, the bundled Node host accepts them as no-ops (a headless run of an artifact that draws stays a run), and the Emo twin (`projects/emo-wasm`) does not carry them — a module that draws wants a surface, and the twin's link error names the missing import honestly.
+
+Beyond `main` and `mem`, a module that registers an event sink exports two entries the host calls events back through:
+
+- `deliver(tag i64, text ptr i32, text len i32, key i64)` — clicks, typed text, keys, ticks; the text rides the same linear memory, the host's cell at 61000;
+- `pointer(tag i64, code i64, x f64, y f64, dx f64, dy f64)` — the pointer, the code the ui core packs (the kind in the low byte, the modifier bits above it).
+
+Each boxes its raw words and invokes the closure the module registered through `canvas.event_sink` / `canvas.pointer_sink`; a null sink answers nothing. The host delivers raw events under the host tag `-1` — no registration can hold it, so a raw event never collides with an application's own tag; the backend maps them.
 
 Every syscall answers `(tag, …)` — tag 0 ok, tag 1 error — and stashes its payload (the file contents, or the whole reason text `file: cannot read …: …` / `os: …: …`, formatted by the host) for the guest's `fetch` call, which copies it into a buffer the guest bump-allocated. Descriptors live in the host; 0/1/2 are stdio, files count from 3. The `time` package's timing half has no import: the driver runs the whole program synchronously inside one call to `main`, so `time.sleep` raises at the call naming the capability.
 
@@ -183,7 +208,7 @@ Points to keep in mind:
 - `mem` exists only after instantiation, while the `start` section runs during instantiation. Keep host callbacks behind a closure variable assigned after `WebAssembly.instantiate` resolves.
 - The **file system is the host's own**: `file`, `os`'s fd/directory half, `bufio`, and `rand` run through the syscalls, with reasons byte-identical with the `c` target — inside the grants; a path outside every grant refuses with `not granted` before the host is touched. There is no argv and no network — anything needing a socket (`net`, `http`) or FFI (`sqlite3`) is still refused by the resolution gate, and `os`'s process half (`fork`, `execv`, `waitpid`, `pipe`, `getpid`, `getppid`, `_exit`) raises at the call, naming the capability: a WasmGC module has no process to fork.
 - **A second engine vouches for the shape**: every wasm golden is compile-validated by the wasmtime CLI (`devtools/wasmtime-smoke.sh` — cranelift's validator over the whole module: the GC type hierarchy, the multi-value signatures, the block nesting). Node stays the execution host; wasmtime's CLI cannot supply the custom `emo` imports a non-WASI module needs.
-- The in-repo `wasm` package is the Emo-written twin of this Node host: an interpreter over the same WasmGC dialect with the twenty `emo` doors built in. `projects/emo-wasm` is its standalone runner, and it prints what this page's runs print.
+- The in-repo `wasm` package is the Emo-written twin of this Node host: an interpreter over the same WasmGC dialect with the twenty `emo` doors built in (the seven `canvas_*` drawing doors are the browser host's alone). `projects/emo-wasm` is its standalone runner, and it prints what this page's runs print.
 
 ## `wasm --wasi` (the standard-runtime door)
 
@@ -196,7 +221,7 @@ Hello, world!
 
 `--wasi` wraps the same WasmGC module in a **WASI 0.3 command component** — a real `wasi:cli/run@0.3.0` component any WASI 0.3 runtime executes (wasmtime 46+; the flag `-S cli` turns the CLI host on, `-W component-model-more-async-builtins=y` enables the sync stream builtins the stdio cycle rides). Node stays out of the picture: printing, aborts, and the exit code cross the standard `wasi:cli` stdio/exit doors through native streams.
 
-The import table shrinks from the twenty `emo.*` doors to **thirty standard ones**:
+The import table shrinks from the Node host's `emo.*` doors to **thirty standard ones** (a module that draws still needs the canvas host — the WASI surface carries no canvas doors):
 
 | Import | Purpose |
 | --- | --- |

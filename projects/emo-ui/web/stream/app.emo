@@ -1,0 +1,72 @@
+import "emo/ui"
+import "emo/ui_web"
+
+// The stream proof (step 109): a channel fed by a WebSocket the host
+// holds, the url named by the subscription itself. Every text message
+// is a tick — the model counts them and keeps the last — and after
+// three the model drops the subscription, which closes the stream.
+//
+// The interpreter has no socket: `stream/step.emo` is its entry, the
+// same application with the messages stepped by hand through the
+// deliver door, so the op stream shows the stream opening at the first
+// schedule and closing after the third tick.
+
+struct Tick {
+  def init(text String) {
+    self.text = text
+  }
+
+  def text() String {
+    return self.text
+  }
+}
+
+struct Model {
+  def init(count Int64, last String) {
+    self.count = count
+    self.last = last
+  }
+
+  def count() Int64 {
+    return self.count
+  }
+
+  def last() String {
+    return self.last
+  }
+}
+
+def update(msg Any, m Model) Model {
+  if msg.is(Tick) {
+    println("tick ${m.count() + 1} ${msg.text()}")
+    return Model.new(count: m.count() + 1, last: msg.text())
+  }
+  return m
+}
+
+// The feed's tag: a message arrives as a delivery's text, the way a
+// field's typed text does.
+def feed_tag(reg ui.Registry) Int64 {
+  return reg.on_input("feed", -> (text String, key Int64) {
+    return Tick.new(text: text)
+  })
+}
+
+// Three ticks, then the model stops listening — and the stream closes.
+def subs(reg ui.Registry, m Model) Array[ui.Sub] {
+  if m.count() < 3 {
+    return [ui.on_stream(feed_tag(reg), "ws://127.0.0.1:8098/ticks")]
+  }
+  return []
+}
+
+def initial() Model {
+  return Model.new(count: 0, last: "")
+}
+
+def view(reg ui.Registry, m Model) ui.Node {
+  return ui.column([
+    ui.text("ticks ${m.count()}", ui.style()),
+    ui.text("last ${m.last()}", ui.style())
+  ], ui.style().with_padding(12.0))
+}

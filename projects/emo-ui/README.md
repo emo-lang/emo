@@ -41,10 +41,12 @@ The portable **`ui` core** (T48.1), the **Elm loop** (T48.2), the headless
 **`debug` backend with its golden** (T48.3), the **native `ui_macos`
 backend with its self-driving corpus** (T48.8), the **GTK 4 `ui_gtk`
 backend** (T48.9) and the **convergence corpus** of one shared
-application (T48.12) have landed — and the **framebuffer `ui_fb`
+application (T48.12) have landed — the **framebuffer `ui_fb`
 backend** lives in [`projects/emo-desktop`](../emo-desktop) and runs the
 same convergence corpus through the Elm loop on the pixel surface, on
-the four hosted targets and on the metal (emo-desktop A7–A10).
+the four hosted targets and on the metal (emo-desktop A7–A10) — and the
+**web `ui_web` backend** (2027-01-01) paints the same corpus onto the
+wasm target's `canvas` doors and runs it in a browser.
 `ui.emo` is the node spine — a `Node` interface plus the `Column`, `Row`, `Text`,
 `Button`, `TextInput`, `Image`, `Spacer`, `Scroll` and `Canvas` structs with their
 positional lowercase constructors — the typed `Style` with its `style()` factory
@@ -330,6 +332,21 @@ the package's gate: it builds and runs natively where `pkg-config gtk4`
 answers, and otherwise compiles and runs the same generated C in the
 `emo-ui-gtk-build` container (GTK 4 plus Xvfb), which is how a macOS host
 checks it; with neither it says so and passes.
+
+`web/` is the web backend (2027-01-01), a package of its own —
+`emo/ui_web`, pinned against `emo/ui` and the standard library's
+`canvas` package, declaring the `wasm` target alone. Its box model is
+the macOS backend's walk verbatim (`box.emo`); its paint is a full
+repaint per frame onto the canvas doors — the browser holds no widgets
+— and the scene's ops land through a `Painter` that translates into the
+doors. The events re-enter through the two exports the wasm module
+carries (`deliver`, `pointer`), the browser host's raw events under the
+host tag `-1` and the backend mapping them the way the toolkit backends
+do: a text or a key to the focused field, a release on a button to its
+tag, a pointer over a canvas to its own local point. `web/corpus/` is
+the web entry into the convergence corpus, pinned to the same
+`expected.txt` on the interpreter, on the wasm artifact under the Node
+host, and in Chrome.
 
 `corpus/` is the convergence corpus itself (T48.12), the package
 `emo/ui_corpus`. It is the one application every backend runs: a counter as

@@ -1,0 +1,22 @@
+import "emo/ui"
+import "emo/ui_web"
+
+// The interpreter's entry of the stream proof: the same application,
+// the four messages stepped by hand through the deliver door — the
+// first tag being the feed's. The stream doors print in the op stream:
+// open at the first schedule, close after the third tick. The fourth
+// is delivered straight to the tag the step door names, past the
+// subscription the model already dropped — a hand's reach the socket
+// would not have. `app` is a module of this package, reached bare.
+
+def main() {
+  const backend = ui_web.backend(300.0, 120.0)
+  ui.run_subs(app.view, app.update, app.subs, app.initial(), backend,
+    ui_web.effects(backend))
+  backend.deliver_text(0, "AAPL 189.2")
+  backend.deliver_text(0, "AAPL 189.4")
+  backend.deliver_text(0, "AAPL 189.1")
+  backend.deliver_text(0, "AAPL 189.3")
+}
+
+main()

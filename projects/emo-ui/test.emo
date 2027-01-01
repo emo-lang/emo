@@ -537,14 +537,14 @@ class DrawLog {
   }
 
   def rect(x Float64, y Float64, w Float64, h Float64,
-           fill scene.Color) Void {
+           fill scene.Color, radius Float64) Void {
     self.calls = self.calls.append("rect " + x.to_string()
       + " " + y.to_string() + " " + w.to_string() + " " + h.to_string()
       + " " + fill.to_int().to_string())
   }
 
   def line(x1 Float64, y1 Float64, x2 Float64, y2 Float64, width Float64,
-           stroke scene.Color) Void {
+           stroke scene.Color, dash scene.Dash) Void {
     self.calls = self.calls.append("line " + x1.to_string()
       + " " + y1.to_string() + " " + x2.to_string() + " " + y2.to_string()
       + " " + width.to_string() + " " + stroke.to_int().to_string())
@@ -554,6 +554,15 @@ class DrawLog {
            anchor scene.Anchor, weight scene.Weight,
            fill scene.Color) Void {
     self.calls = self.calls.append("text " + body)
+  }
+
+  // A picture is the medium's own: the shim does not draw one yet, and
+  // a painter that cannot paints nothing rather than refusing — the
+  // scene's rule for the picture op.
+  def picture(x Float64, y Float64, w Float64, h Float64, src String) Void {
+    self.calls = self.calls.append("picture " + x.to_string()
+      + " " + y.to_string() + " " + w.to_string() + " " + h.to_string()
+      + " " + src)
   }
 
   def calls() Array[String] {
@@ -585,6 +594,74 @@ def scene_checks() {
   check(p.calls()[1] == "line 1.0 1.0 9.0 5.0 1.5 4278190335",
     "a line carries its ends, its width and its colour")
   check(p.calls()[2] == "text hi", "and a text reaches text")
+}
+
+// ---- The scene's radius and dash (step 109) -------------------------
+//
+// Both ride the op and reach the painter; the text form prints them
+// only where they are not the default, so every earlier golden reads as
+// it did.
+
+def scene_shape_checks() {
+  const p = DrawLog.new()
+  scene.paint([
+    scene.rounded_rect(0.0, 0.0, 10.0, 4.0, scene.rgb(1, 2, 3), 2.0),
+    scene.dashed_line(0.0, 1.0, 9.0, 1.0, 1.0, scene.rgb(4, 5, 6),
+      scene.Dash.dotted)
+  ], p)
+  check(p.calls().length() == 2, "the rounded rect and the dashed line paint")
+  const rr = scene.rounded_rect(0.0, 0.0, 10.0, 4.0, scene.rgb(1, 2, 3), 2.0)
+  const dl = scene.dashed_line(0.0, 1.0, 9.0, 1.0, 1.0, scene.rgb(4, 5, 6),
+    scene.Dash.dotted)
+  if rr.is(scene.Rect) {
+    check(rr.radius() == 2.0, "a rounded rect carries its radius")
+  } else {
+    check(false, "a rounded rect carries its radius")
+  }
+  if dl.is(scene.Line) {
+    check(dl.dash() == scene.Dash.dotted, "a dashed line carries its pattern")
+  } else {
+    check(false, "a dashed line carries its pattern")
+  }
+  const plain = scene.rect(0.0, 0.0, 1.0, 1.0, scene.rgb(0, 0, 0))
+  if plain.is(scene.Rect) {
+    check(plain.radius() == 0.0, "a plain rect has no radius")
+  } else {
+    check(false, "a plain rect has no radius")
+  }
+  const solid = scene.line(0.0, 0.0, 1.0, 1.0, 1.0, scene.rgb(0, 0, 0))
+  if solid.is(scene.Line) {
+    check(solid.dash() == scene.Dash.solid, "a plain line is solid")
+  } else {
+    check(false, "a plain line is solid")
+  }
+  const text = scene.render([
+    scene.rect(0.0, 0.0, 1.0, 1.0, scene.rgb(0, 0, 0)),
+    scene.rounded_rect(0.0, 0.0, 1.0, 1.0, scene.rgb(0, 0, 0), 3.0),
+    scene.dashed_line(0.0, 0.0, 1.0, 1.0, 1.0, scene.rgb(0, 0, 0),
+      scene.Dash.dashed)
+  ], 0)
+  check(contains(text, "Rect 0.0 0.0 1.0 1.0 #4278190080\n"),
+    "a plain rect's text form is unchanged")
+  check(contains(text, "Rect 0.0 0.0 1.0 1.0 #4278190080 r=3.0\n"),
+    "the text form says a radius only where there is one")
+  check(contains(text, "Line 0.0 0.0 1.0 1.0 1.0 #4278190080 dash=dashed\n"),
+    "and a dash only where there is one")
+
+  // the picture op: a frame and the host's own spelling of the src
+  const q = DrawLog.new()
+  const pic = scene.picture(1.0, 2.0, 3.0, 4.0, "logo.png")
+  scene.paint([pic], q)
+  check(q.calls().length() == 1, "a picture reaches its painter method")
+  if pic.is(scene.Picture) {
+    check(pic.src() == "logo.png" && pic.w() == 3.0,
+      "a picture carries its frame and its src")
+  } else {
+    check(false, "a picture carries its frame and its src")
+  }
+  const ptext = scene.render([pic], 0)
+  check(contains(ptext, "Picture 1.0 2.0 3.0 4.0 \"logo.png\"\n"),
+    "the text form says a picture's frame and src")
 }
 
 // ---- Focus (step 98) ------------------------------------------------
@@ -1318,6 +1395,7 @@ def window_checks() {
 }
 
 scene_checks()
+scene_shape_checks()
 focus_checks()
 order_checks()
 key_checks()

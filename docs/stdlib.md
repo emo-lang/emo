@@ -93,6 +93,7 @@ The packages:
 | [`fastmath`](#the-fastmath-package) | the host libm: `math`'s scalars at native speed | `c` |
 | [`quad`](#the-quad-package) | QUADPACK adaptive quadrature behind a scalar callback | `c` |
 | [`plot`](#the-plot-package) | declarative 2D charts rendered to SVG | `c`, `wasm` |
+| [`canvas`](#the-canvas-package) | the wasm target's drawing surface: seven Canvas 2D doors | `wasm` |
 | [`slog`](#the-slog-package) | structured logging, logfmt or JSON | `c`, `wasm` |
 | [`sync`](#the-sync-package) | a wait group: let a process wait for N units of work | `c`, `wasm` |
 | [`time`](#the-time-package) | the wall clock, the monotonic clock, the calendar, and the timing family | `c`, `wasm` |
@@ -1246,6 +1247,30 @@ relational, distribution, categorical, and matrix — with log scales,
 fixed domains, legends, faceting, themes, and hand-built marks.
 Reference: [`docs/stdlib/plot.md`](stdlib/plot.md) · Guide:
 [`docs/plot-guide.md`](plot-guide.md) · Demo: `examples/plot_demo`.
+
+## The `canvas` package
+
+The wasm target's drawing surface: seven doors the browser host
+answers with Canvas 2D calls, one Emo function each — the seam itself,
+not a layer over it. A colour is the packed RGBA word the scene's
+`Color.to_int` answers, a dash is one of three codes, a text pen's
+`y` is the baseline. The compiler's Node host accepts the doors as
+no-ops, so a headless run of an artifact that draws stays a run; every
+other target refuses the package at the resolution gate.
+
+```emo
+import "canvas"
+
+canvas.clear(0xFF131722)
+canvas.rect(10.0, 20.0, 100.0, 50.0, 4.0, 0xFF336699)
+canvas.text("BTCUSD", 8.0, 16.0, 13.0, 400, 0xFFD1D4DC)
+```
+
+Targets: `wasm` alone. The interpreter has no surface, so each door
+renders its own op as one text line through the same output channel
+`println` uses — the op stream is the interpreter's golden form.
+Reference: [`docs/stdlib/canvas.md`](stdlib/canvas.md) · Host:
+[`devtools/browser-host`](../devtools/browser-host).
 
 ## The `slog` package
 

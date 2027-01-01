@@ -17,3 +17,20 @@ The list is closed (2026-12-28): Q4 and the four wallpaper items —
 the picker's arrow keys, the right press's occlusion, the v2 art's
 repaint cost and the thumbnail quality — are settled and moved to
 `CHECK.done.md`; every tracker entry is checked off.
+
+## The wasm web track (opened 2027-01-01)
+
+**The tree's ocamlformat state disagrees with the local formatter
+(found 2027-01-01, not fixed).** Running `dune build @fmt` on this
+machine promotes repo-wide reformats of files the canvas-door work
+never touched (17 files backed up at
+`/Users/daqing/protected/tmp/20270101-*-fmt-drift/`, then restored);
+develop's formatting was produced by a different ocamlformat version.
+The new code is hand-formatted to match the tree's current style, and
+`@fmt` stays unrun until the version question is settled.
+
+**`projects/emo-wasm` (the Emo twin) does not carry the canvas doors
+(found 2027-01-01, not fixed — a documented limitation).** A canvas
+module fails to link there with the missing import named; the surface
+is the browser host's and the no-op legs are the Node host's. The twin
+grows the doors when a trigger needs drawing there.

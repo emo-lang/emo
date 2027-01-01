@@ -1,10 +1,12 @@
 // The canonical wasm host: the Node program an Emo WasmGC module runs
 // under. It supplies every `emo` import the compiler emits — the three
-// the module always needs (println, abort, float_str) and the
-// file-system syscalls the file/os packages lower to — then calls the
-// exported main. `emo run --target wasm` writes this file beside a temp
-// copy of the artifact; a hand-rolled host implements exactly the
-// imports below (docs/demo-targets.md keeps the table).
+// the module always needs (println, abort, float_str), the
+// file-system syscalls the file/os packages lower to, and the canvas
+// package's seven drawing doors as no-ops (a headless run has no
+// surface to paint; the browser host answers them for real) — then
+// calls the exported main. `emo run --target wasm` writes this file
+// beside a temp copy of the artifact; a hand-rolled host implements
+// exactly the imports below (docs/demo-targets.md keeps the table).
 //
 // The grants: the file-system doors are gated the way the Emo twin
 // (the `wasm` package's internal/wasi.emo preopen table) gates them —
@@ -470,6 +472,29 @@ export const emoImports = () => ({
   time_mono_ns: () => {
     return BigInt(Math.trunc(performance.now() * 1e6));
   },
+  // The canvas package's drawing doors: the browser host answers them
+  // with Canvas 2D calls, and a headless Node run has no surface to
+  // paint — the doors accept and the run continues, so an artifact
+  // that draws still runs for everything that is not the pixels.
+  canvas_clear: (_color) => {},
+  canvas_rect: (_x, _y, _w, _h, _radius, _color) => {},
+  canvas_line: (_x1, _y1, _x2, _y2, _width, _dash, _color) => {},
+  canvas_text: (_ptr, _len, _x, _y, _size, _weight, _color) => {},
+  canvas_set_clip: (_x, _y, _w, _h) => {},
+  canvas_clear_clip: () => {},
+  canvas_set_font: (_ptr, _len) => {},
+  // The event half's scheduling and affordance doors: a headless Node
+  // run has no frame to animate and no text affordance to focus — the
+  // browser host answers these for real.
+  canvas_frame_request: (_tag) => {},
+  canvas_timer_request: (_tag, _ms) => {},
+  canvas_timer_cancel: (_tag) => {},
+  canvas_input_focus: () => {},
+  canvas_input_caret: (_x, _y, _w, _h) => {},
+  canvas_size: (_w, _h) => {},
+  canvas_image: (_ptr, _len, _x, _y, _w, _h) => {},
+  canvas_stream_open: (_tag, _ptr, _len) => {},
+  canvas_stream_close: (_tag) => {},
 });
 export const setMemory = (m) => {
   mem = m;

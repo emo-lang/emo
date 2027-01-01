@@ -60,6 +60,7 @@ REPL 是唯一没有 manifest 的 `import`：会话不钉任何版本，标准�
 | [`fastmath`](#fastmath-包) | 宿主 libm：`math` 的标量、原生速度 | `c` |
 | [`quad`](#quad-包) | 标量回调之后的 QUADPACK 自适应求积 | `c` |
 | [`plot`](#plot-包) | 声明式二维图表，渲染为 SVG | `c`、`wasm` |
+| [`canvas`](#canvas-包) | wasm target 的绘制表面：七个 Canvas 2D 门 | `wasm` |
 | [`slog`](#slog-包) | 结构化日志，logfmt 或 JSON | `c`、`wasm` |
 | [`sync`](#sync-包) | 等待组：让一个进程等待 N 份工作完成 | `c`、`wasm` |
 | [`time`](#time-包) | 墙钟、单调时钟、日历与定时家族 | `c`、`wasm` |
@@ -764,6 +765,20 @@ def with_marks(m Array[Mark]) Axes
 `svg` 返回文档;写进文件是调用方的事——这个包在两个托管目标上都能跑，而文件 IO 只有原生目标可用。同一张图也能渲染成终端文本和一个 PNG 文件。
 
 目标：两个托管目标。带校验的 `Table` 之上有十四种数据集图表——关系型、分布型、类别型、矩阵型——外加对数刻度、固定域、图例、分面、主题，以及手搭的 mark。参考：[`docs/zh-CN/stdlib/plot.md`](stdlib/plot.md) · 指南：[`docs/zh-CN/plot-guide.md`](plot-guide.md) · 示例：`examples/plot_demo`。
+
+## canvas 包
+
+wasm target 的绘制表面：七个门，浏览器宿主以 Canvas 2D 调用应答，Emo 侧一个函数对一个门——缝本身，不叠任何层。颜色是 scene 的 `Color.to_int` 应答的打包 RGBA 字，dash 是三个代码之一，文本笔的 `y` 是基线。编译器的 Node 宿主把门接成 no-op，画图的工件在无头运行下照常跑完；其余 target 在解析门处拒绝本包。
+
+```emo
+import "canvas"
+
+canvas.clear(0xFF131722)
+canvas.rect(10.0, 20.0, 100.0, 50.0, 4.0, 0xFF336699)
+canvas.text("BTCUSD", 8.0, 16.0, 13.0, 400, 0xFFD1D4DC)
+```
+
+目标：仅 `wasm`。解释器没有表面，所以每个门把自己的 op 经 `println` 同一条输出渠道渲染成一行文本——op 流是解释器的金色形式。参考：[`docs/zh-CN/stdlib/canvas.md`](stdlib/canvas.md) · 宿主：[`devtools/browser-host`](../../devtools/browser-host)。
 
 ## slog 包
 

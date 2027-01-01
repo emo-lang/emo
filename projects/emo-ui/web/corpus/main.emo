@@ -1,0 +1,25 @@
+import "emo/ui"
+import "emo/ui_web"
+import "emo/ui_corpus"
+
+// The web entry of the convergence corpus (T48.12): the shared
+// application, run through the web backend. The interpreter has no
+// host to fire events, so the script — inc, inc, dec, the draft field
+// typed, Enter on it, submit — is stepped by hand through the backend's
+// step doors, the debug entry's own spelling; the canvas op stream each
+// frame paints lands on stdout after `update`'s own lines. The compiled
+// artifact is the browser's entry: the browser host fires the events
+// for real.
+
+def main() {
+  const backend = ui_web.Web.new(width: 360.0, height: 480.0)
+  ui.run(ui_corpus.view, ui_corpus.update, ui_corpus.initial(), backend)
+  backend.deliver(0)
+  backend.deliver(0)
+  backend.deliver(1)
+  backend.deliver_text(3, "hi")
+  backend.deliver_key(3, ui.key_enter())
+  backend.deliver(2)
+}
+
+main()

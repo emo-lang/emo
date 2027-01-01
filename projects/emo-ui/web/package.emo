@@ -1,0 +1,10 @@
+package {
+  name = "emo/ui_web"
+  version = "0.1.0"
+  targets = ["wasm"]
+
+  deps {
+    "emo/ui" = "0.1.0"
+    "canvas" = "0.1.0"
+  }
+}

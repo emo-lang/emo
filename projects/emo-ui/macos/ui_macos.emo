@@ -130,14 +130,18 @@ struct CanvasPainter {
     self.h = h
   }
 
+  // The corner radius and the dash are the scene's (step 109); the
+  // Core Graphics shim draws the sharp, solid shape and the two
+  // properties wait for the shim to grow them — a painter may ignore
+  // a property no layout depends on, `marked_text`'s own rule.
   def rect(x Float64, y Float64, w Float64, h Float64,
-           fill ui.scene.Color) Void {
+           fill ui.scene.Color, radius Float64) Void {
     ui_canvas_rect(self.h, x, y, w, h, fill.r(), fill.g(), fill.b(),
       fill.a())
   }
 
   def line(x1 Float64, y1 Float64, x2 Float64, y2 Float64, width Float64,
-           stroke ui.scene.Color) Void {
+           stroke ui.scene.Color, dash ui.scene.Dash) Void {
     ui_canvas_line(self.h, x1, y1, x2, y2, width, stroke.r(), stroke.g(),
       stroke.b(), stroke.a())
   }
@@ -147,6 +151,12 @@ struct CanvasPainter {
            fill ui.scene.Color) Void {
     ui_canvas_text(self.h, x, y, body, size, anchor_code(anchor),
       weight_code(weight), fill.r(), fill.g(), fill.b(), fill.a())
+  }
+
+  // A picture is the medium's own: the shim does not draw one yet, and
+  // a painter that cannot paints nothing rather than refusing — the
+  // scene's rule for the picture op.
+  def picture(x Float64, y Float64, w Float64, h Float64, src String) Void {
   }
 }
 

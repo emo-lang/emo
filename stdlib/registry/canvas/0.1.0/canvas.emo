@@ -1,0 +1,168 @@
+// The canvas package: the drawing doors of the wasm target's browser
+// host. Every function here is one `emo` door — the import the codegen
+// lowers to and the host answers — so the package is the seam's own
+// vocabulary, not a layer over it: a call draws, and nothing else.
+//
+//   import "canvas"
+//
+//   canvas.clear(0xFF131722)
+//   canvas.rect(10.0, 20.0, 100.0, 50.0, 4.0, 0xFF336699)
+//   canvas.text("BTCUSD", 8.0, 16.0, 13.0, 400, 0xFFD1D4DC)
+//
+// A colour is the packed word the scene's `Color.to_int` answers —
+// `a << 24 | r << 16 | g << 8 | b` — the same packing the ui core's
+// `Look` carries. A dash is the package's three constants: solid,
+// dotted, dashed. A weight is 400 or 700.
+//
+// Targets: `["wasm"]` alone. The browser host answers the doors with
+// Canvas 2D calls; the compiler's Node host accepts them as no-ops (a
+// wasm artifact runs headless there for everything that is not the
+// pixels); every other target refuses the package at the resolution
+// gate, and the doors' names stay admitted to the checker so the
+// reference can spell them.
+
+// The dash codes the line door takes.
+const dash_solid = 0
+const dash_dotted = 1
+const dash_dashed = 2
+
+// Fills the frame with the colour — the first call a frame makes.
+def clear(color Int64) Void {
+  emo.canvas_clear(color)
+}
+
+// A filled rectangle with a corner radius (0.0 is the sharp corner).
+def rect(x Float64, y Float64, w Float64, h Float64, radius Float64, color Int64) Void {
+  emo.canvas_rect(x, y, w, h, radius, color)
+}
+
+// A stroked straight segment. `width` is the stroke's width; `dash` is
+// one of the package's three codes.
+def line(x1 Float64, y1 Float64, x2 Float64, y2 Float64, width Float64, dash Int64, color Int64) Void {
+  emo.canvas_line(x1, y1, x2, y2, width, dash, color)
+}
+
+// A run of text at a pen — `x` is the left edge, `y` the baseline.
+// `weight` is 400 or 700; `color` is the packed word.
+def text(body String, x Float64, y Float64, size Float64, weight Int64, color Int64) Void {
+  emo.canvas_text(body, x, y, size, weight, color)
+}
+
+// Draws the picture at `src` into the rectangle, scaled to fit. The
+// src is the host's own spelling — a URL in a browser. A picture the
+// host has not loaded yet draws nothing this frame and triggers a
+// repaint when it arrives.
+def image(src String, x Float64, y Float64, w Float64, h Float64) Void {
+  emo.canvas_image(src, x, y, w, h)
+}
+
+// Clips every later op to the rectangle until `clear_clip`. Containers
+// clip their children where the painter can cut.
+def set_clip(x Float64, y Float64, w Float64, h Float64) Void {
+  emo.canvas_set_clip(x, y, w, h)
+}
+
+// Lifts the clip.
+def clear_clip() Void {
+  emo.canvas_clear_clip()
+}
+
+// Sets the family the text door renders with until the next call. The
+// host answers with what it carries; an unknown family is not an
+// error, it is the host's own default.
+def set_font(family String) Void {
+  emo.canvas_set_font(family)
+}
+
+// ---- the event half ----
+//
+// Events re-enter through two exports the module always carries:
+// `deliver(tag, text, key)` for clicks, typed text, keys, ticks, and
+// `pointer(tag, code, x, y, dx, dy)` for the pointer — the code the ui
+// core's own packing (the kind in the low byte, the modifier bits
+// above it), the point local to the canvas the application dispatches
+// by. The host delivers raw events under the host tag -1 — no
+// registration can hold it — and the backend maps them.
+// The sinks are the module's own closures, registered here; the
+// interpreter steps events by hand through the two stepping doors.
+
+// Asks for one animation frame: the host delivers the tag through the
+// deliver entry when the frame comes.
+def frame_request(tag Int64) Void {
+  emo.canvas_frame_request(tag)
+}
+
+// Starts (or replaces) the periodic timer for the tag; the period is
+// whole milliseconds.
+def timer_request(tag Int64, ms Int64) Void {
+  emo.canvas_timer_request(tag, ms)
+}
+
+// Stops the tag's timer.
+def timer_cancel(tag Int64) Void {
+  emo.canvas_timer_cancel(tag)
+}
+
+// Focuses the host's text affordance — the hidden input the typed
+// text and the keys ride through.
+def input_focus() Void {
+  emo.canvas_input_focus()
+}
+
+// Anchors the host's IME candidate window at the canvas rectangle the
+// painted caret sits in.
+def input_caret(x Float64, y Float64, w Float64, h Float64) Void {
+  emo.canvas_input_caret(x, y, w, h)
+}
+
+// Names the canvas's size in CSS pixels: the host sizes its element
+// to match, so a canvas pixel is a CSS pixel and the frame the module
+// paints is the frame the page shows. A later call resizes — the host
+// clears the element, and the module repaints on its next frame.
+def size(w Float64, h Float64) Void {
+  emo.canvas_size(w, h)
+}
+
+// ---- the streams: a host pushes, the module listens ----
+//
+// A stream is a WebSocket the host holds open: every text message
+// arrives as a deliver event on the tag, the message as the text. The
+// module never sees the socket — it names a tag and a URL, and reads
+// what comes the way it reads a click or a tick. Binary frames, a
+// close, and an error are the host's to log and drop; the stream is
+// text because a tick is.
+
+// Opens the stream: the host connects to the WebSocket at `url` and
+// delivers each text message on `tag`. A tag with a stream already
+// open is replaced.
+def stream_open(tag Int64, url String) Void {
+  emo.canvas_stream_open(tag, url)
+}
+
+// Closes the stream on the tag.
+def stream_close(tag Int64) Void {
+  emo.canvas_stream_close(tag)
+}
+
+// Registers the deliver sink: the closure the host's deliver entry
+// invokes with (tag, text, key) on every event.
+def event_sink(f Block) Void {
+  emo.canvas_event_sink(f)
+}
+
+// Registers the pointer sink: the closure the host's pointer entry
+// invokes with (tag, code, x, y, dx, dy).
+def pointer_sink(f Block) Void {
+  emo.canvas_pointer_sink(f)
+}
+
+// Steps a deliver event by hand — the interpreter's path into the
+// sink, and a wasm program's own door to it.
+def event_deliver(tag Int64, text String, key Int64) Void {
+  emo.canvas_event_deliver(tag, text, key)
+}
+
+// Steps a pointer event by hand.
+def event_pointer(tag Int64, code Int64, x Float64, y Float64, dx Float64, dy Float64) Void {
+  emo.canvas_event_pointer(tag, code, x, y, dx, dy)
+}

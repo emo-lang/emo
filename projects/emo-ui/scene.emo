@@ -68,6 +68,11 @@ enum Anchor { start, middle, end }
 
 enum Weight { regular, bold }
 
+// A stroke's pattern. Three, because a toolkit's own three are these:
+// the painter decides the lengths — the pattern is what the scene says,
+// the dots' spacing is the medium's.
+enum Dash { solid, dotted, dashed }
+
 // The op spine: an interface plus concrete structs, the same shape the
 // node tree uses, so `Array[Op]` holds any drawing and each op's props
 // are checked at construction. An op struct the walk does not know is a
@@ -75,12 +80,21 @@ enum Weight { regular, bold }
 interface Op { }
 
 struct Rect {
-  def init(x Float64, y Float64, w Float64, h Float64, fill Color) {
+  def init(x Float64, y Float64, w Float64, h Float64, fill Color,
+           radius Float64) {
     self.x = x
     self.y = y
     self.w = w
     self.h = h
     self.fill = fill
+    self.radius = radius
+  }
+
+  // The corner radius: 0.0 is the sharp corner, the shape every scene
+  // before this property drew. A radius past half the shorter side
+  // clamps there — the pill a toolkit draws, never an inverted corner.
+  def radius() Float64 {
+    return self.radius
   }
 
   def x() Float64 {
@@ -106,13 +120,20 @@ struct Rect {
 
 struct Line {
   def init(x1 Float64, y1 Float64, x2 Float64, y2 Float64, width Float64,
-           stroke Color) {
+           stroke Color, dash Dash) {
     self.x1 = x1
     self.y1 = y1
     self.x2 = x2
     self.y2 = y2
     self.width = width
     self.stroke = stroke
+    self.dash = dash
+  }
+
+  // The stroke's pattern: solid is the line every scene before this
+  // property drew.
+  def dash() Dash {
+    return self.dash
   }
 
   def x1() Float64 {
@@ -181,16 +202,65 @@ struct Text {
   }
 }
 
+// A picture drawn into its frame, scaled to fit — the logo beside a
+// ticker, the avatar beside a name. The `src` is the host's own
+// spelling (a URL in a browser, a path on a desktop), and the painter
+// that cannot draw one paints nothing: a scene with a picture in it is
+// still a scene everywhere, the picture is just the medium's.
+struct Picture {
+  def init(x Float64, y Float64, w Float64, h Float64, src String) {
+    self.x = x
+    self.y = y
+    self.w = w
+    self.h = h
+    self.src = src
+  }
+
+  def x() Float64 {
+    return self.x
+  }
+
+  def y() Float64 {
+    return self.y
+  }
+
+  def w() Float64 {
+    return self.w
+  }
+
+  def h() Float64 {
+    return self.h
+  }
+
+  def src() String {
+    return self.src
+  }
+}
+
 // The op constructors, lowercase like the node primitives. A scene is
 // built by calling these; `.new` never appears in an application.
 def rect(x Float64, y Float64, w Float64, h Float64, fill Color) Op {
-  return Rect.new(x: x, y: y, w: w, h: h, fill: fill)
+  return Rect.new(x: x, y: y, w: w, h: h, fill: fill, radius: 0.0)
+}
+
+// A rectangle with rounded corners — the chip, the button, the panel.
+def rounded_rect(x Float64, y Float64, w Float64, h Float64, fill Color,
+                 radius Float64) Op {
+  return Rect.new(x: x, y: y, w: w, h: h, fill: fill, radius: radius)
 }
 
 def line(x1 Float64, y1 Float64, x2 Float64, y2 Float64, width Float64,
          stroke Color) Op {
   return Line.new(x1: x1, y1: y1, x2: x2, y2: y2, width: width,
-    stroke: stroke)
+    stroke: stroke, dash: Dash.solid)
+}
+
+// A line in one of the patterns — the dotted price line, the dashed
+// grid.
+def dashed_line(x1 Float64, y1 Float64, x2 Float64, y2 Float64,
+                width Float64, stroke Color, dash Dash) Op {
+  return Line.new(x1: x1, y1: y1, x2: x2, y2: y2, width: width,
+    stroke: stroke, dash: dash)
 }
 
 def text(x Float64, y Float64, body String, size Float64, anchor Anchor,
@@ -199,17 +269,23 @@ def text(x Float64, y Float64, body String, size Float64, anchor Anchor,
     weight: weight, fill: fill)
 }
 
+def picture(x Float64, y Float64, w Float64, h Float64, src String) Op {
+  return Picture.new(x: x, y: y, w: w, h: h, src: src)
+}
+
 // The painting seam: one method per op kind. This is plot's `Renderer`
 // shape — rect, line and text answered by the painter's own medium —
 // with the data form the FFI needs. Every backend supplies one; `paint`
 // is the one walk, so the dispatch lives here rather than in every
 // painter.
 interface Painter {
-  def rect(x Float64, y Float64, w Float64, h Float64, fill Color) Void
+  def rect(x Float64, y Float64, w Float64, h Float64, fill Color,
+           radius Float64) Void
   def line(x1 Float64, y1 Float64, x2 Float64, y2 Float64, width Float64,
-           stroke Color) Void
+           stroke Color, dash Dash) Void
   def text(x Float64, y Float64, body String, size Float64, anchor Anchor,
            weight Weight, fill Color) Void
+  def picture(x Float64, y Float64, w Float64, h Float64, src String) Void
 }
 
 // A list of ops, in paint order. An empty list paints nothing; an op the
@@ -223,17 +299,22 @@ def paint(ops Array[Op], p Painter) Void {
 
 def paint_op(op Op, p Painter) Void {
   if op.is(Rect) {
-    p.rect(op.x(), op.y(), op.w(), op.h(), op.fill())
+    p.rect(op.x(), op.y(), op.w(), op.h(), op.fill(), op.radius())
   } else {
     if op.is(Line) {
-      p.line(op.x1(), op.y1(), op.x2(), op.y2(), op.width(), op.stroke())
+      p.line(op.x1(), op.y1(), op.x2(), op.y2(), op.width(), op.stroke(),
+        op.dash())
     } else {
       if op.is(Text) {
         p.text(op.x(), op.y(), op.body(), op.size(), op.anchor(),
           op.weight(), op.fill())
       } else {
+        if op.is(Picture) {
+          p.picture(op.x(), op.y(), op.w(), op.h(), op.src())
+        } else {
         raise Exception.new(message:
           "ui.scene: this op struct is not one of the scene's")
+        }
       }
     }
   }
@@ -286,16 +367,27 @@ class TextPainter {
     self.lines = ""
   }
 
-  def rect(x Float64, y Float64, w Float64, h Float64, fill Color) Void {
+  def rect(x Float64, y Float64, w Float64, h Float64, fill Color,
+           radius Float64) Void {
+    var extra = ""
+    if radius != 0.0 {
+      extra = " r=" + radius.to_string()
+    }
     self.add("Rect " + x.to_string() + " " + y.to_string() + " "
-      + w.to_string() + " " + h.to_string() + " " + color_text(fill))
+      + w.to_string() + " " + h.to_string() + " " + color_text(fill) + extra)
   }
 
   def line(x1 Float64, y1 Float64, x2 Float64, y2 Float64, width Float64,
-           stroke Color) Void {
+           stroke Color, dash Dash) Void {
+    var extra = ""
+    case dash {
+      Dash.solid then { }
+      Dash.dotted then { extra = " dash=dotted" }
+      Dash.dashed then { extra = " dash=dashed" }
+    }
     self.add("Line " + x1.to_string() + " " + y1.to_string() + " "
       + x2.to_string() + " " + y2.to_string() + " " + width.to_string()
-      + " " + color_text(stroke))
+      + " " + color_text(stroke) + extra)
   }
 
   def text(x Float64, y Float64, body String, size Float64, anchor Anchor,
@@ -303,6 +395,11 @@ class TextPainter {
     self.add("Text " + x.to_string() + " " + y.to_string() + " \"" + body
       + "\" " + size.to_string() + " " + anchor_name(anchor) + " "
       + weight_name(weight) + " " + color_text(fill))
+  }
+
+  def picture(x Float64, y Float64, w Float64, h Float64, src String) Void {
+    self.add("Picture " + x.to_string() + " " + y.to_string() + " "
+      + w.to_string() + " " + h.to_string() + " \"" + src + "\"")
   }
 
   def add(s String) Void {
