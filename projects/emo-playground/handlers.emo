@@ -20,7 +20,7 @@ def ends_with(text String, suffix String) Bool {
 }
 
 def plain_segment(name String) Bool {
-  return name != "" && !name.starts_with(".")
+  return name != "" && !name.starts_with?(".")
 }
 
 def content_type(name String) String {

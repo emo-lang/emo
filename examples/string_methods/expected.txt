@@ -18,6 +18,14 @@ a
 [日本, 語]
 true
 false
+true
+false
+true
+true
+true
+false
+true
+true
 a-b-c
 X語X
 bb
@@ -49,12 +57,20 @@ ABC
 0
 -9223372036854775808
 9223372036854775807
+3.14
+-0.125
+1250.0
+0.001
+42.0
+0.0
 -15
 Àbc d
 5
 ÀBC D
 [a, b]
 1
+true
+true
 true
 b
 a-b

@@ -398,7 +398,7 @@ def parse_proxy(proxy String) (R, (String, Int64)) {
 }
 
 def strip_proxy_scheme(value String) (R, String) {
-  if value.starts_with("http://") {
+  if value.starts_with?("http://") {
     return (R.ok, value.substring(7, value.length() - 7))
   }
   if value.index_of("://") >= 0 {
@@ -455,10 +455,10 @@ def remaining(budget Int64) Float64 {
 // Redirects are never followed: a 3xx response is the caller's to read
 // and act on, visibly.
 def parse_url(url String) (R, (String, String, Int64, String)) {
-  if url.starts_with("https://") {
+  if url.starts_with?("https://") {
     return (R.ok, parse_authority(url.substring(8, url.length() - 8), "https"))
   }
-  if url.starts_with("http://") {
+  if url.starts_with?("http://") {
     return (R.ok, parse_authority(url.substring(7, url.length() - 7), "http"))
   }
   return (R.error, "http: unsupported url scheme in `" + url + "`")

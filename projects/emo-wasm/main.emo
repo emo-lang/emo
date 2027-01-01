@@ -27,7 +27,7 @@ def basename(path String) String {
 
 def parse_proc_exit(why String) (Bool, Int64) {
   const prefix = "emo-wasm: proc_exit("
-  if !why.starts_with(prefix) {
+  if !why.starts_with?(prefix) {
     return (false, 0)
   }
   const b = why.to_bytes()
@@ -216,7 +216,7 @@ def run() Int64 {
           i = i + 1
           dirs = dirs.append(argv[i])
         } else {
-          if !opts_done && arg.starts_with("--dir=") {
+          if !opts_done && arg.starts_with?("--dir=") {
             const spec = arg.substring(6, arg.length() - 6)
             if spec == "" {
               os.write(2, "emo-wasm: --dir requires HOST[::GUEST]\n")
@@ -224,7 +224,7 @@ def run() Int64 {
             }
             dirs = dirs.append(spec)
           } else {
-            if !opts_done && arg.starts_with("-") {
+            if !opts_done && arg.starts_with?("-") {
               os.write(2, "emo-wasm: unknown option: " + arg + "\n")
               return 2
             }

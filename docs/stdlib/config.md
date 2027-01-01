@@ -30,7 +30,7 @@ strict subset of Emo:
   may be written in any order; positional arguments come first);
 - operators `+ - * / % < <= > >= == != && || !` and `(` `)`;
 - method calls on `String` (`length`, `upper`, `lower`, `trim`,
-  `split`, `starts_with`, `index_of`, `replace`), `Array` (`length`,
+  `split`, `starts_with?`, `index_of`, `replace`), `Array` (`length`,
   `append`, `join`), and `Map` (`length`, `has`, `get`, `keys`,
   `values`);
 - `//` comments.

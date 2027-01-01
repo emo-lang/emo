@@ -582,6 +582,11 @@ let method_call self name args =
   | Emo_eval.Int64 n, "to_float64" ->
       none_expected ();
       Emo_eval.Float (Int64.to_float n)
+  | Emo_eval.String s, "to_float64" -> (
+      none_expected ();
+      match Emo_eval.parse_float64 s with
+      | Some f -> Emo_eval.Float f
+      | None -> failwith (Printf.sprintf "cannot parse `%s` as a Float64" s))
   | _, "to_string" ->
       none_expected ();
       Emo_eval.String (Emo_eval.to_string self)
@@ -654,11 +659,28 @@ let method_call self name args =
           Emo_eval.Int64
             (Int64.of_int (match find 0 with Some i -> i | None -> -1))
       | _ -> failwith "`index_of` expects a String")
-  | Emo_eval.String s, "starts_with" -> (
+  | Emo_eval.String s, "starts_with?" -> (
       one_expected ();
       match List.hd args with
       | Emo_eval.String prefix -> Emo_eval.Bool (String.starts_with ~prefix s)
-      | _ -> failwith "`starts_with` expects a String")
+      | _ -> failwith "`starts_with?` expects a String")
+  | Emo_eval.String s, "ends_with?" -> (
+      one_expected ();
+      match List.hd args with
+      | Emo_eval.String suffix -> Emo_eval.Bool (String.ends_with ~suffix s)
+      | _ -> failwith "`ends_with?` expects a String")
+  | Emo_eval.String s, "contains?" -> (
+      one_expected ();
+      match List.hd args with
+      | Emo_eval.String str ->
+          let n = String.length str in
+          let rec find i =
+            if i + n > String.length s then false
+            else if String.equal (String.sub s i n) str then true
+            else find (i + 1)
+          in
+          Emo_eval.Bool (find 0)
+      | _ -> failwith "`contains?` expects a String")
   | Emo_eval.String s, "replace" -> (
       match args with
       | [ Emo_eval.String needle; Emo_eval.String replacement ]

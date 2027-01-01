@@ -191,7 +191,7 @@ def usage() Void {
 def parse_schedule(text String) (R, schedule.Schedule) {
   const trimmed = text.trim()
   const lower = trimmed.lower()
-  if lower.starts_with("every ") || lower.starts_with("on ") {
+  if lower.starts_with?("every ") || lower.starts_with?("on ") {
     return phrase.parse(trimmed)
   }
   return cron_expr.parse(trimmed)
@@ -578,7 +578,7 @@ def main_entry() Int64 {
           system = true
           i = i + 1
         } else {
-          if a.starts_with("-") {
+          if a.starts_with?("-") {
             os.write(2, "emo-crond: unknown option \"${a}\"\n")
             return 2
           }

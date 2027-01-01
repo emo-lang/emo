@@ -128,7 +128,7 @@ def word(parts Array[Part], status Int64, name String, args Array[String], shell
     if part.lit {
       joined = joined + text
     } else {
-      if first && !part.quoted && text.starts_with("~") {
+      if first && !part.quoted && text.starts_with?("~") {
         text = expand_tilde(text)
       }
       joined = joined + dollars(text, status, name, args, shell_pid, last_bg, vars)

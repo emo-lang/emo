@@ -2229,13 +2229,13 @@ class Ev {
       }
       return (R.ok, VString.new(s.trim()))
     }
-    if name == "starts_with" {
+    if name == "starts_with?" {
       if args.length() != 1 {
-        return (R.error, at_pos(at, "String.starts_with takes one String argument"))
+        return (R.error, at_pos(at, "String.starts_with? takes one String argument"))
       }
-      case check_string(args[0], "String.starts_with prefix") {
+      case check_string(args[0], "String.starts_with? prefix") {
         (R.error, why) then { return (R.error, at_pos(at, why)) }
-        (R.ok, prefix) then { return (R.ok, VBool.new(s.starts_with(prefix))) }
+        (R.ok, prefix) then { return (R.ok, VBool.new(s.starts_with?(prefix))) }
       }
     }
     if name == "index_of" {

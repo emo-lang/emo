@@ -252,9 +252,12 @@ let builtin_type_members : (string * (string * string) list) list =
         m "lower" "def lower() String";
         m "upper" "def upper() String";
         m "index_of" "def index_of(needle String) Int64";
-        m "starts_with" "def starts_with(prefix String) Bool";
+        m "starts_with?" "def starts_with?(prefix String) Bool";
+        m "ends_with?" "def ends_with?(suffix String) Bool";
+        m "contains?" "def contains?(str String) Bool";
         m "replace" "def replace(needle String, replacement String) String";
         m "to_int64" "def to_int64() Int64";
+        m "to_float64" "def to_float64() Float64";
         m "to_bytes" "def to_bytes() Bytes";
       ] );
     ( "Int64",

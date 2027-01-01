@@ -18,7 +18,7 @@ def parse(expr String) (R, schedule.Schedule) {
   if text.length() == 0 {
     return (R.error, "cron: empty expression")
   }
-  if text.starts_with("@") {
+  if text.starts_with?("@") {
     return parse_alias(text)
   }
   const fields = util.words(text)

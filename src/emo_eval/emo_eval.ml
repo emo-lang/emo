@@ -262,6 +262,39 @@ let parse_decimal s =
     None
   else Int64.of_string_opt s
 
+let parse_float64 s =
+  let n = String.length s in
+  let is_digit c = c >= '0' && c <= '9' in
+  let rec digits i = if i < n && is_digit s.[i] then digits (i + 1) else i in
+  let i = if n > 0 && s.[0] = '-' then 1 else 0 in
+  let int_end = digits i in
+  if int_end = i then None
+  else
+    let after_frac, ok =
+      if int_end < n && s.[int_end] = '.' then
+        let frac_end = digits (int_end + 1) in
+        (frac_end, frac_end > int_end + 1)
+      else (int_end, true)
+    in
+    if not ok then None
+    else
+      let end_i, exp_ok =
+        if after_frac < n && (s.[after_frac] = 'e' || s.[after_frac] = 'E')
+        then
+          let j0 = after_frac + 1 in
+          let j0 =
+            if j0 < n && (s.[j0] = '+' || s.[j0] = '-') then j0 + 1 else j0
+          in
+          let exp_end = digits j0 in
+          (exp_end, exp_end > j0)
+        else (after_frac, true)
+      in
+      if (not exp_ok) || end_i <> n then None
+      else
+        match float_of_string_opt s with
+        | Some f when Float.is_finite f -> Some f
+        | _ -> None
+
 (* A float answer: the value a float operation hands back. A non-finite
    answer refuses — an infinity or a NaN is not a value in Emo, so no
    target may answer one; IEEE hardware would
@@ -3415,10 +3448,25 @@ and call_method_value env span base mname args =
           in
           Int64 (Int64.of_int (match find 0 with Some i -> i | None -> -1))
       | _ -> error span "E3007" "`index_of` expects a String needle")
-  | String s, "starts_with" -> (
+  | String s, "starts_with?" -> (
       match eval_args () with
       | [ String prefix ] -> Bool (String.starts_with ~prefix s)
-      | _ -> error span "E3007" "`starts_with` expects a String prefix")
+      | _ -> error span "E3007" "`starts_with?` expects a String prefix")
+  | String s, "ends_with?" -> (
+      match eval_args () with
+      | [ String suffix ] -> Bool (String.ends_with ~suffix s)
+      | _ -> error span "E3007" "`ends_with?` expects a String suffix")
+  | String s, "contains?" -> (
+      match eval_args () with
+      | [ String str ] ->
+          let n = String.length str in
+          let rec find i =
+            if i + n > String.length s then false
+            else if String.equal (String.sub s i n) str then true
+            else find (i + 1)
+          in
+          Bool (find 0)
+      | _ -> error span "E3007" "`contains?` expects a String substring")
   | String s, "replace" -> (
       match eval_args () with
       | [ String needle; String replacement ] when needle <> "" ->
@@ -3433,6 +3481,12 @@ and call_method_value env span base mname args =
       | Some n -> Int64 n
       | None ->
           error span "E3007" (Printf.sprintf "cannot parse `%s` as an Int64" s))
+  | String s, "to_float64" -> (
+      none_expected "to_float64";
+      match parse_float64 s with
+      | Some f -> Float f
+      | None ->
+          error span "E3007" (Printf.sprintf "cannot parse `%s` as a Float64" s))
   | Array xs, "append" -> (
       match eval_args () with
       | [ v ] -> Array (Array.append xs [| v |])

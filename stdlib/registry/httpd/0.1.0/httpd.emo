@@ -179,7 +179,7 @@ def require_host(headers Array[(String, String)], proto String) (R, Bool) {
 // optional `?query` after. The path stays as it arrived (the router
 // matches raw); the query parses to a map.
 def split_target(target String) (R, (String, Map[String, String])) {
-  if !target.starts_with("/") {
+  if !target.starts_with?("/") {
     return (R.error, "httpd: bad request: the request-target must begin with `/`, got `" + target + "`")
   }
   const q = target.index_of("?")

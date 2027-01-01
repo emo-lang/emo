@@ -548,13 +548,13 @@ class Editor {
     if first {
       const roster = builtin.names()
       for var k = 0; k < roster.length(); k = k + 1 {
-        if roster[k].starts_with(prefix) {
+        if roster[k].starts_with?(prefix) {
           out.push(roster[k])
         }
       }
       const funcs = self.funcs
       for var k = 0; k < funcs.length(); k = k + 1 {
-        if funcs[k].starts_with(prefix) {
+        if funcs[k].starts_with?(prefix) {
           out.push(funcs[k])
         }
       }
@@ -565,7 +565,7 @@ class Editor {
             case os.list_dir(dirs[k]) {
               (R.ok, names) then {
                 for var j = 0; j < names.length(); j = j + 1 {
-                  if names[j].starts_with(prefix) {
+                  if names[j].starts_with?(prefix) {
                     out.push(names[j])
                   }
                 }
@@ -580,7 +580,7 @@ class Editor {
       case os.list_dir(".") {
         (R.ok, names) then {
           for var k = 0; k < names.length(); k = k + 1 {
-            if names[k].starts_with(prefix) {
+            if names[k].starts_with?(prefix) {
               out.push(names[k])
             }
           }

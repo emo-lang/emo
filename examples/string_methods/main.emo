@@ -1,10 +1,11 @@
 // String's method surface: length, substring, and index_of count UTF-8
-// bytes; split and starts_with match bytes; replace swaps every
-// occurrence of a non-empty needle, left to right; trim strips only
-// space, tab, newline, carriage return, and form feed; lower folds A–Z
-// alone, upper folds a–z alone; and
-// to_int64 accepts an optional leading minus and digits, nothing else.
-// Every target answers byte-for-byte, as the interpreter does.
+// bytes; split, starts_with?, ends_with?, and contains? match bytes;
+// replace swaps every occurrence of a non-empty needle, left to right;
+// trim strips only space, tab, newline, carriage return, and form feed;
+// lower folds A–Z alone, upper folds a–z alone; to_int64 accepts an
+// optional leading minus and digits, nothing else; to_float64 parses a
+// decimal float literal with an optional exponent. Every target
+// answers byte-for-byte, as the interpreter does.
 //
 //   emo run main.emo
 
@@ -28,8 +29,16 @@ println("é×a".to_bytes().length())
 
 println("a,b,,c".split(","))
 println("日本,語".split(","))
-println("abc".starts_with("ab"))
-println("日本語".starts_with("本"))
+println("abc".starts_with?("ab"))
+println("日本語".starts_with?("本"))
+println("abc".ends_with?("bc"))
+println("日本語".ends_with?("本"))
+println("abc".ends_with?(""))
+println("abc".contains?("b"))
+println("日本語".contains?("本語"))
+println("abc".contains?("z"))
+println("abc".contains?(""))
+println("".contains?(""))
 
 // replace swaps every occurrence, left to right and never overlapping,
 // and never rescans the replacement; an empty needle is a runtime
@@ -80,6 +89,15 @@ println("-0".to_int64())
 println("-9223372036854775808".to_int64())
 println("9223372036854775807".to_int64())
 
+// to_float64 parses a decimal float literal: optional leading minus,
+// integer digits, optional fraction, optional exponent — nothing else.
+println("3.14".to_float64())
+println("-0.125".to_float64())
+println("1.25e3".to_float64())
+println("1E-3".to_float64())
+println("42".to_float64())
+println("0".to_float64())
+
 // The same methods on values whose static type is not settled.
 var dyn Array[String] = []
 dyn = dyn.append("  -15 ")
@@ -93,7 +111,9 @@ println(dyn[1].replace("d", "D"))
 // the names, the runtime binds by position.
 println("a,b".split(sep: ","))
 println("abc".index_of(needle: "b"))
-println("abc".starts_with(prefix: "a"))
+println("abc".starts_with?(prefix: "a"))
+println("abc".ends_with?(suffix: "c"))
+println("abc".contains?(str: "b"))
 println("abc".substring(start: 1, length: 1))
 println("aXb".replace(needle: "X", replacement: "-"))
 

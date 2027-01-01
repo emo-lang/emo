@@ -5705,6 +5705,16 @@ bool emo_str_starts_with(emo_str s, emo_str prefix) {
          memcmp(s.bytes, prefix.bytes, (size_t)prefix.len) == 0;
 }
 
+bool emo_str_ends_with(emo_str s, emo_str suffix) {
+  return s.len >= suffix.len &&
+         memcmp(s.bytes + (s.len - suffix.len), suffix.bytes,
+                (size_t)suffix.len) == 0;
+}
+
+bool emo_str_contains(emo_str s, emo_str str) {
+  return emo_str_index_of(s, str) >= 0;
+}
+
 emo_str emo_str_lower(emo_str s) {
   char *p = emo_alloc(s.len);
   for (int64_t i = 0; i < s.len; i++) {
@@ -5770,6 +5780,40 @@ int64_t emo_str_to_int64(emo_str s) {
     exit(70);
   }
   return neg ? (int64_t)(0ULL - acc) : (int64_t)acc;
+}
+
+/* The decimal float literal grammar of String.to_float64: an optional
+   leading '-', integer digits, an optional '.' with its digits, and an
+   optional exponent; nothing around them, finite value only. */
+double emo_str_to_float64(emo_str s) {
+  int64_t i = (s.len > 0 && s.bytes[0] == '-') ? 1 : 0;
+  int64_t int_start = i;
+  while (i < s.len && s.bytes[i] >= '0' && s.bytes[i] <= '9') i++;
+  int ok = i > int_start;
+  if (i < s.len && s.bytes[i] == '.') {
+    i++;
+    int64_t frac_start = i;
+    while (i < s.len && s.bytes[i] >= '0' && s.bytes[i] <= '9') i++;
+    if (i == frac_start) ok = 0;
+  }
+  if (ok && i < s.len && (s.bytes[i] == 'e' || s.bytes[i] == 'E')) {
+    i++;
+    if (i < s.len && (s.bytes[i] == '+' || s.bytes[i] == '-')) i++;
+    int64_t exp_start = i;
+    while (i < s.len && s.bytes[i] >= '0' && s.bytes[i] <= '9') i++;
+    if (i == exp_start) ok = 0;
+  }
+  if (ok && i == s.len) {
+    char *buf = emo_cstr_owned(s);
+    char *end = NULL;
+    double v = strtod(buf, &end);
+    int good = end == buf + s.len && isfinite(v);
+    free(buf);
+    if (good) return v;
+  }
+  fprintf(stderr, "uncaught exception: cannot parse `%.*s` as a Float64\n",
+          (int)s.len, s.bytes);
+  exit(70);
 }
 
 emo_value emo_str_split(emo_str s, emo_str sep) {
@@ -6605,6 +6649,16 @@ static emo_value emo_bm_starts_with(emo_value recv, const emo_value *args) {
       emo_str_starts_with(emo_str_of(recv), emo_str_of(args[0])));
 }
 
+static emo_value emo_bm_ends_with(emo_value recv, const emo_value *args) {
+  return emo_vbool(
+      emo_str_ends_with(emo_str_of(recv), emo_str_of(args[0])));
+}
+
+static emo_value emo_bm_contains(emo_value recv, const emo_value *args) {
+  return emo_vbool(
+      emo_str_contains(emo_str_of(recv), emo_str_of(args[0])));
+}
+
 static emo_value emo_bm_lower(emo_value recv, const emo_value *args) {
   (void)args;
   return emo_box_str(emo_str_lower(emo_str_of(recv)));
@@ -6894,6 +6948,8 @@ static emo_value emo_bm_to_bits(emo_value recv, const emo_value *args) {
 
 static emo_value emo_bm_to_float64(emo_value recv, const emo_value *args) {
   (void)args;
+  if (emo_cell_kind(recv) == EMO_STRING)
+    return emo_box_f64(emo_str_to_float64(emo_str_of(recv)));
   return emo_box_f64((double)emo_unbox_i64(recv));
 }
 
@@ -6925,7 +6981,9 @@ static emo_value emo_bm_to_byte(emo_value recv, const emo_value *args) {
 static const emo_builtin_method emo_builtin_methods[] = {
     {"substring", 2, emo_bm_substring},
     {"index_of", 1, emo_bm_index_of},
-    {"starts_with", 1, emo_bm_starts_with},
+    {"starts_with?", 1, emo_bm_starts_with},
+    {"ends_with?", 1, emo_bm_ends_with},
+    {"contains?", 1, emo_bm_contains},
     {"lower", 0, emo_bm_lower},
     {"upper", 0, emo_bm_upper},
     {"trim", 0, emo_bm_trim},

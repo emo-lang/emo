@@ -1344,6 +1344,63 @@ def f() Int64 {
 }
 println(f())
 println(value: "named")|}));
+    tc "String.contains? finds byte substrings" (fun () ->
+        Alcotest.(check string)
+          "contains" "true\ntrue\ntrue\ntrue\nfalse\ntrue\ntrue\nfalse\ntrue\n"
+          (run_program
+             {|println("name,city".contains?("city"))
+println("日本語".contains?("本語"))
+println("abc".contains?("b"))
+println("abc".contains?(str: "bc"))
+println("abc".contains?("z"))
+println("abc".contains?(""))
+println("".contains?(""))
+println("".contains?("a"))
+println("ababa".contains?("bab"))|}));
+    tc "String.contains? refuses non-String arguments at the run" (fun () ->
+        let diagnostic = eval_err {|"abc".contains?(1)|} in
+        Alcotest.(check string) "code" "E3007" (code_of diagnostic));
+    tc "String.starts_with? and ends_with? test byte ends" (fun () ->
+        Alcotest.(check value)
+          "starts" (Emo_eval.Bool true)
+          (eval_expr {|"日本語".starts_with?("日本")|});
+        Alcotest.(check value)
+          "starts no" (Emo_eval.Bool false)
+          (eval_expr {|"日本語".starts_with?("本語")|});
+        Alcotest.(check value)
+          "ends" (Emo_eval.Bool true)
+          (eval_expr {|"日本語".ends_with?(suffix: "本語")|});
+        Alcotest.(check value)
+          "ends no" (Emo_eval.Bool false)
+          (eval_expr {|"日本語".ends_with?("日本")|});
+        Alcotest.(check value)
+          "empty" (Emo_eval.Bool true)
+          (eval_expr {|"".ends_with?("")|}));
+    tc "String.to_float64 parses decimal literals strictly" (fun () ->
+        check_value "pi" (Emo_eval.Float 3.14) {|"3.14".to_float64()|};
+        check_value "neg" (Emo_eval.Float (-0.125)) {|"-0.125".to_float64()|};
+        check_value "exp" (Emo_eval.Float 1250.0) {|"1.25e3".to_float64()|};
+        check_value "exp neg" (Emo_eval.Float 0.001) {|"1E-3".to_float64()|};
+        check_value "int" (Emo_eval.Float 42.0) {|"42".to_float64()|};
+        List.iter
+          (fun src ->
+            let diagnostic = eval_err src in
+            Alcotest.(check string) "code" "E3007" (code_of diagnostic);
+            Alcotest.(check bool)
+              "message"
+              (contains_substring diagnostic.Diagnostic.message "as a Float64")
+              true)
+          [
+            {|"".to_float64()|};
+            {|"-".to_float64()|};
+            {|".5".to_float64()|};
+            {|"1.".to_float64()|};
+            {|"1e".to_float64()|};
+            {|" 1.5".to_float64()|};
+            {|"1_000.0".to_float64()|};
+            {|"1e999".to_float64()|};
+            {|"+1.5".to_float64()|};
+          ]);
     tc "a missing method names receiver and method" (fun () ->
         let diagnostic =
           program_err

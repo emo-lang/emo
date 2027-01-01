@@ -116,7 +116,7 @@ def take_fields(line String, count Int64) (Array[String], String) {
 
 def comment_text(line String) String {
   var s = line.trim()
-  while s.starts_with("#") {
+  while s.starts_with?("#") {
     s = s.substring(1, s.length() - 1).trim()
   }
   if s.length() == 0 {
@@ -166,7 +166,7 @@ def set_env(env Array[(String, String)], key String, value String) Array[(String
 
 def parse_job_line(lineno Int64, original String, comments Array[String], env Array[(String, String)], system Bool) (R, ImportedJob) {
   const name = "line-${lineno}"
-  if original.starts_with("@") {
+  if original.starts_with?("@") {
     var need = 1
     if system {
       need = 2
@@ -224,7 +224,7 @@ def parse(text String, system Bool) (R, Imported) {
     const lineno = i + 1
     const t = lines[i].trim()
     if t.length() > 0 {
-      if t.starts_with("#") {
+      if t.starts_with?("#") {
         pending = pending.append(comment_text(t))
       } else {
         const es = env_split(t)

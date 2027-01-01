@@ -8,7 +8,7 @@ def mkdir_p(path String) Void {
   if path.length() == 0 {
     return
   }
-  const abs = path.starts_with("/")
+  const abs = path.starts_with?("/")
   const parts = path.split("/")
   var cur = ""
   for var i = 0; i < parts.length(); i = i + 1 {

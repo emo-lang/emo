@@ -1675,11 +1675,29 @@ and emit_method env (result_ty : Emo_check.t) (self_ : Emo_ir.expr)
                 (Printf.sprintf
                    "emo_str_index_of(emo_str_of(%s), emo_str_of(%s))" recv
                    (as_dyn env needle))
-          | "starts_with", [ prefix ] ->
+          | "starts_with?", [ prefix ] ->
               let v =
                 Printf.sprintf
                   "emo_str_starts_with(emo_str_of(%s), emo_str_of(%s))" recv
                   (as_dyn env prefix)
+              in
+              if is_dyn result_ty then
+                wrap_owned result_ty (Printf.sprintf "emo_vbool(%s)" v)
+              else v
+          | "ends_with?", [ suffix ] ->
+              let v =
+                Printf.sprintf
+                  "emo_str_ends_with(emo_str_of(%s), emo_str_of(%s))" recv
+                  (as_dyn env suffix)
+              in
+              if is_dyn result_ty then
+                wrap_owned result_ty (Printf.sprintf "emo_vbool(%s)" v)
+              else v
+          | "contains?", [ str ] ->
+              let v =
+                Printf.sprintf
+                  "emo_str_contains(emo_str_of(%s), emo_str_of(%s))" recv
+                  (as_dyn env str)
               in
               if is_dyn result_ty then
                 wrap_owned result_ty (Printf.sprintf "emo_vbool(%s)" v)
@@ -1690,6 +1708,13 @@ and emit_method env (result_ty : Emo_check.t) (self_ : Emo_ir.expr)
           | "to_int64", [] ->
               box_int env result_ty
                 (Printf.sprintf "emo_str_to_int64(emo_str_of(%s))" recv)
+          | "to_float64", [] ->
+              let v =
+                Printf.sprintf "emo_str_to_float64(emo_str_of(%s))" recv
+              in
+              if is_dyn result_ty then
+                wrap_owned result_ty (box_code v Emo_check.Float64)
+              else v
           | "length", [] ->
               box_int env result_ty
                 (Printf.sprintf "emo_str_length(emo_str_of(%s))" recv)

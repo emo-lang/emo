@@ -13,12 +13,12 @@ def describe(s schedule.Schedule) String {
   const day_clause = describe_day(s)
   const time_clause = describe_time(s)
   if day_clause == "every day" {
-    if time_clause.starts_with("at ") {
+    if time_clause.starts_with?("at ") {
       return "every day " + time_clause
     }
     return time_clause
   }
-  if time_clause.starts_with("at ") {
+  if time_clause.starts_with?("at ") {
     return day_clause + " " + time_clause
   }
   return day_clause + ", " + time_clause

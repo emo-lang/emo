@@ -593,11 +593,14 @@ emo_value emo_net_listen_tls_with(emo_str host, int64_t port,
 emo_str emo_str_substring(emo_str s, int64_t start, int64_t len);
 int64_t emo_str_index_of(emo_str s, emo_str needle);
 bool emo_str_starts_with(emo_str s, emo_str prefix);
+bool emo_str_ends_with(emo_str s, emo_str suffix);
+bool emo_str_contains(emo_str s, emo_str str);
 emo_str emo_str_lower(emo_str s);
 emo_str emo_str_upper(emo_str s);
 emo_str emo_str_trim(emo_str s);
 int64_t emo_str_length(emo_str s);
 int64_t emo_str_to_int64(emo_str s);
+double emo_str_to_float64(emo_str s);
 emo_value emo_str_split(emo_str s, emo_str sep); /* array of Strings */
 emo_str emo_str_replace(emo_str s, emo_str needle, emo_str with);
 

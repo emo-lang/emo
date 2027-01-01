@@ -103,7 +103,7 @@ struct Websocket {
 // peer's accept is verified: the only proof the peer speaks this
 // protocol.
 def connect(host String, port Int64, path String, timeout Float64) (R, Websocket) {
-  if !path.starts_with("/") {
+  if !path.starts_with?("/") {
     raise Exception.new(message: "websocket: the path must start with `/`")
   }
   :when checked_timeout(timeout) {
@@ -207,7 +207,7 @@ def client_connect_url(client Client, url String, timeout Float64) (R, Websocket
 }
 
 def client_connect(client Client, host String, port Int64, path String, timeout Float64) (R, Websocket) {
-  if !path.starts_with("/") {
+  if !path.starts_with?("/") {
     raise Exception.new(message: "websocket: the path must start with `/`")
   }
   if client.bound {
@@ -300,7 +300,7 @@ def read_tunnel_answer(conn TcpConn, line String, target String, timeout Float64
 }
 
 def tunnel_status(line String) (R, Int64) {
-  if !line.starts_with("HTTP/") {
+  if !line.starts_with?("HTTP/") {
     return (R.error, "websocket: malformed status line from the proxy")
   }
   const parts = line.split(" ")
@@ -337,10 +337,10 @@ def tunnel_headers(conn TcpConn, seen Int64, timeout Float64) (R, Int64) {
 // Fragments have no place on a WebSocket URL (RFC 6455) and are
 // refused, as are an empty host or a malformed port.
 def parse_ws_url(url String) (R, (Bool, String, Int64, String)) {
-  if url.starts_with("wss://") {
+  if url.starts_with?("wss://") {
     return parse_ws_rest(url.substring(6, url.length() - 6), true)
   }
-  if url.starts_with("ws://") {
+  if url.starts_with?("ws://") {
     return parse_ws_rest(url.substring(5, url.length() - 5), false)
   }
   return (R.error, "websocket: the url must start with `ws://` or `wss://`")
@@ -457,7 +457,7 @@ def read_answer(conn TcpConn, key String) (R, Websocket) {
 }
 
 def status_ok(line String) Bool {
-  if !line.starts_with("HTTP/") {
+  if !line.starts_with?("HTTP/") {
     return false
   }
   if line.length() < 12 {
@@ -485,7 +485,7 @@ def read_accept_header(conn TcpConn, key String, seen Int64, accept String) (R, 
         }
         return (R.error, "websocket: the accept header does not match the handshake key")
       }
-      if line.lower().starts_with("sec-websocket-accept:") {
+      if line.lower().starts_with?("sec-websocket-accept:") {
         return read_accept_header(conn, key, seen + 1, header_value(line))
       }
       return read_accept_header(conn, key, seen + 1, accept)
@@ -523,7 +523,7 @@ def read_request_line(conn TcpConn) (R, Int64) {
       if line == "" {
         return (R.error, "websocket: the peer hung up before the handshake request")
       }
-      if !line.starts_with("GET ") {
+      if !line.starts_with?("GET ") {
         return (R.error, "websocket: the handshake request is not a GET (`" + line + "`)")
       }
       return (R.ok, 0)
@@ -552,16 +552,16 @@ def read_upgrade_headers(conn TcpConn, seen Int64, key String, upgrade_ok Bool, 
         }
       }
       const lower = line.lower()
-      if lower.starts_with("sec-websocket-key:") {
+      if lower.starts_with?("sec-websocket-key:") {
         return read_upgrade_headers(conn, seen + 1, header_value(line), upgrade_ok, version_ok)
       }
-      if lower.starts_with("upgrade:") {
+      if lower.starts_with?("upgrade:") {
         if header_value(line).lower() == "websocket" {
           return read_upgrade_headers(conn, seen + 1, key, true, version_ok)
         }
         return read_upgrade_headers(conn, seen + 1, key, upgrade_ok, version_ok)
       }
-      if lower.starts_with("sec-websocket-version:") {
+      if lower.starts_with?("sec-websocket-version:") {
         if header_value(line) == "13" {
           return read_upgrade_headers(conn, seen + 1, key, upgrade_ok, true)
         }
