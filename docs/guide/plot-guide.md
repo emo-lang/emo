@@ -1,6 +1,6 @@
 # The `plot` Guide
 
-The complete guide and reference for the Emo plot package: array charts on a Canvas, immutable Figure and Axes values, Table-driven statistical charts and faceting, low-level marks, themes, and SVG, terminal, and PNG output. This page is what `emo man plot_guide` serves (`emo man plot_guide --cn` serves its Chinese mirror); `emo man plot` carries the package reference and points back here.
+The complete guide and reference for the Emo plot package: array charts on a Canvas, immutable Figure and Axes values, Table-driven statistical charts and faceting, low-level marks, themes, and SVG, terminal, and PNG output. This page is what `emo man plot-guide` serves (`emo man plot-guide --cn` serves its Chinese mirror); `emo man plot` carries the package reference and points back here.
 
 ## Scope and guarantees
 
@@ -239,6 +239,13 @@ def clear() Canvas
 - `clear_panel()` replaces the current panel with a fresh default `axes()` (which resets its labels, scales, domains, title, `grid` flag, and legend flag), resets its palette cycle to `0`, and invalidates handles into that panel. Other panels are untouched.
 - `clear()` calls `subplots` with the current `grid_rows` and `grid_cols` (rebuilding every panel fresh and keeping `share_mode` and `use_shared_legend`), clears the figure title, and invalidates all handles.
 
+To drop a dataset chart into one slot, build its `*_axes` form and hand it to `set_axes`:
+
+```emo
+c.select(0, 1)
+c.set_axes(plot.stat.scatter_axes(meals, plot.channels().x("bill").y("tip").color("day")))
+```
+
 ### Low-level `Canvas` plumbing methods
 
 Style handles call a few bookkeeping methods on `Canvas` directly. They are public by Emo's structural visibility rule, but normal chart code does not call them: `cur_axes()` (the current `Axes`), `set_cur_axes(ax)` (replace the current panel array slot), `store_mark(m)` (append a mark and answer its new integer id), `get_mark(id)` and `put_mark(id, m)` (read or replace a mark by id, raising if the id is unknown or cleared), `next_cycle()` (read and advance the current panel's palette counter), and `drop_current_locations()` (drop handle locations for the current panel). Handle methods never hold an array index across `clear`/`set_axes`; they look the id up on every call.
@@ -415,6 +422,14 @@ Domains resolve per panel at render time:
 - `Domain.fixed` (set by `with_x_domain`/`with_y_domain`) carries the caller's two ends verbatim, checks `lo < hi` at render time (raising otherwise), and ticks within those fixed ends.
 - Ticks on a linear axis use `scale.ticks(lo, hi, 5)`. Numeric tick labels go through `tick_text(x)`: a value equal to its floor prints without `.0` (for example `"2"`), and other values use float `to_string()`.
 
+A fixed domain carries the caller's ends verbatim and clips what falls outside — data past the rectangle no longer spills across neighboring panels or labels:
+
+```emo
+const fixed_ax = plot.axes().with_x_label("Year").with_y_label("Revenue").with_y_domain(40.0, 80.0).with_marks([
+  plot.mark.line([2020.0, 2021.0, 2022.0, 2023.0], [42.0, 51.0, 47.0, 62.0])
+])
+```
+
 ### Pixel-space clipping
 
 Marks never draw their data geometry outside the panel's plot rectangle. Clipping happens in pixel space after the data-to-pixel mapping (`DrawContext.px` and `py`), implemented in `internal/clip.emo` and called by every built-in mark:
@@ -493,6 +508,24 @@ Palette slot recoloring rules (how `with_theme` interacts with marks):
 
 An `Axes` with `marks.length() == 0` is a blank cell: `render` skips drawing its grid, frame, ticks, and labels entirely and excludes it from shared domain unions. `Share.all` unions the resolved domains of the non-blank panels per axis within one coordinate family — fixed domains stay pinned to their panels, categorical panels union with categorical ones, continuous with continuous — and draws each panel on its family's union; `Share.none` keeps each panel's own domain. Matrix dataset charts set `Share.none` on their generated figure.
 
+A hand-built grid assembles its own axes and hands them to the figure:
+
+```emo
+const quarters = ["Q1", "Q2", "Q3", "Q4"]
+const units_ax = plot.axes().with_x_label("Quarter").with_y_label("Units").with_marks([plot.mark.bar(quarters, [20.0, 28.0, 26.0, 34.0])])
+const revenue_ax = plot.axes().with_x_label("Quarter").with_y_label("Revenue").with_marks([plot.mark.bar(quarters, [180.0, 220.0, 190.0, 260.0])])
+const costs_ax = plot.axes().with_x_label("Quarter").with_y_label("Costs").with_marks([plot.mark.bar(quarters, [120.0, 160.0, 140.0, 190.0])])
+
+plot.svg(plot.figure().with_title("Quarterly review").with_grid(2, 2).with_axes([units_ax, revenue_ax, costs_ax]))
+```
+
+Every dataset chart also has a single-panel `*_axes` form that answers the `Axes` alone — same table, same channels, one axes instead of a figure — ready for a grid slot:
+
+```emo
+const ax = plot.scatter_axes(meals, { "x": "bill", "y": "tip", "color": "day" }).with_title("Weekend bills")
+plot.svg(plot.figure().with_axes([ax]))
+```
+
 ## Tables and missing numbers
 
 A `Table` is the package's minimal columnar table — deliberately not a data-frame. Numeric and categorical columns live separately and share one row count `rows Int64`:
@@ -526,6 +559,24 @@ def build() Table
 ```
 
 `build()` copies explicit presence arrays, synthesizes all-present arrays for numeric columns without one, and delegates to `table_missing` for all validation and raises. Calling `.cat` and `.num` with the same name is caught at `build()` because the name lands in both maps.
+
+A `table` call reads like the data it builds — `meals` here carries three numeric columns and two label columns over four rows:
+
+```emo
+const meals = plot.table(
+  { "bill": [16.99, 10.34, 21.01, 23.68], "tip": [1.01, 1.66, 3.50, 3.31], "party": [2.0, 3.0, 2.0, 4.0] },
+  { "day": ["Sun", "Sat", "Sun", "Sat"], "time": ["Dinner", "Dinner", "Lunch", "Dinner"] }
+)
+```
+
+Reads go through the column's kind — `rows` is the row count:
+
+```emo
+meals.rows                    // 4
+meals.number("bill")          // the numeric column's values
+meals.presence("bill")        // the parallel presence array
+meals.label("day")            // the categorical column's values
+```
 
 Column helpers on `Table` that also serve callers directly:
 
@@ -570,6 +621,14 @@ Each has an `Axes`-returning twin with `_axes` appended to its name and the same
 
 2. `Map[String, String]` via the original root functions, unchanged for compatibility: `plot.scatter(t Table, ch Map[String, String]) Figure` for each of the same 14 names (`plot.line`, `plot.reg`, `plot.hist`, `plot.kde`, `plot.ecdf`, `plot.box`, `plot.violin`, `plot.bar`, `plot.count`, `plot.strip`, `plot.point`, `plot.heatmap`, `plot.clustermap`) and root `*_axes` forms (`plot.scatter_axes`, `plot.line_axes`, ..., `plot.clustermap_axes`). Two extra root helpers expose the dispatch directly: `plot.panel_axes(kind String, t Table, ch Map[String, String]) Axes` (builds one un-faceted panel for a chart kind name) and `plot.faceted(t Table, ch Map[String, String], kind String) Figure` (runs the faceting assembler for `kind`).
 
+The two forms answer the same figure — `to_map()` does the converting:
+
+```emo
+const ch = plot.channels().x("bill").y("tip").color("day").size("party")
+const f1 = plot.stat.scatter(meals, ch)
+const f2 = plot.scatter(meals, ch.to_map())   // identical Figure
+```
+
 Channel validation differs only in where typos are caught: `Channels` catches invalid channel *names* at compile time, while a `Map` checks keys at runtime through `internal.channels.check` (unknown word or channel not read by that family raises). Both check column kinds, required channels, and row shapes at build time. A `Channels` value not listing a required channel still raises at chart build time because the channel is absent.
 
 What channels each dataset chart reads (`r` = required, `o` = optional, `-` = not read and raises if supplied on a Map):
@@ -607,6 +666,32 @@ The rules below apply identically to `plot.stat.<kind>` and root `plot.<kind>`. 
 - `line`: one polyline per grouping level, drawn in the table's own row order (rows are never sorted by x). Color, marker stamp, and dash pattern each come from the level's sorted position when `color`, `marker`, and `dash` are mapped label columns. Labels default to the column names.
 - `reg`: ungrouped single-panel fit (faceting still splits it into panels). Fits OLS over kept `x`/`y` pairs, draws the 95% confidence band (50 grid points across `[xlo, xhi]`, drawn first as a `Band` mark labeled `"95% band"`), then the points (unlabeled `Scatter`), then the fit line (`Line` labeled `"fit"`). Needs at least two drawable rows.
 
+`scatter` over `meals` — one series per `day`, each point sized by `party`:
+
+```emo
+plot.svg(plot.scatter(meals, { "x": "bill", "y": "tip", "color": "day", "size": "party" }))
+```
+
+`line` draws one series per `region`, in the table's own row order:
+
+```emo
+const regions = plot.table(
+  { "quarter": [1.0, 2.0, 3.0, 4.0, 1.0, 2.0, 3.0, 4.0], "revenue": [12.0, 18.0, 15.0, 24.0, 9.0, 11.0, 16.0, 14.0] },
+  { "region": ["west", "west", "west", "west", "east", "east", "east", "east"] }
+)
+plot.svg(plot.line(regions, { "x": "quarter", "y": "revenue", "color": "region", "dash": "region" }))
+```
+
+`reg` fits `score` against `hours` and draws the band under the points:
+
+```emo
+const study = plot.table(
+  { "hours": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], "score": [52.0, 55.0, 61.0, 64.0, 66.0, 71.0, 74.0, 77.0] },
+  {}
+)
+plot.svg(plot.reg(study, { "x": "hours", "y": "score" }))
+```
+
 ### Distribution charts: `hist`, `kde`, `ecdf`, `box`, `violin`
 
 - `hist`: requires numeric `x`, optional label `color` (a numeric `color` raises). All groups share the overall observed `[min, max]` grid and bin count `max(1, ceil(sqrt(total_kept_rows)))` so levels compare on one histogram scale; each group is a `Hist` mark colored from the palette by group level and labeled with the level. Y label defaults to `"count"`.
@@ -614,6 +699,20 @@ The rules below apply identically to `plot.stat.<kind>` and root `plot.<kind>`. 
 - `ecdf`: requires numeric `x`, optional label `color`. Per group, sorts values and draws a staircase polyline through each value's cumulative proportion (`proportion` on y).
 - `box`: requires label `x` (a numeric `x` raises) and numeric `y`; does not read `color`. Levels come from the label values on rows with present `y` (byte-sorted); a level with no kept rows never appears. Computes Tukey statistics per level and emits one `BoxPlot` mark. Y label is the `y` column name.
 - `violin`: requires label `x` and numeric `y`; does not read `color`. Per level, computes Silverman KDE over `lo - 3h` to `hi + 3h` at 100 points and normalizes every density by the maximum density across the whole row so violin widths compare. A level whose `y` values have zero standard deviation or zero IQR raises. Emits one `Violin` mark.
+
+One table, five charts — the exam scores split by class:
+
+```emo
+const exam = plot.table(
+  { "score": [62.0, 70.0, 75.0, 81.0, 88.0, 58.0, 66.0, 73.0, 55.0, 68.0, 77.0, 83.0] },
+  { "class": ["A", "A", "A", "A", "A", "A", "B", "B", "B", "B", "B", "B"] }
+)
+plot.svg(plot.hist(exam, { "x": "score", "color": "class" }))
+plot.svg(plot.kde(exam, { "x": "score", "color": "class" }))
+plot.svg(plot.ecdf(exam, { "x": "score", "color": "class" }))
+plot.svg(plot.box(exam, { "x": "class", "y": "score" }))
+plot.svg(plot.violin(exam, { "x": "class", "y": "score" }))
+```
 
 ### Categorical charts: `bar`, `count`, `strip`, `point`
 
@@ -623,6 +722,20 @@ All four require label `x` — a numeric `x` column raises (unlike `Canvas.bar`,
 - `count`: needs no `y`; counts rows per sorted level of `x` and draws `mark.bar(levels, counts)` with y label `"count"`. A zero-row label column raises.
 - `strip`: requires numeric `y`, optional label `color`. Draws raw observations at their band centers unjittered and in original row order (overlapping points are kept as data), split into one `Strip` mark per `color` level colored and labeled by level. Y label is the `y` column name.
 - `point`: requires numeric `y`, computes per-level means like `bar`, and draws a `Point` mark connecting those means in sorted band order with a `circle` marker (`point_style`). Y label is the `y` column name.
+
+The revenue table behind all four:
+
+```emo
+const regions = plot.table(
+  { "revenue": [12.0, 9.0, 18.0, 11.0, 15.0, 16.0, 24.0, 14.0] },
+  { "region": ["west", "east", "west", "east", "west", "east", "west", "east"],
+    "kind": ["store", "store", "online", "online", "store", "online", "online", "store"] }
+)
+plot.svg(plot.bar(regions, { "x": "region", "y": "revenue" }))
+plot.svg(plot.count(regions, { "x": "region" }))
+plot.svg(plot.strip(regions, { "x": "region", "y": "revenue", "color": "kind" }))
+plot.svg(plot.point(regions, { "x": "region", "y": "revenue" }))
+```
 
 ### Matrix charts: `heatmap` and `clustermap`
 
@@ -1227,4 +1340,4 @@ In the repository:
 - `examples/plot_demo` — the original declarative and `Table` dataset chart catalog (every mark and dataset chart family, faceting, log and fixed domains, dark theme, terminal output).
 - `examples/png_demo` — PNG `Bytes` length, header bytes, and terminal rendering golden on hosted targets.
 
-Related manual entries: run `emo man plot` for the compact package reference page, `emo man stdlib` for the package index and conventions, and `emo man modules-and-visibility` for how package submodules and `internal/` privacy work.
+The design note behind the package lives at [`docs/visualization.md`](../visualization.md). Related manual entries: run `emo man plot` for the compact package reference page, `emo man stdlib` for the package index and conventions, and `emo man modules-and-visibility` for how package submodules and `internal/` privacy work.

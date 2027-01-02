@@ -16,10 +16,18 @@
   emo_project
   emo_pkg)
  ; emo_man reads the manual's pages — the standard library's reference,
- ; the language's introduction pages, its core structures — which ride
- ; the binary as generated data (man_data, docs_data, lang_data) the way
- ; the stdlib sources do.
- (modules emo_cli emo_man man_data docs_data lang_data version emo_linenoise)
+ ; the guides beside it, the language's introduction pages, its core
+ ; structures — which ride the binary as generated data (man_data,
+ ; guide_data, docs_data, lang_data) the way the stdlib sources do.
+ (modules
+  emo_cli
+  emo_man
+  man_data
+  guide_data
+  docs_data
+  lang_data
+  version
+  emo_linenoise)
  ; The vendored linenoise editor (`linenoise.c`, upstream
  ; antirez/linenoise at a473823d74b93eab2ba83480df16ed37617493f2, the
  ; marked emo: patches) and the stubs mapping its verdicts onto
@@ -55,6 +63,21 @@
  (action
   (with-stdout-to
    man_data.ml
+   (run %{gen} ../../docs))))
+
+; The task guides beside the library's reference pages ride the binary
+; as generated data — one (name, markdown) pair per page, built from
+; docs/guide/*.md, so `emo man` answers with nothing beside the binary.
+
+(rule
+ (target guide_data.ml)
+ (deps
+  (:gen ../../devtools/gen-guide-data.sh)
+  (source_tree ../../docs/guide)
+  (source_tree ../../docs/zh-CN/guide))
+ (action
+  (with-stdout-to
+   guide_data.ml
    (run %{gen} ../../docs))))
 
 ; The introduction pages ride the binary as generated data — one

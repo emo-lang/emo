@@ -78,7 +78,8 @@ Markdown;其中三套同时嵌入编译器二进制。
 | [`docs/intro/`](intro/) | 语言：语法、类型、模块、包、并发、网络、配置、测试、原生构建、宏，以及语言导览;`emo man` 输出这些页面 |
 | [`docs/lang/`](lang/) | 语言的核心结构，一种一页——`Array`、`ArrayBuilder`、`Atomic`、`Box`、`Bytes`、`List`、`Map`、`String`、`Tuple`：接口、什么会被拒绝，以及跨进程时的行为;`emo man` 输出这些页面 |
 | [`docs/stdlib.md`](stdlib.md)、[`docs/stdlib/`](stdlib/) | 标准库：每个包的导览，然后一包一页 API 参考;`emo man` 输出这些页面 |
-| `docs/*-guide.md` 与 [`docs/box-and-class.md`](box-and-class.md) | 面向任务的指南：[`httpd-guide`](httpd-guide.md)、[`emosh-guide`](emosh-guide.md)、[`plot-guide`](plot-guide.md)、[`playwright-guide`](playwright-guide.md)、[`macro-guide`](macro-guide.md)、[`emo-testing-guide`](emo-testing-guide.md)、[`box-and-class`](box-and-class.md) |
+| [`docs/zh-CN/guide/`](guide/) | 标准库参考页旁的指南，一项任务一页：[`plot-guide`](guide/plot-guide.md);`emo man` 输出这些页面 |
+| `docs/*-guide.md` 与 [`docs/box-and-class.md`](box-and-class.md) | 面向任务的指南：[`httpd-guide`](httpd-guide.md)、[`emosh-guide`](emosh-guide.md)、[`playwright-guide`](playwright-guide.md)、[`macro-guide`](macro-guide.md)、[`emo-testing-guide`](emo-testing-guide.md)、[`box-and-class`](box-and-class.md) |
 | [`docs/emo-ui/intro.md`](emo-ui/intro.md) | EmoUI 入门指南 |
 | [`docs/c-backend.md`](c-backend.md)、[`demo-targets.md`](demo-targets.md)、[`runtime-and-freestanding.md`](runtime-and-freestanding.md)、[`toolchain.md`](toolchain.md)、[`toolchain-distribution.md`](toolchain-distribution.md)、[`lsp.md`](lsp.md)、[`gc-heap.md`](gc-heap.md) | 目标、运行时、工具链、编辑器支持与 GC 堆 |
 | [`docs/reserved_words.md`](reserved_words.md)、[`numeric-width.md`](numeric-width.md)、[`var-escape.md`](var-escape.md)、[`raw-memory.md`](raw-memory.md)、[`atomics.md`](atomics.md) | 语言的参考脚注 |

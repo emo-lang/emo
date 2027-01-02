@@ -190,19 +190,20 @@ $ emo man concurrency --cn | head -1
 
 `--cn` works the same way on every shelf. On a terminal it lays out the
 Chinese mirror in the same man format (package pages keep their real
-manifest `deps` pin and `import` in SYNOPSIS; `plot_guide` is a guide
+manifest `deps` pin and `import` in SYNOPSIS; `plot-guide` is a guide
 page and has no pin). Piped or redirected it prints the Chinese mirror
 file byte for byte. `emo man --cn` with no page name lists the same
 page names with Chinese summaries. Page names are always the English
-identifiers (`plot_guide`, `plot`, `Bytes` — never a Chinese heading).
+identifiers (`plot-guide`, `plot`, `Bytes` — never a Chinese heading).
 When a page has no Chinese mirror, `--cn` does not silently fall back
 to English: it explains on stderr that the translation is missing and
 exits 65.
 
 The pages are not copied by hand: `devtools/gen-man-data.sh`,
-`devtools/gen-docs-data.sh`, and `devtools/gen-lang-data.sh` generate
-each module's `pages` and `zh_pages` lists from `docs/stdlib.md` with
-`docs/stdlib/*.md`, `docs/intro/*.md`, and `docs/lang/*.md` alongside
+`devtools/gen-guide-data.sh`, `devtools/gen-docs-data.sh`, and
+`devtools/gen-lang-data.sh` generate each module's `pages` and
+`zh_pages` lists from `docs/stdlib.md` with `docs/stdlib/*.md`,
+`docs/guide/*.md`, `docs/intro/*.md`, and `docs/lang/*.md` alongside
 their `docs/zh-CN/` mirrors at build time (the dune rules depend on
 both trees), so editing a page or a mirror and rebuilding is the whole
 update — the route the stdlib sources themselves take (T24.2). `just

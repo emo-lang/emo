@@ -1,10 +1,10 @@
 #!/bin/sh
 # check-man-data — the pages `emo man` carries are the files under
-# docs/stdlib/, docs/intro/, and docs/lang/, byte for byte, and each
-# `--cn` page matches its docs/zh-CN mirror byte for byte.
+# docs/stdlib/, docs/guide/, docs/intro/, and docs/lang/, byte for byte,
+# and each `--cn` page matches its docs/zh-CN mirror byte for byte.
 #
-# The pages ride the binary as generated data (man_data.ml, docs_data.ml,
-# and lang_data.ml, built by devtools/gen-*-data.sh). This checker holds
+# The pages ride the binary as generated data (man_data.ml, guide_data.ml,
+# docs_data.ml, and lang_data.ml, built by devtools/gen-*-data.sh). This checker holds
 # that chain to the one promise its readers rely on: piped, `emo man
 # <name>` prints the page's file unchanged, and the listing names exactly
 # the pages the directories hold — a structure by its heading's name
@@ -39,13 +39,16 @@ name_of() {
 }
 
 # Every page as a "file<TAB>name" row, the listing's order: the
-# packages with the overview, the introduction pages, then the
-# structures — the pages named by their heading, not by their file.
+# packages with the overview, the guides, the introduction pages, then
+# the structures — the pages named by their heading, not by their file.
 pages() {
   files "$ROOT/docs/stdlib" | while IFS= read -r f; do
     printf '%s\t%s\n' "$f" "$(basename "$f" .md)"
   done
   printf '%s\tstdlib\n' "$ROOT/docs/stdlib.md"
+  files "$ROOT/docs/guide" | while IFS= read -r f; do
+    printf '%s\t%s\n' "$f" "$(basename "$f" .md)"
+  done
   files "$ROOT/docs/intro" | while IFS= read -r f; do
     printf '%s\t%s\n' "$f" "$(basename "$f" .md)"
   done
@@ -63,7 +66,7 @@ page_names() {
 # begins, since those start past the shelf's name column.
 listing_names() {
   "$EMO" man "$@" | awk '
-    /^(STANDARD LIBRARY|INTRODUCTION|CORE STRUCTURES)$/ { on = 1; next }
+    /^(STANDARD LIBRARY|GUIDES|INTRODUCTION|CORE STRUCTURES)$/ { on = 1; next }
     /^$/ { on = 0 }
     on && /^       [^ ]/ { print $1 }
   ' | LC_ALL=C sort
@@ -106,7 +109,7 @@ if [ $# -gt 0 ]; then
     [ -n "$asked" ] || continue
     row=$(pages | awk -F'\t' -v n="$asked" '$2 == n { print; exit }')
     if [ -z "$row" ]; then
-      report "$asked" "no page under docs/stdlib, docs/intro, or docs/lang has that name"
+      report "$asked" "no page under docs/stdlib, docs/guide, docs/intro, or docs/lang has that name"
       continue
     fi
     # A here-document, not a pipe: a piped `read` runs in a subshell,

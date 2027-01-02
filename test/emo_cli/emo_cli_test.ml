@@ -6346,7 +6346,7 @@ let man_tests =
             "yaml";
             "toml";
             "stdlib";
-            "plot_guide";
+            "plot-guide";
             "websocket";
             "syntax";
             "type-system";
@@ -6361,7 +6361,7 @@ let man_tests =
             "Map";
             "Tuple";
           ]);
-    tc "the listing keeps the three shelves apart" (fun () ->
+    tc "the listing keeps the four shelves apart" (fun () ->
         let page = Emo_cli.Man.list_page () in
         let at needle =
           let n = String.length page and m = String.length needle in
@@ -6380,7 +6380,9 @@ let man_tests =
             Alcotest.(check bool) (a ^ " comes before " ^ b) true (at a < at b))
           [
             ("STANDARD LIBRARY", entry "json");
-            (entry "json", "INTRODUCTION");
+            (entry "json", "GUIDES");
+            ("GUIDES", entry "plot-guide");
+            (entry "plot-guide", "INTRODUCTION");
             ("INTRODUCTION", entry "syntax");
             (entry "syntax", "CORE STRUCTURES");
             ("CORE STRUCTURES", entry "ArrayBuilder");
@@ -6404,21 +6406,25 @@ let man_tests =
                 "DECODE";
                 "def decode(text String) (R, Json)";
               ]);
-    tc "renders the plot_guide page with all main sections and no fake dep"
+    tc "renders the plot-guide page with all main sections and no fake dep"
       (fun () ->
-        match Emo_cli.Man.find "plot_guide" with
-        | None -> Alcotest.fail "the plot_guide page is not in the binary"
+        match Emo_cli.Man.find "plot-guide" with
+        | None -> Alcotest.fail "the plot-guide page is not in the binary"
         | Some found ->
+            Alcotest.(check bool)
+              "the guide page sits on the guide shelf" true
+              (found.kind = Emo_cli.Man.Guide);
             let page = Emo_cli.Man.page_text found in
             List.iter
               (fun text ->
                 Alcotest.(check bool)
-                  ("plot_guide renders " ^ text)
+                  ("plot-guide renders " ^ text)
                   true (contains page text))
               [
-                "PLOT_GUIDE(3)";
+                "PLOT-GUIDE(3)";
+                "Emo Standard Library";
                 "NAME";
-                "plot_guide — The complete guide and reference";
+                "plot-guide — The complete guide and reference";
                 "SCOPE AND GUARANTEES";
                 "THE CANVAS SESSION LAYER";
                 "STYLE HANDLES";
@@ -6433,8 +6439,8 @@ let man_tests =
                 "CURRENT LIMITATIONS";
               ];
             Alcotest.(check bool)
-              "no nonexistent plot_guide package pin in SYNOPSIS" false
-              (contains page "deps { \"plot_guide\"");
+              "no nonexistent plot-guide package pin in SYNOPSIS" false
+              (contains page "deps { \"plot-guide\"");
             Alcotest.(check bool)
               "also keeps plot package page" true
               (Emo_cli.Man.find "plot" <> None));
@@ -6464,27 +6470,27 @@ let man_tests =
         renders "Box" "BOX(7)");
     tc "find_zh resolves Chinese mirrors by English page names on every shelf"
       (fun () ->
-        (match Emo_cli.Man.find_zh "plot_guide" with
-        | None -> Alcotest.fail "plot_guide has no Chinese page"
+        (match Emo_cli.Man.find_zh "plot-guide" with
+        | None -> Alcotest.fail "plot-guide has no Chinese page"
         | Some page ->
             Alcotest.(check bool)
-              "kind stays package" true
-              (page.kind = Emo_cli.Man.Package);
+              "kind stays guide" true
+              (page.kind = Emo_cli.Man.Guide);
             let rendered = Emo_cli.Man.page_text ~zh:true page in
             List.iter
               (fun text ->
                 Alcotest.(check bool)
-                  ("zh plot_guide has " ^ text)
+                  ("zh plot-guide has " ^ text)
                   true (contains rendered text))
               [
-                "PLOT_GUIDE(3)";
-                "plot_guide — Emo plot 包的完整指南与参考";
+                "PLOT-GUIDE(3)";
+                "plot-guide — Emo plot 包的完整指南与参考";
                 "能力范围与保证";
                 "样式句柄";
               ];
             Alcotest.(check bool)
-              "no fake plot_guide pin" false
-              (contains rendered "deps { \"plot_guide\""));
+              "no fake plot-guide pin" false
+              (contains rendered "deps { \"plot-guide\""));
         (match Emo_cli.Man.find_zh "plot" with
         | None -> Alcotest.fail "plot has no Chinese page"
         | Some page ->
@@ -6519,8 +6525,8 @@ let man_tests =
           "Chinese overview listing summary present" true
           (contains listing "二维绘图包");
         Alcotest.(check bool)
-          "plot_guide listed with Chinese summary" true
-          (contains listing "plot_guide");
+          "plot-guide listed with Chinese summary" true
+          (contains listing "plot-guide");
         Alcotest.(check bool)
           "English page names kept in listing" true
           (contains listing "ArrayBuilder");

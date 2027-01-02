@@ -120,7 +120,7 @@ Documentation lives under `docs/`, and this section is its complete map — desi
 - [`docs/emo-ui/intro.md`](docs/emo-ui/intro.md) — getting started with EmoUI: a Hello, World window and a counter, both with complete code.
 - [`docs/httpd-guide.md`](docs/httpd-guide.md) — the web-server guide: from a ten-line `httpd.serve` to a JSON API with process-owned state, middleware, and graceful shutdown.
 - [`docs/emosh-guide.md`](docs/emosh-guide.md) — `emosh`, the command interpreter written in Emo: pipelines, redirections, expansion, and the builtins.
-- [`docs/plot-guide.md`](docs/plot-guide.md) — drawing charts with the `plot` package: the whole public API, with examples.
+- [`docs/guide/plot-guide.md`](docs/guide/plot-guide.md) — drawing charts with the `plot` package: the complete guide and reference, with examples (`emo man plot-guide`).
 - [`docs/playwright-guide.md`](docs/playwright-guide.md) — driving a real browser from Emo with the `playwright` package.
 - [`docs/macro-guide.md`](docs/macro-guide.md) — the task-oriented macro walkthrough: recipes and the error table.
 - [`docs/emo-testing-guide.md`](docs/emo-testing-guide.md) — the detailed testing guide: discovery, the four assertion builtins, reporting, and isolation.

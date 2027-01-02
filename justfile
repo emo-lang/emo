@@ -534,7 +534,7 @@ tour-selftest:
     devtools/tour-check-selftest.sh
 
 # man-check: the pages `emo man` carries are the files under docs/stdlib/,
-# docs/intro/, and docs/lang/ — and their `--cn` pages the mirrors under
+# docs/guide/, docs/intro/, and docs/lang/ — and their `--cn` pages the mirrors under
 # docs/zh-CN/ — byte for byte. The pages ride the binary as generated data,
 # so this holds the chain to its one promise: piped, `emo man <name>` (and
 # `emo man <name> --cn`) prints the file unchanged, and the English and
