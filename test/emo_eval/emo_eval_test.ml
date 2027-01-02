@@ -1149,6 +1149,15 @@ println(User.new("Ada", 36).name)|}));
 }
 const e = English.new()
 println(e == e)|}));
+    tc "an empty struct body omits init and constructs with new()" (fun () ->
+        Alcotest.(check string)
+          "empty" "#Foo()\ntrue\n"
+          (run_program
+             {|struct Foo {}
+
+const a = Foo.new()
+println(a)
+println(a == Foo.new())|}));
     tc "constructor argument errors name the struct" (fun () ->
         let diagnostic =
           program_err
