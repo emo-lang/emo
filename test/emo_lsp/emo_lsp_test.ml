@@ -852,6 +852,44 @@ let test_buffer_word_completion () =
     "the half-spelled token stays out" true
     (completion_item_named "gr" items = None)
 
+let test_sugar_completion () =
+  let complete prefix suffix =
+    let text = prefix ^ suffix in
+    let offset = String.length prefix in
+    let items, _ = parse_like_server ~file:"test.emo" text in
+    ( Lsp_completion.items_for ~ix:(Lsp_index.standalone ()) ~file:"test.emo"
+        ~items ~offset ~text ~registry:None,
+      Lsp_completion.replacement_start text offset )
+  in
+  let items, start = complete "def f() {\n  :for" "\n}" in
+  Alcotest.(check int) "replacement covers the colon" 12 start;
+  List.iter
+    (fun label ->
+      match completion_item_named label items with
+      | Some i ->
+          Alcotest.(check string)
+            (label ^ " inserts itself")
+            label i.Lsp_completion.insert_text
+      | None -> Alcotest.failf "missing sugar item %s" label)
+    [ ":chain"; ":foreach"; ":raise"; ":when" ];
+  Alcotest.(check bool)
+    "bare for stays out of sugar completion" true
+    (completion_item_named "for" items = None);
+  let bare_items, bare_start = complete "def f() {\n  :" "\n}" in
+  Alcotest.(check int) "bare colon start" 12 bare_start;
+  Alcotest.(check int)
+    "bare colon offers every sugar" 4 (List.length bare_items);
+  let named_items, named_start = complete "f(name:for" "" in
+  Alcotest.(check int) "named-arg colon excluded" 7 named_start;
+  Alcotest.(check bool)
+    "named-arg colon offers ordinary items" true
+    (completion_item_named "for" named_items <> None);
+  let plain_items, plain_start = complete "def f() {\n  for" "\n}" in
+  Alcotest.(check int) "plain word start" 12 plain_start;
+  Alcotest.(check bool)
+    "plain for keeps the keyword" true
+    (completion_item_named "for" plain_items <> None)
+
 let test_module_segment_completion () =
   (* one dot below a module-path prefix that names no module itself
      answers the next segment: `src.li` reaches `lib` where
@@ -1442,6 +1480,7 @@ let () =
           tc "own module name completion" test_own_module_completion;
           tc "buffer declaration completion" test_buffer_declaration_completion;
           tc "buffer word completion" test_buffer_word_completion;
+          tc "sugar completion" test_sugar_completion;
           tc "module segment completion" test_module_segment_completion;
           tc "module children with declarations"
             test_module_children_with_declarations;

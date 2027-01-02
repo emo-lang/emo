@@ -64,6 +64,17 @@ let keyword_items : item list =
       ~sort_text:"0foreign" ();
   ]
 
+let sugar_items : item list =
+  let sugar label detail =
+    make ~label ~kind:14 ~detail ~sort_text:("0" ^ label) ()
+  in
+  [
+    sugar ":chain" "success-chain sugar — `:chain { ... } then { ... }`";
+    sugar ":foreach" "element-loop sugar — `:foreach item in items { ... }`";
+    sugar ":raise" "raise sugar — `:raise \"message\"`";
+    sugar ":when" "single-step success sugar — `:when expr { ... }`";
+  ]
+
 (* The `Syntax` blurb, shared by the completion list and the hover
    fallback below. *)
 let syntax_type_detail : string =
@@ -807,6 +818,17 @@ let resolution_items (ix : Ix.t) (file : string)
       let b = builtin_type_member_items t in
       if b <> [] then b else module_segment_items ~ix ~file [ t ]
 
+let sugar_colon_start (text : string) (offset : int) : int option =
+  let n = String.length text in
+  let i = ref (min offset n) in
+  while !i > 0 && is_word_char text.[!i - 1] do
+    decr i
+  done;
+  if
+    !i > 0 && text.[!i - 1] = ':' && (!i = 1 || not (is_word_char text.[!i - 2]))
+  then Some (!i - 1)
+  else None
+
 (* Items for a completion request selected by the cursor context. An
    import string offers package names the way a build routes them: a
    filesystem registry serves every name it publishes; with none — or an
@@ -819,6 +841,7 @@ let items_for ~(ix : Ix.t) ~(file : string) ~(items : Emo_ast.item list)
     | Some endpoint when not (Ix.is_http_endpoint endpoint) ->
         package_items endpoint
     | _ -> stdlib_package_items ()
+  else if sugar_colon_start text offset <> None then sugar_items
   else
     let chain =
       match Resolve.expr_member_resolution ix items file text offset with
@@ -860,14 +883,11 @@ let completion_source (text : string) (offset : int) : string =
 (* Character offset at which the current completion token starts, so the
    client can replace exactly that range. *)
 let replacement_start (text : string) (offset : int) : int =
-  let i = ref (min offset (String.length text)) in
-  let is_word c =
-    (c >= 'a' && c <= 'z')
-    || (c >= 'A' && c <= 'Z')
-    || (c >= '0' && c <= '9')
-    || c = '_'
-  in
-  while !i > 0 && is_word text.[!i - 1] do
-    decr i
-  done;
-  !i
+  match sugar_colon_start text offset with
+  | Some start -> start
+  | None ->
+      let i = ref (min offset (String.length text)) in
+      while !i > 0 && is_word_char text.[!i - 1] do
+        decr i
+      done;
+      !i
