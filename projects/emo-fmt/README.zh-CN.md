@@ -54,12 +54,13 @@ emo-fmt [OPTIONS] [PATH ...]
 | `-l` | 列出格式与输出不一致的文件 |
 | `-d` | 打印统一 diff，而不是格式化结果 |
 | `--manifest` | 所有文件都按 manifest profile 读取 |
+| `--name NAME` | 标准输入模式下诊断使用的显示名 |
 | `-h`, `--help` | 显示帮助 |
 | `--version` | 显示版本 |
 
 退出码：全部处理完为 0；有文件读不了或解析不了为 2——失败的文件报在标准错误上且保持原样，其余文件照常格式化。
 
-名为 `package.emo` 的文件按 manifest profile 读取（即编译器读清单的那个 profile：`deps` 条目的名字是字符串字面量、名字后的裸 `{ ... }` 是配置块）；`--manifest` 则不论文件名一律按该 profile。标准输入固定按模块 profile 读——格式化清单时请在命令行上给出文件名。
+名为 `package.emo` 的文件按 manifest profile 读取（即编译器读清单的那个 profile：`deps` 条目的名字是字符串字面量、名字后的裸 `{ ... }` 是配置块）；`--manifest` 则不论文件名一律按该 profile。标准输入固定按模块 profile 读——格式化清单时请在命令行上给出文件名；用 `--name` 给诊断指定文档自己的名字（编辑器把缓冲区喂进管道时正是这个用法）。
 
 ## 开发
 

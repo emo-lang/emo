@@ -81,6 +81,7 @@ options:
 | `-l` | list the files whose formatting differs |
 | `-d` | print a unified diff instead of the formatted source |
 | `--manifest` | read every file in the manifest profile |
+| `--name NAME` | the name diagnostics use over standard input |
 | `-h`, `--help` | show the help |
 | `--version` | show the version |
 
@@ -93,7 +94,9 @@ the compiler reads manifests in (a `deps` entry's name is a string
 literal, and a bare `{ ... }` after a name opens a configuration
 block); `--manifest` asks for that profile whatever the file is
 named. Standard input is read in the module profile — name the file on
-the command line when formatting a manifest.
+the command line when formatting a manifest, and give diagnostics the
+document's own name with `--name` (what an editor piping a buffer in
+wants).
 
 ## Development
 

@@ -18,13 +18,14 @@ def usage() String {
     "    Without a PATH, reads standard input and prints the formatted source.",
     "    A directory is walked for .emo files (hidden entries are skipped), and",
     "    a package.emo is read in the manifest profile. A file that does not",
-    "    parse is reported and left untouched.",
+    "    parse is reported by name and left untouched.",
     "",
     "OPTIONS",
     "    -w           rewrite the files in place",
     "    -l           list the files whose formatting differs",
     "    -d           print the differences instead of the formatted source",
     "    --manifest   read every file in the manifest profile, the one package.emo uses",
+    "    --name NAME  the name diagnostics use over standard input",
     "    -h, --help   show this help",
     "    --version    show the version",
     "",
@@ -141,12 +142,14 @@ def format_text(name String, text String, list Bool, show_diff Bool, write Bool,
 }
 
 // The program: the options, then the files. Without a path, standard
-// input. The exit status is 2 when any file failed, 0 otherwise.
+// input — `--name` gives its diagnostics a display name. The exit
+// status is 2 when any file failed, 0 otherwise.
 def run(argv Array[String]) Int64 {
   var write = false
   var list = false
   var show_diff = false
   var manifest = false
+  var input_name = stdin_name
   const paths = ArrayBuilder.new()
   var i = 1
   while i < argv.length() {
@@ -163,6 +166,14 @@ def run(argv Array[String]) Int64 {
       }
       "--manifest" then {
         manifest = true
+      }
+      "--name" then {
+        if i + 1 >= argv.length() {
+          os.stderr().write("emo-fmt: --name needs a value\n")
+          return 2
+        }
+        input_name = argv[i + 1]
+        i = i + 1
       }
       "-h" then {
         os.stdout().write(usage())
@@ -192,7 +203,7 @@ def run(argv Array[String]) Int64 {
       return 2
     }
     const text = read_stdin()
-    return format_text(stdin_name, text, list, show_diff, false, manifest)
+    return format_text(input_name, text, list, show_diff, false, manifest)
   }
   const files = ArrayBuilder.new()
   var status = 0
