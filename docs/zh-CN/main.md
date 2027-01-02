@@ -88,16 +88,27 @@ Markdown;其中三套同时嵌入编译器二进制。
 | [`docs/TASKS.md`](TASKS.md)、[`plan/`](../../plan/README.md)、[`CHECK.md`](../../CHECK.md) | 实现追踪表与已定的设计决策 |
 | [`docs/zh-CN/`](README.md) | 中文镜像，与 `docs/` 同构;少数内部页面只有英文 |
 
-两个通道读同一批页面：
+Markdown 页面有两个阅读通道，另外还有第三个通道渲染经编译器检查的 API 参考：
 
 - **终端里。** `emo man` 列出二进制携带的页面，`emo man <page>` 读其中
   一页——一个包(`emo man json`)、一页介绍页(`emo man syntax`)，或一个
   核心结构(`emo man ArrayBuilder`)。在终端上页面排版成一张 man page;
   走管道时按原样输出为它本来的 Markdown。二进制带着这些页面，安装后的
   编译器身边什么都不需要。
-- **网页上。** <https://docs.emo-lang.cn/> 提供由本树构建的指南：
-  语言导览在 <https://docs.emo-lang.cn/guides/tour/>，EmoUI 指南在
-  <https://docs.emo-lang.cn/guides/emo-ui/intro>;中文页加 `/zh/` 前缀。
+- **网页上的指南。** <https://docs.emo-lang.cn/> 发布由本树 Markdown
+  构建的页面：语言导览在 <https://docs.emo-lang.cn/guides/tour/>，语言
+  参考在 `/intro/` 下，核心类型指南在 `/lang/` 下，包使用指南在
+  `/stdlib/` 下（<https://docs.emo-lang.cn/stdlib/>），EmoUI 指南在
+  <https://docs.emo-lang.cn/guides/emo-ui/intro>；中文页加 `/zh/` 前缀。
+- **网页上的 API 参考。** <https://docs.emo-lang.cn/zh/api/>（英文：
+  <https://docs.emo-lang.cn/api/>）覆盖全部 43 个标准库包的公开函数、
+  方法、struct、class、interface 和 enum，给出参数类型、返回值类型、
+  字段类型、用法示例和精确到行的源码链接。内建函数、核心类型方法与内置
+  `emo` 命名空间在 <https://docs.emo-lang.cn/zh/api/core/>。`projects/` 目录下的
+  可复用包与项目模块树的 API 单独放在 <https://docs.emo-lang.cn/zh/projects/>
+  （英文：<https://docs.emo-lang.cn/projects/>）。站点构建时
+  （`just docs-site`）签名直接从编译器 AST 提取并经 `Emo_check` 检查；
+  `just api-docs-check` 校验示例与全站链接。
 
 ## 从语言导览开始
 
@@ -149,7 +160,7 @@ Wasm，并由 `just tour` 逐字节比较输出，所以正文不会和语言脱
 | 开始学这门语言 | [`docs/intro/tour.md`](intro/tour.md)，然后 [`docs/intro/syntax.md`](intro/syntax.md) |
 | 在 `Box`、`class` 与 `struct` 之间做选择 | [`docs/box-and-class.md`](box-and-class.md)、[`docs/lang/box.md`](lang/box.md) |
 | 做一个用户界面 | [`docs/emo-ui/intro.md`](emo-ui/intro.md)，然后是 calculator，再是 [`projects/emo-ui/docs/ui.md`](../../projects/emo-ui/docs/ui.md) |
-| 使用标准库 | [`docs/stdlib.md`](stdlib.md) 与 `emo man <package>` |
+| 使用标准库 | [`docs/stdlib.md`](stdlib.md)、[Web API 参考](https://docs.emo-lang.cn/zh/api/) 与 `emo man <package>` |
 | 研究目标与系统 | [`docs/c-backend.md`](c-backend.md)、[`docs/runtime-and-freestanding.md`](runtime-and-freestanding.md)、[`docs/demo-targets.md`](demo-targets.md)，以及 EmoOS 项目 |
 | 理解某个设计决策 | `docs/` 下的记录——[`emo-ui.md`](emo-ui.md)、[`emo-db.md`](emo-db.md)、[`unkernel.md`](unkernel.md) |
 | 跟进实现 | [`docs/TASKS.md`](TASKS.md) 与 [`plan/`](../../plan/README.md) 下的步骤计划 |

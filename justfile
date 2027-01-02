@@ -561,14 +561,25 @@ lang-tour:
         devtools/tour-check.sh --pair "$page" "docs/zh-CN/lang/$(basename "$page")"
     done
 
-# docs-site: render the documentation pages (the language tour and the
-# EmoUI guide, each with its Chinese mirror) into the static site under
-# _build/docs-site (inline CSS, GitHub links for the docs a page points
-# at). Needs python3 with the `markdown` package.
+PYTHON := env_var_or_default("PYTHON", "python3")
+
+# docs-site: render the full documentation site (tour, language and core
+# structure pages, prose stdlib guides, the Web API reference for all stdlib
+# packages, and the /projects/ API reference for projects/ packages — each
+# with its Chinese mirror) into _build/docs-site. Extracts API types with
+# dune + Emo_check; needs python3 with `markdown` (PYTHON= overrides).
 #
 # docs-site: build the documentation site as static HTML
 docs-site:
-    python3 devtools/build-docs-site.py
+    {{PYTHON}} devtools/build-docs-site.py
+
+# api-docs-check: compiler-backed API docs self-test — checks extraction,
+# core method coverage, stdlib and project usage snippets via `emo check`,
+# and every internal link/anchor of the built site (incl. /projects/).
+#
+# api-docs-check: verify Web API docs and generated examples
+api-docs-check:
+    devtools/api-docs-selftest.sh
 
 # publish-docs: build and upload the documentation site to
 # docs.emo-lang.cn over the same SSH channel the release uses
