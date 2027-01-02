@@ -3792,33 +3792,48 @@ and emit_method env d (ty : Emo_check.t) ~(boxed : bool) (self_ : Emo_ir.expr)
              have the kind, so the test answers false once the receiver
              has run. *)
           put env "    li a0, %d\n" bool_false)
-  | "is", [ { Emo_ir.desc = Type_ref target; _ } ] -> (
+  | "is", [ { Emo_ir.desc = Type_ref target; _ } ] ->
       emit_expr env d self_;
-      put env "    andi a0, a0, -32\n";
-      put env "    ld t0, 8(a0)\n";
-      match List.assoc_opt target env.structs with
+      (* Only an instance cell (tag tag_instance, kind its half) holds a
+         struct/class id at offset 8: an immediate (`P.none`, Bool,
+         Char) or another heap kind (`Int64`, `Array`) answers false
+         before the tag bits are masked off and offset 8 is read. *)
+      let l_no = fresh_label env "isno" in
+      let l_done = fresh_label env "isdone" in
+      put env "    andi t2, a0, 1\n";
+      put env "    bnez t2, %s\n" l_no;
+      put env "    srli t2, a0, 1\n";
+      put env "    andi t2, t2, 15\n";
+      put env "    li t3, %d\n" (tag_instance lsr 1);
+      put env "    bne t2, t3, %s\n" l_no;
+      (match List.assoc_opt target env.structs with
       | Some c ->
+          put env "    andi t4, a0, -32\n";
+          put env "    ld t0, 8(t4)\n";
           put env "    li t1, %d\n" c.cls_id;
           put env "    sub t0, t0, t1\n";
-          put env "    seqz t0, t0\n";
-          put env "    slli t0, t0, 4\n    addi t0, t0, 1\n    mv a0, t0\n"
+          put env "    seqz t3, t0\n"
       | None -> (
           match List.assoc_opt target env.ifaces with
           | Some sigs ->
+              put env "    andi t4, a0, -32\n";
+              put env "    ld t0, 8(t4)\n";
               put env "    la t1, emo_iface_%s\n" (Emo_ir.sanitize_ident target);
-              (* the row's width is the interface's own method count —
-                 the same stride the dispatch rides; slot 0 of the
-                 receiver's row names an implementation (or an adapter)
-                 exactly when the struct implements the interface *)
               put env "    li t3, %d\n" (List.length sigs);
               put env "    mul t0, t0, t3\n";
               put env "    slli t0, t0, 3\n";
               put env "    add t1, t1, t0\n";
               put env "    ld t2, 0(t1)\n";
-              put env "    seqz t0, t2\n";
-              put env "    xori t0, t0, 1\n";
-              put env "    slli t0, t0, 4\n    addi t0, t0, 1\n    mv a0, t0\n"
-          | None -> refuse (Printf.sprintf "`is(%s)`" target)))
+              put env "    seqz t3, t2\n";
+              put env "    xori t3, t3, 1\n"
+          | None -> refuse (Printf.sprintf "`is(%s)`" target)));
+      put env "    j %s\n" l_done;
+      put env "%s:\n" l_no;
+      put env "    li t3, 0\n";
+      put env "%s:\n" l_done;
+      put env "    slli t0, t3, 4\n";
+      put env "    addi t0, t0, 1\n";
+      put env "    mv a0, t0\n"
   | "from_int64", [ x ]
     when match self_.Emo_ir.desc with
          | Emo_ir.Type_ref "Byte" -> true
