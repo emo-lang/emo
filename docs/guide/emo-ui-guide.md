@@ -1,9 +1,9 @@
 # The EmoUI Guide
 
-The complete guide to EmoUI, the component-based UI framework written in Emo:
-one declarative tree of nodes rendered by a headless test backend, a
-macOS/AppKit window, a GTK 4 window, a browser page over Wasm, or a
-framebuffer — from the same application code. This page is what `emo man
+The complete guide to EmoUI. EmoUI is the component-based UI framework
+written in Emo: one declarative tree of nodes is rendered by a headless test
+backend, a macOS/AppKit window, a GTK 4 window, a browser page over Wasm, or
+a framebuffer — from the same application code. This page is what `emo man
 emo-ui-guide` serves (`emo man emo-ui-guide --cn` serves its Chinese mirror);
 `projects/emo-ui/docs/` carries the per-package references and points back
 here, and [`docs/emo-ui/intro.md`](../emo-ui/intro.md) is the shorter

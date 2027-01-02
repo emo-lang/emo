@@ -481,11 +481,12 @@ let intersperse_blocks blocks =
   in
   go None blocks
 
-let render_body markdown =
-  parse_blocks (lines markdown)
-  |> List.map (fun block -> (block, block_lines block))
+let render_blocks blocks =
+  blocks |> List.map (fun block -> (block, block_lines block))
   |> List.filter (fun (_, lines) -> lines <> [])
   |> intersperse_blocks
+
+let render_body markdown = render_blocks (parse_blocks (lines markdown))
 
 (* ---- the overview's package table ---- *)
 
@@ -711,6 +712,10 @@ let page ~(kind : kind) ~(name : string) ~(summary : string)
     emit b ""
   end;
   emit b "DESCRIPTION";
+  (* a section the body opens with never sits flush under this header *)
+  (match body with
+  | l :: _ when not (starts_with indent l) -> emit b ""
+  | _ -> ());
   List.iter (emit b) body;
   emit b "";
   emit b "SEE ALSO";
@@ -752,12 +757,60 @@ let see_also (page : page) : string list =
       ]
   | Guide | Introduction | Structure -> [ "emo man — list the pages" ]
 
+(* Whether the NAME line is the body's own opening sentence: a guide's
+   and a structure's summary is cut from it, and so is a Chinese page's
+   (a mirror has no separate listing row) and an English package page's
+   when the overview table carries no row for it. *)
+let body_opens_with_summary ~(zh : bool) (item : page) : bool =
+  match item.kind with
+  | Guide | Structure -> true
+  | Package ->
+      zh || not (List.exists (fun (n, _, _) -> n = item.name) (overview_rows ()))
+  | Introduction -> false
+
+(* The NAME line already says the body's opening sentence, so the laid
+   out page starts with the sentence after it; the piped markdown keeps
+   the file's own bytes. The cut runs on the raw paragraph text — reflow
+   strips the inline marks later — and only a plain paragraph is cut, so
+   a page opening on a table or a list keeps its body. *)
+let without_opening_sentence ~(zh : bool) (blocks : block list) : block list =
+  let rec split_headings acc = function
+    | (Heading _ as h) :: rest -> split_headings (h :: acc) rest
+    | rest -> (List.rev acc, rest)
+  in
+  let headings, rest = split_headings [] blocks in
+  match rest with
+  | Para src :: after -> (
+      let text = String.concat " " src in
+      let finish =
+        if zh then
+          (* past the full stop, byte for byte *)
+          match find_sub text ~from:0 "。" with
+          | Some k -> Some (k + String.length "。")
+          | None -> None
+        else
+          match String.index_opt text '.' with
+          | Some i -> Some (i + 1)
+          | None -> None
+      in
+      match finish with
+      | None -> blocks
+      | Some k -> (
+          let kept = String.trim (String.sub text k (String.length text - k)) in
+          if kept = "" then headings @ after
+          else headings @ (Para [ kept ] :: after)))
+  | _ -> blocks
+
 (* The page laid out for a terminal. *)
 let page_text ?(zh = false) (item : page) : string =
+  let body =
+    if body_opens_with_summary ~zh item then
+      render_blocks
+        (without_opening_sentence ~zh (parse_blocks (lines item.markdown)))
+    else render_body item.markdown
+  in
   page ~kind:item.kind ~name:item.name ~summary:(summary_for ~zh item)
-    ~synopsis:(synopsis item)
-    ~body:(render_body item.markdown)
-    ~see_also:(see_also item)
+    ~synopsis:(synopsis item) ~body ~see_also:(see_also item)
 
 (* ---- the listing ---- *)
 

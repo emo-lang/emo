@@ -1,6 +1,6 @@
 # `plot` 指南（完整手册页）
 
-Emo `plot` 包的完整指南与参考，覆盖数组 `Canvas` 画图、不可变 `Figure` 与 `Axes` 值图、`Table` 驱动的统计图与分面、底层 mark、主题，以及 SVG、终端和 PNG 输出。本页的英文源文件是 `docs/guide/plot-guide.md`，即 `emo man plot-guide` 提供的内容；本中文译文（`docs/zh-CN/guide/plot-guide.md`）就是 `emo man plot-guide --cn` 提供的内容（管道输出原样打印对应源文件字节，终端上排版成 man 页）；`emo man plot --cn` 是精简包参考页的中文版。
+Emo `plot` 包的完整指南与参考。覆盖数组 `Canvas` 画图、不可变 `Figure` 与 `Axes` 值图、`Table` 驱动的统计图与分面、底层 mark、主题，以及 SVG、终端和 PNG 输出。本页的英文源文件是 `docs/guide/plot-guide.md`，即 `emo man plot-guide` 提供的内容；本中文译文（`docs/zh-CN/guide/plot-guide.md`）就是 `emo man plot-guide --cn` 提供的内容（管道输出原样打印对应源文件字节，终端上排版成 man 页）；`emo man plot --cn` 是精简包参考页的中文版。
 
 ## 能力范围与保证
 

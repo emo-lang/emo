@@ -1,6 +1,6 @@
 # The `plot` Guide
 
-The complete guide and reference for the Emo plot package: array charts on a Canvas, immutable Figure and Axes values, Table-driven statistical charts and faceting, low-level marks, themes, and SVG, terminal, and PNG output. This page is what `emo man plot-guide` serves (`emo man plot-guide --cn` serves its Chinese mirror); `emo man plot` carries the package reference and points back here.
+The complete guide and reference for the `plot` package. This guide covers array charts on a Canvas, immutable Figure and Axes values, Table-driven statistical charts and faceting, low-level marks, themes, and SVG, terminal, and PNG output. This page is what `emo man plot-guide` serves (`emo man plot-guide --cn` serves its Chinese mirror); `emo man plot` carries the package reference and points back here.
 
 ## Scope and guarantees
 
