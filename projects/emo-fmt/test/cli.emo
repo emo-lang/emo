@@ -1,0 +1,22 @@
+// Tests for the command line's helpers: the path pieces and the
+// option parsing's edges. The end-to-end runs belong to the shell.
+// Run with `emo test`.
+
+def test_basename() {
+  expect_equal("c.emo", cli.basename("a/b/c.emo"))
+  expect_equal("main.emo", cli.basename("main.emo"))
+  expect_equal("", cli.basename("dir/"))
+}
+
+def test_join() {
+  expect_equal("a/b", cli.join("a", "b"))
+  expect_equal("a/b", cli.join("a/", "b"))
+  expect_equal("/b", cli.join("", "b"))
+}
+
+def test_version_flag() {
+  expect_true(cli.usage().contains?("emo-fmt [OPTIONS]"))
+  expect_true(cli.usage().contains?("-w"))
+  expect_true(cli.usage().contains?("-d"))
+  expect_true(cli.usage().contains?("--manifest"))
+}

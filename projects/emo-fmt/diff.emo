@@ -1,0 +1,277 @@
+// The unified diff `-d` prints: two texts compared line by line. The
+// longest common subsequence is found by Hirschberg's divide and
+// conquer — linear memory, so a file that changed on every line still
+// diffs — and an unchanged line is never reported as changed. Three
+// lines of context surround each change; a change further than three
+// unchanged lines from the last one opens a hunk of its own.
+
+def zeros(k Int64) Array[Int64] {
+  const b = ArrayBuilder.new()
+  var i = 0
+  while i < k {
+    b.push(0)
+    i = i + 1
+  }
+  return b.to_array()
+}
+
+// One row of the LCS table: lengths[j] is the LCS of a[alo..ahi)
+// against b[blo..blo+j), both read forward — or both read backward,
+// when `forward` is false, which is the same lengths mirrored.
+def row(a Array[String], alo Int64, ahi Int64, b Array[String], blo Int64, bhi Int64, forward Bool) Array[Int64] {
+  const m = bhi - blo
+  var prev = zeros(m + 1)
+  var cur = zeros(m + 1)
+  var i = 0
+  while i < ahi - alo {
+    var ai = a[alo + i]
+    if !forward {
+      ai = a[ahi - 1 - i]
+    }
+    cur[0] = 0
+    var j = 0
+    while j < m {
+      var bj = b[blo + j]
+      if !forward {
+        bj = b[bhi - 1 - j]
+      }
+      if ai == bj {
+        cur[j + 1] = prev[j] + 1
+      } else {
+        cur[j + 1] = prev[j + 1]
+        if cur[j] > cur[j + 1] {
+          cur[j + 1] = cur[j]
+        }
+      }
+      j = j + 1
+    }
+    const t = prev
+    prev = cur
+    cur = t
+    i = i + 1
+  }
+  return prev
+}
+
+// The pairs of one LCS of a[alo..ahi) and b[blo..bhi), in order: each
+// an index into a beside the index into b it matches.
+def lcs(a Array[String], alo Int64, ahi Int64, b Array[String], blo Int64, bhi Int64, out ArrayBuilder[(Int64, Int64)]) {
+  const n = ahi - alo
+  const m = bhi - blo
+  if n == 0 || m == 0 {
+    return
+  }
+  if n == 1 {
+    var j = 0
+    while j < m {
+      if a[alo] == b[blo + j] {
+        out.push((alo, blo + j))
+        return
+      }
+      j = j + 1
+    }
+    return
+  }
+  if m == 1 {
+    var i = 0
+    while i < n {
+      if a[alo + i] == b[blo] {
+        out.push((alo + i, blo))
+        return
+      }
+      i = i + 1
+    }
+    return
+  }
+  const mid = alo + n / 2
+  const left = row(a, alo, mid, b, blo, bhi, true)
+  const right = row(a, mid, ahi, b, blo, bhi, false)
+  // the first k lines of b match the left half, the rest the right:
+  // the k that matches the most
+  var best = -1
+  var best_k = 0
+  var k = 0
+  while k <= m {
+    const total = left[k] + right[m - k]
+    if total > best {
+      best = total
+      best_k = k
+    }
+    k = k + 1
+  }
+  lcs(a, alo, mid, b, blo, blo + best_k, out)
+  lcs(a, mid, ahi, b, blo + best_k, bhi, out)
+}
+
+// A text as its lines, the newline that ends each one dropped — and a
+// final newline with nothing after it is not a line.
+def split_lines(text String) Array[String] {
+  const parts = text.split("\n")
+  var n = parts.length()
+  if n > 0 && parts[n - 1] == "" {
+    n = n - 1
+  }
+  const out = ArrayBuilder.new()
+  var i = 0
+  while i < n {
+    out.push(parts[i])
+    i = i + 1
+  }
+  return out.to_array()
+}
+
+// `l,s` as a hunk header spells it: `before` is how many lines precede
+// the range, so a single line is `before + 1`, an empty range the line
+// before it and `,0`.
+def range(before Int64, count Int64) String {
+  if count == 0 {
+    return "${before},0"
+  }
+  if count == 1 {
+    return "${before + 1}"
+  }
+  return "${before + 1},${count}"
+}
+
+// The unified diff of two texts, "" when they are the same. A last
+// line without its newline is marked the way diff marks it.
+def unified(old String, new String, old_label String, new_label String) String {
+  if old == new {
+    return ""
+  }
+  const a = split_lines(old)
+  const b = split_lines(new)
+  const matches = ArrayBuilder.new()
+  lcs(a, 0, a.length(), b, 0, b.length(), matches)
+  const pairs = matches.to_array()
+  // The one difference the line diff cannot see is the final newline:
+  // when every line matches, the last line is reported as replaced.
+  var last_pair = pairs.length()
+  if pairs.length() == a.length() && a.length() == b.length() {
+    last_pair = last_pair - 1
+  }
+  // the script: one entry per output line — the marker, the text, and
+  // the line it is in the old text and in the new (-1 when in neither)
+  const marks = ArrayBuilder.new()
+  const texts = ArrayBuilder.new()
+  const olds = ArrayBuilder.new()
+  const news = ArrayBuilder.new()
+  var i = 0
+  var j = 0
+  var p = 0
+  while i < a.length() || j < b.length() {
+    var take = false
+    if p < last_pair && pairs[p][0] == i && pairs[p][1] == j {
+      take = true
+    }
+    if take {
+      marks.push(" ")
+      texts.push(a[i])
+      olds.push(i)
+      news.push(j)
+      i = i + 1
+      j = j + 1
+      p = p + 1
+    } else {
+      var limit = a.length()
+      if p < last_pair {
+        limit = pairs[p][0]
+      }
+      while i < limit {
+        marks.push("-")
+        texts.push(a[i])
+        olds.push(i)
+        news.push(-1)
+        i = i + 1
+      }
+      limit = b.length()
+      if p < last_pair {
+        limit = pairs[p][1]
+      }
+      while j < limit {
+        marks.push("+")
+        texts.push(b[j])
+        olds.push(-1)
+        news.push(j)
+        j = j + 1
+      }
+    }
+  }
+  const old_ends = old.ends_with?("\n")
+  const new_ends = new.ends_with?("\n")
+  const out = ArrayBuilder.new()
+  out.push("diff ${old_label} ${new_label}\n--- ${old_label}\n+++ ${new_label}\n")
+  const n = marks.length()
+  const ctx = 3
+  var k = 0
+  while k < n {
+    if marks.get(k) == " " {
+      k = k + 1
+      continue
+    }
+    var start = k - ctx
+    if start < 0 {
+      start = 0
+    }
+    // the last change close enough to share this hunk
+    var last = k
+    var going = true
+    while going {
+      var nx = last + 1
+      while nx < n && marks.get(nx) == " " {
+        nx = nx + 1
+      }
+      if nx >= n {
+        going = false
+      } else {
+        if nx - last - 1 > 2 * ctx {
+          going = false
+        } else {
+          last = nx
+        }
+      }
+    }
+    var end = last + 1 + ctx
+    if end > n {
+      end = n
+    }
+    var old_start = 0
+    var new_start = 0
+    var old_count = 0
+    var new_count = 0
+    var q = 0
+    while q < end {
+      const mk = marks.get(q)
+      if mk != "+" {
+        if q < start {
+          old_start = old_start + 1
+        }
+        old_count = old_count + 1
+      }
+      if mk != "-" {
+        if q < start {
+          new_start = new_start + 1
+        }
+        new_count = new_count + 1
+      }
+      q = q + 1
+    }
+    out.push("@@ -${range(old_start, old_count)} +${range(new_start, new_count)} @@\n")
+    q = start
+    while q < end {
+      out.push(marks.get(q) + texts.get(q) + "\n")
+      const oi = olds.get(q)
+      const nj = news.get(q)
+      if oi >= 0 && oi == a.length() - 1 && !old_ends {
+        out.push("\\ No newline at end of file\n")
+      } else {
+        if nj >= 0 && nj == b.length() - 1 && !new_ends {
+          out.push("\\ No newline at end of file\n")
+        }
+      }
+      q = q + 1
+    }
+    k = end
+  }
+  return out.to_array().join("")
+}

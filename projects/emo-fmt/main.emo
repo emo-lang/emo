@@ -1,0 +1,10 @@
+// emo-fmt — gofmt for Emo. The entry point only: the command line
+// lives in cli, so the tests can reach it without running the program.
+
+import "os"
+
+def main() {
+  os._exit(cli.run(os.argv()))
+}
+
+main()

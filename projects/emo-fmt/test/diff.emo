@@ -1,0 +1,52 @@
+// Tests for the unified diff: the hunks, the headers, the context,
+// and the final newline. Run with `emo test`.
+
+def diff_of(old String, new String) String {
+  return diff.unified(old, new, "a", "b")
+}
+
+def test_identical_answers_empty() {
+  expect_equal("", diff_of("same\ntext\n", "same\ntext\n"))
+  expect_equal("", diff_of("", ""))
+}
+
+def test_one_changed_line() {
+  const want = "diff a b\n--- a\n+++ b\n@@ -1,5 +1,5 @@\n a\n b\n-c\n+X\n d\n e\n"
+  expect_equal(want, diff_of("a\nb\nc\nd\ne\n", "a\nb\nX\nd\ne\n"))
+}
+
+def test_addition_at_the_end() {
+  const want = "diff a b\n--- a\n+++ b\n@@ -1 +1,2 @@\n a\n+b\n"
+  expect_equal(want, diff_of("a\n", "a\nb\n"))
+}
+
+def test_far_changes_make_two_hunks() {
+  const old = "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n"
+  const new = "one\n2\n3\n4\n5\n6\n7\n8\n9\nten\n"
+  const want = "diff a b\n--- a\n+++ b\n@@ -1,4 +1,4 @@\n-1\n+one\n 2\n 3\n 4\n@@ -7,4 +7,4 @@\n 7\n 8\n 9\n-10\n+ten\n"
+  expect_equal(want, diff_of(old, new))
+}
+
+def test_close_changes_share_a_hunk() {
+  const old = "a\nb\nc\nd\ne\nf\ng\n"
+  const new = "a\nB\nc\nd\nE\nf\ng\n"
+  const want = "diff a b\n--- a\n+++ b\n@@ -1,7 +1,7 @@\n a\n-b\n+B\n c\n d\n-e\n+E\n f\n g\n"
+  expect_equal(want, diff_of(old, new))
+}
+
+def test_empty_becomes_full() {
+  const want = "diff a b\n--- a\n+++ b\n@@ -0,0 +1 @@\n+only\n"
+  expect_equal(want, diff_of("", "only\n"))
+}
+
+def test_the_final_newline_is_a_change() {
+  const want = "diff a b\n--- a\n+++ b\n@@ -1 +1 @@\n-x\n+x\n\\ No newline at end of file\n"
+  expect_equal(want, diff_of("x\n", "x"))
+}
+
+def test_range_spellings() {
+  expect_equal("1", diff.range(0, 1))
+  expect_equal("1,5", diff.range(0, 5))
+  expect_equal("6,4", diff.range(5, 4))
+  expect_equal("2,0", diff.range(2, 0))
+}

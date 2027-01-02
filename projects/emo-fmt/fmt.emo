@@ -1,0 +1,2433 @@
+// The formatter: a recursive-descent reader of the token stream that
+// prints as it reads. The grammar is walked the way the compiler walks
+// it, so what prints is what the compiler accepts, and a token the
+// grammar has no place for stops the run with a diagnostic in the
+// compiler's own words — a file is never rewritten on a guess.
+//
+// The line breaks are the author's and stay where they were put: in
+// Emo a line break is syntax (`} else {`, an initializer on its `=`'s
+// line), so no token ever moves across one. What the printer decides,
+// and all it decides:
+//
+//   — indentation: two spaces per block level. A line broken inside
+//     brackets sits one level in from the line that opened the
+//     innermost open bracket; a closing bracket on its own line returns
+//     to that line's indent. A line that continues a run of binary
+//     operators or a `.` chain sits one level in from where that run
+//     began.
+//   — the spaces between two tokens on one line: none around `.` and
+//     the brackets of a call or an index, one after `,` and `;`, one
+//     around every other operator and every keyword, none after a
+//     unary operator, one inside a map's braces and a one-line block's
+//     braces, two before a trailing comment.
+//   — blank lines: at most one in a row, none directly after an opening
+//     bracket or before a closing one, none above the first token; the
+//     file ends with exactly one newline.
+//
+// The output is the input's tokens in the input's order, nothing
+// added, dropped, or re-spelled — which is what makes formatting
+// idempotent and leaves the program's meaning untouched.
+
+const spaces16 = "                "
+const cmp_ops = ["==", "!=", "<", "<=", ">", ">="]
+const unary_ops = ["!", "-", "~"]
+
+class Fmt {
+  def init(toks Array[lex.Tok], manifest Bool) {
+    self.toks = toks
+    self.manifest = manifest
+    self.pos = 0
+    self.err = ""
+    self.out ArrayBuilder[String] = ArrayBuilder.new()
+    // the line being written
+    self.started = false
+    self.line_len = 0
+    self.cur_indent = 0
+    // the innermost bracket still open: its kind ("" for none) and
+    // the indent of the line that opened it
+    self.fkind = ""
+    self.findent = 0
+    // the next token opens an element — a statement, a member, a branch
+    self.at_start = true
+    // where the current run of operators or `.` members began, and
+    // whether the next token carries that run onto a new line
+    self.chain = 0
+    self.cont = false
+    self.pending_mark = false
+    self.marked_indent = 0
+    // the piece just printed, for the spacing before the next one
+    self.prev_kind = ""
+    self.prev_text = ""
+    self.prev_line = 0
+    self.prev_end = 0
+    self.after_open = false
+    // the token before the cursor, whatever comments stand between
+    self.prev_tok_kind = ""
+    self.prev_tok_text = ""
+    // whether the expression just read ends in a member or an element —
+    // the targets an assignment with a type annotation accepts
+    self.last_member = false
+    // while an if/while/for/case header parses: the `{` on the
+    // header's line opens the body instead of standing where `->` belongs
+    self.header_brace = false
+    // the next token takes a space before it whatever its kind — a
+    // tuple type's `(` after a parameter list or a binding's name
+    self.space_next = false
+  }
+
+  // ---- reading the stream ----
+
+  def dead() Bool {
+    return self.err != ""
+  }
+
+  def alive() Bool {
+    return self.err == ""
+  }
+
+  def cur() lex.Tok {
+    return self.toks[self.pos]
+  }
+
+  def ahead(k Int64) lex.Tok {
+    const j = self.pos + k
+    if j >= self.toks.length() {
+      return self.toks[self.toks.length() - 1]
+    }
+    return self.toks[j]
+  }
+
+  def is_op(text String) Bool {
+    const t = self.cur()
+    return t.kind == "op" && t.text == text
+  }
+
+  def is_kw(text String) Bool {
+    const t = self.cur()
+    return t.kind == "kw" && t.text == text
+  }
+
+  def is_any_op(texts Array[String]) Bool {
+    const t = self.cur()
+    if t.kind != "op" {
+      return false
+    }
+    var i = 0
+    while i < texts.length() {
+      if texts[i] == t.text {
+        return true
+      }
+      i = i + 1
+    }
+    return false
+  }
+
+  // Whether a `.` is the next token — `emo.` heads a runtime call, a bare `emo` a function group.
+  def is_dot_ahead() Bool {
+    const nx = self.ahead(1)
+    return nx.kind == "op" && nx.text == "."
+  }
+
+  // A type can start here: a type name, a module prefix, a tuple type.
+  def starts_type() Bool {
+    const t = self.cur()
+    if t.kind == "upper" || t.kind == "ident" {
+      return true
+    }
+    return t.kind == "op" && t.text == "("
+  }
+
+  def at_block_close() Bool {
+    const t = self.cur()
+    if t.kind == "eof" {
+      return true
+    }
+    return t.kind == "op" && t.text == "}"
+  }
+
+  // Whether a token sits right against the one before it — what a
+  // call's parentheses owe their callee and an optional `?` its type.
+  def touches_previous(t lex.Tok) Bool {
+    return self.prev_line == t.line && self.prev_end == t.col
+  }
+
+  def fail(message String) {
+    if self.err != "" {
+      return
+    }
+    const t = self.cur()
+    self.err = "${t.line}:${t.col}: ${message}"
+  }
+
+  def found() String {
+    return lex.describe(self.cur())
+  }
+
+  def begin() {
+    self.at_start = true
+  }
+
+  // ---- printing ----
+
+  def write(text String) {
+    self.out.push(text)
+    self.line_len = self.line_len + text.length()
+  }
+
+  def pad(n Int64) {
+    var left = n
+    while left >= 16 {
+      self.out.push(spaces16)
+      left = left - 16
+    }
+    if left > 0 {
+      self.out.push(spaces16.substring(0, left))
+    }
+    self.line_len = self.line_len + n
+  }
+
+  // The indent of a line starting here. `role` is "closer" for the
+  // bracket that closes the innermost open one, "inner" for a comment
+  // standing before that bracket, "" for everything else.
+  def line_indent(role String) Int64 {
+    if self.cont && role == "" {
+      return self.chain + 2
+    }
+    if self.fkind == "" {
+      if self.at_start {
+        return 0
+      }
+      return self.chain + 2
+    }
+    if role == "closer" {
+      return self.findent
+    }
+    if role == "inner" {
+      return self.findent + 2
+    }
+    if self.fkind != "block" {
+      return self.findent + 2
+    }
+    if self.at_start {
+      return self.findent + 2
+    }
+    return self.chain + 2
+  }
+
+  // Starts a new line: one blank line at most, none directly after an
+  // opening bracket or before a closing one, none above the first piece.
+  def newline(count Int64, tight Bool) {
+    if !self.started {
+      return
+    }
+    var k = count
+    if k > 2 {
+      k = 2
+    }
+    if tight || self.after_open {
+      k = 1
+    }
+    if k == 2 {
+      self.out.push("\n\n")
+    } else {
+      self.out.push("\n")
+    }
+    self.line_len = 0
+  }
+
+  // Whether a space goes between the piece just printed and the one
+  // about to print, when they share a line.
+  def need_space(pk String, pt String, ck String, ct String) Bool {
+    // a map's braces and a block's braces: tight when the two touch,
+    // one space inside otherwise
+    if ck == "rbrace_m" {
+      return pk != "lbrace_m"
+    }
+    if ck == "rbrace_b" {
+      return pk != "lbrace_b"
+    }
+    // the piece about to print takes nothing before it
+    if ck == "op" && (ct == ")" || ct == "]" || ct == "," || ct == ";" || ct == "." || ct == ":" || ct == "?") {
+      return false
+    }
+    // a string's own pieces: the text, the interpolation's braces, the
+    // closing quote all touch — the map's inner space is the opening
+    // quote's business, decided against the brace before it
+    if ck == "chunk" {
+      return false
+    }
+    if ck == "interp_close" || ck == "str_end" {
+      return false
+    }
+    if ck == "interp_open" && (pk == "chunk" || pk == "str_open") {
+      return false
+    }
+    // the piece just printed gives nothing after it
+    if pk == "op" && (pt == "(" || pt == "[" || pt == ".") {
+      return false
+    }
+    if pk == "uop" || pk == "scolon" || pk == "interp_open" || pk == "str_open" || pk == "directive" {
+      return false
+    }
+    // a call's parentheses and an index's bracket touch what they
+    // read; after a keyword, a comma, or an operator they do not (a
+    // quote's hole reads as one token)
+    if ck == "op" && (ct == "(" || ct == "[") {
+      if pk == "ident" || pk == "upper" || pk == "num" || pk == "char" || pk == "str_end" || pk == "interp_close" {
+        return false
+      }
+      if pk == "op" && (pt == ")" || pt == "]" || pt == "?") {
+        return false
+      }
+      return true
+    }
+    return true
+  }
+
+  def piece(kind String, text String, nl Int64, role String) {
+    var indent = self.cur_indent
+    if nl > 0 && self.started {
+      self.newline(nl, role == "closer")
+      indent = self.line_indent(role)
+      self.pad(indent)
+      self.cur_indent = indent
+    }
+    if !self.started {
+      indent = 0
+      self.cur_indent = 0
+    }
+    if nl == 0 && self.line_len > 0 {
+      if self.space_next || self.need_space(self.prev_kind, self.prev_text, kind, text) {
+        self.write(" ")
+      }
+    }
+    if self.at_start {
+      self.chain = indent
+      self.at_start = false
+    }
+    if self.pending_mark {
+      self.marked_indent = indent
+      self.pending_mark = false
+    }
+    self.write(text)
+    self.prev_kind = kind
+    self.prev_text = text
+    self.cont = false
+    self.space_next = false
+    self.started = true
+    self.after_open = kind == "lbrace_b" || kind == "lbrace_m" || (kind == "op" && (text == "(" || text == "["))
+  }
+
+  // Prints one token: the comments before it first, each where the
+  // source had it, then the token itself. The end of the file prints
+  // its trailing comments and nothing else.
+  def put(t lex.Tok, kind String, text String, role String) {
+    var i = 0
+    while i < t.pre.length() {
+      self.comment(t.pre[i], role)
+      i = i + 1
+    }
+    if kind != "eof" {
+      self.piece(kind, text, t.nl, role)
+      self.prev_line = t.line
+      self.prev_end = t.col + t.text.length()
+      self.prev_tok_kind = t.kind
+      self.prev_tok_text = t.text
+    }
+  }
+
+  def comment(c lex.Cmt, role String) {
+    if c.nl == 0 {
+      // trailing the code on its line
+      if self.line_len > 0 {
+        self.write("  ")
+      }
+    } else {
+      self.newline(c.nl, false)
+      var r = ""
+      if role == "closer" {
+        r = "inner"
+      }
+      self.pad(self.line_indent(r))
+    }
+    self.write(c.text)
+    self.prev_kind = "comment"
+    self.prev_text = c.text
+    self.after_open = false
+    self.started = true
+  }
+
+  def advance() {
+    if self.cur().kind != "eof" {
+      self.pos = self.pos + 1
+    }
+  }
+
+  def tok() {
+    if self.dead() {
+      return
+    }
+    const t = self.cur()
+    self.put(t, t.kind, t.text, "")
+    self.advance()
+  }
+
+  // The same, with the role the grammar gives the token — a block's
+  // brace, a map's brace, a unary operator, the sugar colon.
+  def tok_as(kind String) {
+    if self.dead() {
+      return
+    }
+    const t = self.cur()
+    self.put(t, kind, t.text, "")
+    self.advance()
+  }
+
+  def tok_close(kind String) {
+    if self.dead() {
+      return
+    }
+    const t = self.cur()
+    self.put(t, kind, t.text, "closer")
+    self.advance()
+  }
+
+  def expect_op(text String, what String) {
+    if self.dead() {
+      return
+    }
+    if !self.is_op(text) {
+      self.fail("expected ${what}, found ${self.found()}")
+      return
+    }
+    self.tok()
+  }
+
+  def expect_kw(text String, what String) {
+    if self.dead() {
+      return
+    }
+    if !self.is_kw(text) {
+      self.fail("expected ${what}, found ${self.found()}")
+      return
+    }
+    self.tok()
+  }
+
+  // ---- brackets ----
+
+  // Called right after an opening bracket printed: remembers what is
+  // open and where, and answers the frame it replaced — the value
+  // close_frame takes back.
+  def open_frame(kind String) (String, Int64) {
+    const saved = (self.fkind, self.findent)
+    self.fkind = kind
+    self.findent = self.cur_indent
+    return saved
+  }
+
+  def close_frame(saved (String, Int64)) {
+    self.fkind = saved[0]
+    self.findent = saved[1]
+  }
+
+  def open_block() (String, Int64) {
+    self.tok_as("lbrace_b")
+    return self.open_frame("block")
+  }
+
+  def close_block(saved (String, Int64)) {
+    if self.dead() {
+      return
+    }
+    if !self.is_op("}") {
+      self.fail("expected `}`, found ${self.found()}")
+      return
+    }
+    self.tok_close("rbrace_b")
+    self.close_frame(saved)
+  }
+
+  // A `{ ... }` body of statements: one per line, each an element of
+  // the body.
+  def block() {
+    if self.dead() {
+      return
+    }
+    if !self.is_op("{") {
+      self.fail("expected `{`, found ${self.found()}")
+      return
+    }
+    const saved = self.open_block()
+    while self.alive() && !self.at_block_close() {
+      self.begin()
+      self.stmt()
+    }
+    self.close_block(saved)
+  }
+
+  // ---- the file ----
+
+  def program() {
+    while self.alive() && self.cur().kind != "eof" {
+      self.item()
+    }
+    if self.dead() {
+      return
+    }
+    // the end: whatever comments trail the last token
+    self.tok()
+  }
+
+  def item() {
+    if self.dead() {
+      return
+    }
+    self.begin()
+    while self.alive() && self.cur().kind == "directive" {
+      self.directive()
+    }
+    if self.dead() {
+      return
+    }
+    self.begin()
+    self.item_decl()
+  }
+
+  // A `// #role` or `// @macro` line above a declaration, its
+  // arguments in the parentheses that touch its name.
+  def directive() {
+    const t = self.cur()
+    if t.nl == 0 && self.line_len > 0 {
+      self.fail("a directive must be on its own line — it attaches to the declaration directly below it")
+      return
+    }
+    self.tok()
+    if self.dead() {
+      return
+    }
+    if self.is_op("(") && self.cur().nl == 0 {
+      self.tok()
+      const saved = self.open_frame("paren")
+      while self.alive() {
+        self.expr()
+        if self.dead() {
+          return
+        }
+        if self.is_op(",") {
+          self.tok()
+          continue
+        }
+        break
+      }
+      if !self.is_op(")") {
+        self.fail("expected `)` to close the directive's arguments, found ${self.found()}")
+        return
+      }
+      self.tok_close("op")
+      self.close_frame(saved)
+    }
+  }
+
+  def item_decl() {
+    if self.dead() {
+      return
+    }
+    const t = self.cur()
+    if t.kind == "kw" {
+      if t.text == "import" {
+        self.import_item()
+        return
+      }
+      if t.text == "def" {
+        self.definition(false)
+        return
+      }
+      if t.text == "struct" || t.text == "class" {
+        self.type_body()
+        return
+      }
+      if t.text == "interface" {
+        self.interface_item()
+        return
+      }
+      if t.text == "enum" {
+        self.enum_item()
+        return
+      }
+      if t.text == "emo" && !self.is_dot_ahead() {
+        self.group()
+        return
+      }
+      self.stmt()
+      return
+    }
+    if t.kind == "ident" && t.text == "foreign" && self.ahead(1).kind == "kw" && self.ahead(1).text == "def" {
+      self.foreign()
+      return
+    }
+    self.stmt()
+  }
+
+  def import_item() {
+    self.tok()
+    const t = self.cur()
+    if t.kind == "eof" || t.nl > 0 {
+      self.fail("`import` expects a package name string on the same line")
+      return
+    }
+    if t.kind != "str_open" {
+      self.fail("`import` expects a package name string, found ${self.found()}")
+      return
+    }
+    self.string()
+    self.end_statement()
+  }
+
+  // A string literal: its quotes, its literal text, and its
+  // interpolations — the expression inside each one printed like any
+  // other.
+  def string() {
+    if self.dead() {
+      return
+    }
+    if self.cur().kind != "str_open" {
+      self.fail("expected a string, found ${self.found()}")
+      return
+    }
+    self.tok()
+    var closed = false
+    while self.alive() && !closed {
+      const k = self.cur().kind
+      case k {
+        "chunk" then {
+          self.tok()
+        }
+        "interp_open" then {
+          self.tok()
+          self.expr()
+          if self.dead() {
+            return
+          }
+          if self.cur().kind != "interp_close" {
+            self.fail("expected `}` to close the interpolation, found ${self.found()}")
+            return
+          }
+          self.tok()
+        }
+        "str_end" then {
+          self.tok()
+          closed = true
+        }
+        default then {
+          self.fail("expected the rest of the string, found ${self.found()}")
+        }
+      }
+    }
+  }
+
+  def end_statement() {
+    if self.dead() {
+      return
+    }
+    const t = self.cur()
+    if t.kind == "eof" || t.nl > 0 {
+      return
+    }
+    if t.kind == "op" && t.text == "}" {
+      return
+    }
+    if t.kind == "op" && t.text == ";" {
+      self.fail("`;` separates a `for` header's clauses; it has no use outside one")
+      return
+    }
+    self.fail("expressions cannot be juxtaposed — start a new statement on the next line (found ${self.found()})")
+  }
+
+  // `foreign def name(params) Type = "symbol"` — the C binding.
+  def foreign() {
+    self.tok()
+    self.expect_kw("def", "`def` after `foreign`")
+    if self.dead() {
+      return
+    }
+    if self.cur().kind != "ident" {
+      self.fail("expected a foreign def name, found ${self.found()}")
+      return
+    }
+    self.tok()
+    self.params()
+    if self.dead() {
+      return
+    }
+    if self.cur().nl > 0 || !self.starts_type() {
+      self.fail("`foreign def` requires a return type declaration, found ${self.found()}")
+      return
+    }
+    self.type_decl()
+    if self.dead() {
+      return
+    }
+    if !self.is_op("=") || self.cur().nl > 0 {
+      self.fail("`foreign def` expects `= \"C-symbol\"` on the same line, found ${self.found()}")
+      return
+    }
+    self.tok()
+    self.string()
+    self.end_statement()
+  }
+
+  // `def name(params) Type { ... }` — at the top level, in a group, or
+  // in a struct or a class, where `init` is the constructor.
+  def definition(in_type Bool) {
+    self.tok()
+    if self.dead() {
+      return
+    }
+    if self.cur().kind != "ident" {
+      self.fail("expected a def name, found ${self.found()}")
+      return
+    }
+    const name = self.cur().text
+    self.tok()
+    if self.is_op("[") {
+      self.fail("only a struct or class declares type parameters; a def takes none")
+      return
+    }
+    self.params()
+    if self.dead() {
+      return
+    }
+    if name == "init" {
+      if !in_type {
+        self.fail("`init` is a constructor; it can only be defined in a struct or class body")
+        return
+      }
+      if self.cur().nl == 0 && self.starts_type() {
+        self.fail("`init` takes no return type declaration — `init` returns the instance it constructs")
+        return
+      }
+      self.def_body()
+      return
+    }
+    if self.cur().nl == 0 && self.starts_type() {
+      self.type_decl()
+    }
+    self.def_body()
+  }
+
+  def def_body() {
+    if self.dead() {
+      return
+    }
+    if !self.is_op("{") || self.cur().nl > 0 {
+      self.fail("the def's body must open with `{` on the signature's line, found ${self.found()}")
+      return
+    }
+    self.block()
+  }
+
+  def type_params() {
+    if self.dead() || !self.is_op("[") {
+      return
+    }
+    self.tok()
+    const saved = self.open_frame("bracket")
+    if self.is_op("]") {
+      self.fail("a type parameter list needs at least one name")
+      return
+    }
+    while self.alive() {
+      if self.cur().kind != "upper" {
+        self.fail("expected a type parameter name, found ${self.found()} — type names start with an uppercase letter")
+        return
+      }
+      self.tok()
+      if self.is_op(",") {
+        self.tok()
+        if self.is_op("]") {
+          self.fail("type parameter lists do not take a trailing comma")
+          return
+        }
+        continue
+      }
+      break
+    }
+    if self.dead() {
+      return
+    }
+    if !self.is_op("]") {
+      self.fail("expected `]`, found ${self.found()}")
+      return
+    }
+    self.tok_close("op")
+    self.close_frame(saved)
+  }
+
+  // `struct Name[T] { def ... }` and `class Name[T] { def ... }`: the
+  // members are defs, one per line.
+  def type_body() {
+    const word = self.cur().text
+    self.tok()
+    if self.dead() {
+      return
+    }
+    if self.cur().kind != "upper" {
+      self.fail("expected a ${word} name, found ${self.found()}")
+      return
+    }
+    self.tok()
+    self.type_params()
+    if self.dead() {
+      return
+    }
+    if !self.is_op("{") || self.cur().nl > 0 {
+      self.fail("the ${word} body must open on the ${word}'s line, found ${self.found()}")
+      return
+    }
+    const saved = self.open_block()
+    var members = 0
+    while self.alive() && !self.at_block_close() {
+      if members > 0 && self.cur().nl == 0 {
+        self.fail("${word} members are separated by newlines")
+        return
+      }
+      self.begin()
+      if !self.is_kw("def") {
+        self.fail("expected a `def` in the ${word} body, found ${self.found()}")
+        return
+      }
+      self.definition(true)
+      members = members + 1
+    }
+    self.close_block(saved)
+  }
+
+  // `emo Name { def ... const ... }` — a function group: defs and
+  // consts, one per line, never a var.
+  def group() {
+    self.tok()
+    if self.dead() {
+      return
+    }
+    if self.cur().kind != "upper" {
+      self.fail("expected a group name, found ${self.found()}")
+      return
+    }
+    self.tok()
+    if self.is_op("[") {
+      self.fail("only a struct or class declares type parameters; an `emo` group takes none")
+      return
+    }
+    if !self.is_op("{") || self.cur().nl > 0 {
+      self.fail("the group body must open on the group's line, found ${self.found()}")
+      return
+    }
+    const saved = self.open_block()
+    var members = 0
+    while self.alive() && !self.at_block_close() {
+      if members > 0 && self.cur().nl == 0 {
+        self.fail("group members are separated by newlines")
+        return
+      }
+      self.begin()
+      if self.is_kw("def") {
+        self.definition(false)
+      } else {
+        if self.is_kw("const") {
+          self.binding()
+        } else {
+          if self.is_kw("var") {
+            self.fail("a group cannot declare `var` (groups are stateless)")
+            return
+          }
+          self.fail("expected a `def` or `const` in the group body, found ${self.found()}")
+          return
+        }
+      }
+      members = members + 1
+    }
+    self.close_block(saved)
+  }
+
+  // `interface Name { def name(params) Type }` — signatures only, one
+  // per line.
+  def interface_item() {
+    self.tok()
+    if self.dead() {
+      return
+    }
+    if self.cur().kind != "upper" {
+      self.fail("expected an interface name, found ${self.found()}")
+      return
+    }
+    self.tok()
+    if self.is_op("[") {
+      self.fail("only a struct or class declares type parameters; an interface takes none")
+      return
+    }
+    if !self.is_op("{") || self.cur().nl > 0 {
+      self.fail("the interface body must open on the interface's line, found ${self.found()}")
+      return
+    }
+    const saved = self.open_block()
+    var members = 0
+    while self.alive() && !self.at_block_close() {
+      if members > 0 && self.cur().nl == 0 {
+        self.fail("interface members are separated by newlines")
+        return
+      }
+      self.begin()
+      if !self.is_kw("def") {
+        self.fail("expected a `def` in the interface body, found ${self.found()}")
+        return
+      }
+      self.signature()
+      members = members + 1
+    }
+    self.close_block(saved)
+  }
+
+  def signature() {
+    self.tok()
+    if self.dead() {
+      return
+    }
+    if self.cur().kind != "ident" {
+      self.fail("expected a def name, found ${self.found()}")
+      return
+    }
+    self.tok()
+    if self.is_op("[") {
+      self.fail("only a struct or class declares type parameters; a method signature takes none")
+      return
+    }
+    self.params()
+    if self.dead() {
+      return
+    }
+    if self.cur().nl > 0 || !self.starts_type() {
+      if self.is_op("{") {
+        self.fail("an interface method is a signature only — drop the body, a method's shape is its whole contract")
+        return
+      }
+      self.fail("an interface method must declare its return type, found ${self.found()}")
+      return
+    }
+    self.type_decl()
+    if self.dead() {
+      return
+    }
+    if self.is_op("{") && self.cur().nl == 0 {
+      self.fail("an interface method is a signature only — drop the body, a method's shape is its whole contract")
+      return
+    }
+  }
+
+  // `enum Name { a, b }` — members separated by commas or by
+  // newlines, one per line when written so.
+  def enum_item() {
+    self.tok()
+    if self.dead() {
+      return
+    }
+    if self.cur().kind != "upper" {
+      self.fail("expected an enum name, found ${self.found()}")
+      return
+    }
+    self.tok()
+    if self.is_op("[") {
+      self.fail("only a struct or class declares type parameters; an enum takes none")
+      return
+    }
+    if self.is_op("(") {
+      self.fail("enums do not take payloads — carry data beside the member: `(Color.red, value)`")
+      return
+    }
+    if !self.is_op("{") || self.cur().nl > 0 {
+      self.fail("the enum body must open on the enum's line, found ${self.found()}")
+      return
+    }
+    const saved = self.open_block()
+    while self.alive() && !self.at_block_close() {
+      self.begin()
+      if self.cur().kind != "ident" {
+        self.fail("expected an enum member, found ${self.found()}")
+        return
+      }
+      self.tok()
+      if self.is_op(",") {
+        self.tok()
+        if self.is_op("}") {
+          self.fail("enums do not take a trailing comma")
+          return
+        }
+        continue
+      }
+      if self.at_block_close() {
+        break
+      }
+      if self.cur().nl > 0 {
+        continue
+      }
+      self.fail("expected `,`, a newline, or `}` in the enum body, found ${self.found()}")
+      return
+    }
+    self.close_block(saved)
+  }
+
+  // ---- statements ----
+
+  def stmt() {
+    if self.dead() {
+      return
+    }
+    const t = self.cur()
+    if t.kind == "directive" {
+      self.fail("a directive attaches to a top-level declaration — inside a body it has no meaning")
+      return
+    }
+    if t.kind == "kw" {
+      if t.text == "if" {
+        self.if_stmt()
+        return
+      }
+      if t.text == "const" || t.text == "var" {
+        self.binding()
+        return
+      }
+      if t.text == "while" {
+        self.while_stmt()
+        return
+      }
+      if t.text == "for" {
+        self.for_stmt()
+        return
+      }
+      if t.text == "break" || t.text == "continue" {
+        self.tok()
+        const nx = self.cur()
+        if nx.kind != "eof" && nx.nl == 0 && !self.is_op("}") {
+          self.fail("`${t.text}` stands alone; it takes no value and no parentheses")
+          return
+        }
+        return
+      }
+      if t.text == "case" {
+        self.case_stmt()
+        return
+      }
+      if t.text == "receive" {
+        self.receive_stmt()
+        return
+      }
+      if t.text == "return" {
+        self.return_stmt()
+        return
+      }
+      if t.text == "raise" {
+        self.raise_stmt()
+        return
+      }
+      if t.text == "emo" && !self.is_dot_ahead() {
+        self.fail("`emo` is not a value; call the method directly on its receiver — `emo Name { ... }` declares a function group")
+        return
+      }
+      self.expr_stmt()
+      return
+    }
+    if t.kind == "op" && t.text == ":" {
+      self.sugar()
+      return
+    }
+    if t.kind == "ident" && t.text == "require" && self.ahead(1).nl == 0 && self.ahead(1).kind == "str_open" {
+      self.fail("`require` is not a keyword — use `import` to bring a package into scope")
+      return
+    }
+    self.expr_stmt()
+  }
+
+  // `const pattern Type? = expr` / `var ...` — the initializer on the `=`'s line.
+  def binding() {
+    self.tok()
+    self.binding_pattern()
+    if self.dead() {
+      return
+    }
+    if self.cur().nl == 0 && self.starts_type() {
+      self.type_decl()
+    }
+    if self.dead() {
+      return
+    }
+    self.expect_op("=", "`=` after the binding's target")
+    if self.dead() {
+      return
+    }
+    if self.cur().nl > 0 || self.cur().kind == "eof" {
+      self.fail("the binding's initializer must stay on the `=`'s line")
+      return
+    }
+    self.expr()
+    self.end_statement()
+  }
+
+  // A binding's target: a name, the discard `_`, or a full pattern.
+  def binding_pattern() {
+    const t = self.cur()
+    if t.kind == "upper" {
+      self.fail("expected a binding name, found ${self.found()} — variable names are lower_snake; type names are UpperCamel")
+      return
+    }
+    if t.kind == "ident" && t.text != "_" {
+      self.tok()
+      return
+    }
+    self.pattern()
+  }
+
+  // A pattern: an enum member by qualified name or by its leading
+  // dot, a binding, the discard, a literal, or a tuple of patterns.
+  def pattern() {
+    if self.dead() {
+      return
+    }
+    const t = self.cur()
+    if t.kind == "op" && t.text == "." {
+      self.tok()
+      if self.cur().kind != "ident" {
+        self.fail("expected an enum member after `.`, found ${self.found()}")
+        return
+      }
+      self.tok()
+      return
+    }
+    if t.kind == "upper" {
+      self.tok()
+      if !self.is_op(".") {
+        self.fail("enum members are matched by qualified name — write `Color.red`, not a bare type name")
+        return
+      }
+      self.tok()
+      if self.cur().kind != "ident" {
+        self.fail("expected an enum member after `${t.text}.`, found ${self.found()}")
+        return
+      }
+      self.tok()
+      return
+    }
+    if t.kind == "ident" {
+      self.tok()
+      // a lower-led chain is a module-qualified member, `plot.Scale.linear`; a lone name binds
+      while self.alive() && self.is_op(".") {
+        self.tok()
+        if self.cur().kind != "ident" && self.cur().kind != "upper" {
+          self.fail("expected a module or type name in the enum pattern, found ${self.found()}")
+          return
+        }
+        self.tok()
+      }
+      return
+    }
+    if t.kind == "num" || t.kind == "char" {
+      self.tok()
+      return
+    }
+    if t.kind == "str_open" {
+      self.string()
+      return
+    }
+    if t.kind == "op" && t.text == "(" {
+      self.tok()
+      const saved = self.open_frame("paren")
+      if self.is_op(")") {
+        self.tok_close("op")
+        self.close_frame(saved)
+        return
+      }
+      while self.alive() {
+        self.pattern()
+        if self.dead() {
+          return
+        }
+        if self.is_op(",") {
+          self.tok()
+          if self.is_op(")") {
+            self.fail("patterns do not take a trailing comma")
+            return
+          }
+          continue
+        }
+        break
+      }
+      if self.dead() {
+        return
+      }
+      if !self.is_op(")") {
+        self.fail("expected `)`, found ${self.found()}")
+        return
+      }
+      self.tok_close("op")
+      self.close_frame(saved)
+      return
+    }
+    self.fail("expected a pattern, found ${self.found()}")
+  }
+
+  def if_stmt() {
+    self.tok()
+    self.header_brace = true
+    self.expr()
+    self.header_brace = false
+    if self.dead() {
+      return
+    }
+    if !self.is_op("{") || self.cur().nl > 0 {
+      self.fail("the `if` body must open on the condition's line, found ${self.found()}")
+      return
+    }
+    self.block()
+    if self.dead() {
+      return
+    }
+    if self.is_kw("else") {
+      if self.cur().nl > 0 {
+        self.fail("`else` must stay on the closing brace's line — write `} else {`")
+        return
+      }
+      self.tok()
+      self.block()
+    }
+  }
+
+  def while_stmt() {
+    self.tok()
+    self.header_brace = true
+    self.expr()
+    self.header_brace = false
+    if self.dead() {
+      return
+    }
+    if !self.is_op("{") || self.cur().nl > 0 {
+      self.fail("the `while` body must open on the condition's line, found ${self.found()}")
+      return
+    }
+    self.block()
+  }
+
+  // `for var i = 0; i < n; i = i + 1 { ... }` — three clauses, the
+  // first a var, the last an assignment.
+  def for_stmt() {
+    self.tok()
+    if self.is_kw("const") {
+      self.fail("the `for` header binds a `var`; a loop's variable has to change — write `for var i = 0; i < n; i = i + 1 { ... }`")
+      return
+    }
+    if !self.is_kw("var") {
+      self.fail("the `for` header's first clause declares its loop variable — write `for var i = 0; i < n; i = i + 1 { ... }`; a bare condition is `while`")
+      return
+    }
+    self.tok()
+    if self.cur().kind != "ident" {
+      self.fail("expected a binding name, found ${self.found()}")
+      return
+    }
+    // every clause parses as a header, so the `{` after the last one opens the body
+    self.header_brace = true
+    self.tok()
+    if self.cur().nl == 0 && self.starts_type() {
+      self.type_decl()
+    }
+    if self.dead() {
+      return
+    }
+    self.expect_op("=", "`=` in the `for` header")
+    if self.dead() {
+      return
+    }
+    if self.cur().nl > 0 || self.cur().kind == "eof" {
+      self.fail("the binding's initializer must stay on the `=`'s line")
+      return
+    }
+    self.expr()
+    if self.dead() {
+      return
+    }
+    self.expect_op(";", "`;` — the `for` header takes three `;`-separated clauses")
+    if self.dead() {
+      return
+    }
+    if self.is_op(";") {
+      self.fail("the `for` header's condition clause is missing — the header is `var i = 0; i < n; i = i + 1`")
+      return
+    }
+    self.expr()
+    if self.dead() {
+      return
+    }
+    self.expect_op(";", "`;` — the `for` header takes three `;`-separated clauses")
+    if self.dead() {
+      return
+    }
+    if self.cur().nl > 0 || self.is_op("{") || self.is_op(";") || self.cur().kind == "eof" {
+      self.fail("the `for` header's post clause is missing — the header ends in an update step: `var i = 0; i < n; i = i + 1`")
+      return
+    }
+    self.expr()
+    if self.dead() {
+      return
+    }
+    if !self.is_op("=") || self.cur().nl > 0 {
+      self.fail("the `for` header's last clause is an assignment (`i = i + 1`) — `++` and `+=` do not exist; write the update out, found ${self.found()}")
+      return
+    }
+    self.tok()
+    self.expr()
+    self.header_brace = false
+    if self.dead() {
+      return
+    }
+    if !self.is_op("{") || self.cur().nl > 0 {
+      self.fail("the `for` body must open on the header's line, found ${self.found()}")
+      return
+    }
+    self.block()
+  }
+
+  def case_stmt() {
+    self.tok()
+    self.header_brace = true
+    self.expr()
+    self.header_brace = false
+    if self.dead() {
+      return
+    }
+    if !self.is_op("{") || self.cur().nl > 0 {
+      self.fail("the `case` branches must open on the scrutinee's line, found ${self.found()}")
+      return
+    }
+    const saved = self.open_block()
+    while self.alive() && !self.at_block_close() {
+      self.begin()
+      self.branch()
+    }
+    self.close_block(saved)
+  }
+
+  def receive_stmt() {
+    self.tok()
+    if self.dead() {
+      return
+    }
+    if !self.is_op("{") {
+      self.fail("expected `{` to open the receive branches, found ${self.found()}")
+      return
+    }
+    const saved = self.open_block()
+    while self.alive() && !self.at_block_close() {
+      self.begin()
+      self.branch()
+    }
+    self.close_block(saved)
+  }
+
+  // One arm of a case or a receive: `pattern then { ... }`, with an
+  // optional `when` guard, or `default then { ... }`.
+  def branch() {
+    if self.is_kw("default") {
+      self.tok()
+    } else {
+      self.pattern()
+    }
+    if self.dead() {
+      return
+    }
+    if self.is_kw("when") {
+      self.tok()
+      self.expr()
+      if self.dead() {
+        return
+      }
+    }
+    if !self.is_kw("then") {
+      self.fail("a branch body starts with `then`: `pattern then { ... }`, found ${self.found()}")
+      return
+    }
+    self.tok()
+    self.block()
+  }
+
+  def return_stmt() {
+    self.tok()
+    const t = self.cur()
+    if t.kind == "eof" || t.nl > 0 || (t.kind == "op" && t.text == "}") {
+      return
+    }
+    self.expr()
+    self.end_statement()
+  }
+
+  def raise_stmt() {
+    self.tok()
+    if self.cur().kind == "eof" || self.cur().nl > 0 {
+      self.fail("`raise` needs an expression — raise an exception instance, e.g. `raise Exception.new(...)`")
+      return
+    }
+    self.expr()
+    self.end_statement()
+  }
+
+  // ---- the sugar ----
+
+  // `:name` — the compiler's sugar table: `:chain`, `:foreach`,
+  // `:raise`, `:when`; an unknown name is an error.
+  def sugar() {
+    self.tok_as("scolon")
+    if self.dead() {
+      return
+    }
+    const t = self.cur()
+    if t.kind != "ident" && t.kind != "kw" {
+      self.fail("expected a sugar name after `:`, found ${self.found()}")
+      return
+    }
+    const name = t.text
+    self.tok()
+    if name == "chain" {
+      self.chain_sugar()
+      return
+    }
+    if name == "foreach" {
+      self.foreach_sugar()
+      return
+    }
+    if name == "raise" {
+      self.raise_sugar()
+      return
+    }
+    if name == "when" {
+      self.when_sugar()
+      return
+    }
+    self.fail("unknown sugar form `:${name}` — the sugar namespace holds `:chain`, `:foreach`, `:raise`, and `:when`")
+  }
+
+  // `:chain { step from expr ... } then { ... } else { arms }` — the
+  // step lines are elements of the first body.
+  def chain_sugar() {
+    if !self.is_op("{") || self.cur().nl > 0 {
+      self.fail("the chain's steps must open on the `:chain` line, found ${self.found()}")
+      return
+    }
+    const saved = self.open_block()
+    var steps = 0
+    while self.alive() && !self.at_block_close() {
+      self.begin()
+      self.chain_line()
+      steps = steps + 1
+    }
+    if self.dead() {
+      return
+    }
+    if steps == 0 {
+      self.fail("a chain needs at least one step")
+      return
+    }
+    self.close_block(saved)
+    if self.dead() {
+      return
+    }
+    if self.is_kw("then") {
+      if self.cur().nl > 0 {
+        self.fail("`then` must stay on the closing brace's line — write `} then {`")
+        return
+      }
+      self.tok()
+      self.block()
+    }
+    if self.dead() {
+      return
+    }
+    if self.is_kw("else") {
+      if self.cur().nl > 0 {
+        self.fail("`else` must stay on the closing brace's line — write `} else {`")
+        return
+      }
+      self.tok()
+      if !self.is_op("{") {
+        self.fail("expected `{` after `else`, found ${self.found()}")
+        return
+      }
+      const arms = self.open_block()
+      while self.alive() && !self.at_block_close() {
+        self.begin()
+        self.branch()
+      }
+      self.close_block(arms)
+    }
+  }
+
+  // A step: `pattern from expr`, or a bare expression that must answer `(R.ok, _)`.
+  def chain_line() {
+    if self.chain_takes_pattern() {
+      self.pattern()
+      if self.dead() {
+        return
+      }
+      if !(self.cur().kind == "ident" && self.cur().text == "from") {
+        self.fail("expected `from` after the pattern, found ${self.found()}")
+        return
+      }
+      self.tok()
+      if self.cur().nl > 0 || self.cur().kind == "eof" {
+        self.fail("the `from` line's expression must stay on the pattern's line")
+        return
+      }
+      self.expr()
+      self.end_statement()
+      return
+    }
+    self.expr()
+    self.end_statement()
+  }
+
+  // Whether the step line holds a `from` at its own depth — read off
+  // the tokens up to the line's end, before anything prints.
+  def chain_takes_pattern() Bool {
+    var k = 0
+    var depth = 0
+    while true {
+      const t = self.ahead(k)
+      if k > 0 && t.nl > 0 {
+        return false
+      }
+      if t.kind == "eof" {
+        return false
+      }
+      if t.kind == "ident" && t.text == "from" && k > 0 && depth == 0 {
+        return true
+      }
+      if t.kind == "op" && (t.text == "(" || t.text == "[" || t.text == "{") {
+        depth = depth + 1
+      }
+      if (t.kind == "op" && (t.text == ")" || t.text == "]" || t.text == "}")) || t.kind == "interp_close" {
+        if depth == 0 {
+          return false
+        }
+        depth = depth - 1
+      }
+      k = k + 1
+    }
+    return false
+  }
+
+  // `:foreach item in items { ... }` — the element loop.
+  def foreach_sugar() {
+    self.binding_pattern()
+    if self.dead() {
+      return
+    }
+    if !(self.cur().kind == "ident" && self.cur().text == "in") {
+      self.fail("expected `in` after the loop variable, found ${self.found()} — write `:foreach item in xs { ... }`")
+      return
+    }
+    self.tok()
+    self.header_brace = true
+    self.expr()
+    self.header_brace = false
+    if self.dead() {
+      return
+    }
+    if !self.is_op("{") || self.cur().nl > 0 {
+      self.fail("the foreach body must open on the iterable's line, found ${self.found()}")
+      return
+    }
+    self.block()
+  }
+
+  // `:raise "message"` or `:raise "message", { data }` — both on the
+  // `:raise`'s line.
+  def raise_sugar() {
+    if self.cur().kind == "eof" || self.cur().nl > 0 {
+      self.fail("`:raise` needs a message — write `:raise \"bug\"`, or `:raise \"bug\", {}` to carry a data map")
+      return
+    }
+    self.expr()
+    if self.dead() {
+      return
+    }
+    if self.is_op(",") && self.cur().nl == 0 {
+      self.tok()
+      if self.cur().kind == "eof" || self.cur().nl > 0 {
+        self.fail("the data map must stay on the `:raise`'s line")
+        return
+      }
+      self.expr()
+    }
+    self.end_statement()
+  }
+
+  // `:when expr { pattern then { ... } }` — one arm; the error arm is
+  // the compiler's.
+  def when_sugar() {
+    self.header_brace = true
+    self.expr()
+    self.header_brace = false
+    if self.dead() {
+      return
+    }
+    if !self.is_op("{") || self.cur().nl > 0 {
+      self.fail("the when's arm must open on the scrutinee's line, found ${self.found()}")
+      return
+    }
+    const saved = self.open_block()
+    if self.at_block_close() {
+      self.fail("`:when` needs an arm — write `:when expr { pattern then { ... } }`")
+      return
+    }
+    self.begin()
+    self.pattern()
+    if self.dead() {
+      return
+    }
+    if !self.is_kw("then") {
+      self.fail("the when's success body starts with `then`: `pattern then { ... }`, found ${self.found()}")
+      return
+    }
+    self.tok()
+    self.block()
+    if self.dead() {
+      return
+    }
+    if !self.is_op("}") {
+      self.fail("`:when` takes one arm — a second arm belongs in a `case`; `:when` supplies the error arm itself, found ${self.found()}")
+      return
+    }
+    self.close_block(saved)
+  }
+
+  // ---- expressions ----
+
+  def expr() {
+    self.or_expr()
+  }
+
+  def or_expr() {
+    self.binary_level(["||"], -> {
+      self.and_expr()
+    })
+  }
+
+  def and_expr() {
+    self.binary_level(["&&"], -> {
+      self.cmp_expr()
+    })
+  }
+
+  def add_expr() {
+    self.binary_level(["+", "-", "&", "|", "^"], -> {
+      self.mul_expr()
+    })
+  }
+
+  def mul_expr() {
+    self.binary_level(["*", "/", "%", "<<", ">>"], -> {
+      self.unary_expr()
+    })
+  }
+
+  // A run of operands joined by the operators: left-associative, a
+  // line broken at an operator indented from where the run began.
+  def binary_level(ops Array[String], next Block) {
+    if self.dead() {
+      return
+    }
+    const outer = self.chain
+    self.pending_mark = true
+    next()
+    if self.dead() {
+      return
+    }
+    self.chain = self.marked_indent
+    while self.alive() && self.is_any_op(ops) {
+      self.cont = true
+      self.tok()
+      self.cont = true
+      next()
+    }
+    self.chain = outer
+  }
+
+  // The comparison level: one operator, never a chain.
+  def cmp_expr() {
+    if self.dead() {
+      return
+    }
+    const outer = self.chain
+    self.pending_mark = true
+    self.add_expr()
+    if self.dead() {
+      return
+    }
+    self.chain = self.marked_indent
+    if self.is_any_op(cmp_ops) {
+      self.cont = true
+      self.tok()
+      self.cont = true
+      self.add_expr()
+      if self.dead() {
+        return
+      }
+      if self.is_any_op(cmp_ops) {
+        self.fail("comparisons do not chain — combine separate comparisons with `&&`")
+        return
+      }
+    }
+    self.chain = outer
+  }
+
+  def unary_expr() {
+    if self.dead() {
+      return
+    }
+    if self.is_any_op(unary_ops) {
+      self.tok_as("uop")
+      self.unary_expr()
+      return
+    }
+    self.postfix_expr()
+  }
+
+  // An operand with what follows it: `.member` (a later line may carry
+  // the dot), `[index]`, a call's `(arguments)` with an optional
+  // `-> { ... }` block — and, in a manifest, the bare `{ ... }` block
+  // of `package` and `deps`.
+  def postfix_expr() {
+    if self.dead() {
+      return
+    }
+    const outer = self.chain
+    self.pending_mark = true
+    self.primary()
+    if self.dead() {
+      return
+    }
+    self.chain = self.marked_indent
+    self.last_member = false
+    var going = true
+    while self.alive() && going {
+      const t = self.cur()
+      if t.kind == "op" && t.text == "." {
+        self.cont = true
+        self.tok()
+        if self.cur().kind != "ident" && self.cur().kind != "upper" {
+          self.fail("expected a member name after `.`, found ${self.found()}")
+          return
+        }
+        self.tok()
+        self.last_member = true
+      } else {
+        if t.kind == "op" && t.text == "[" && t.nl == 0 {
+          self.tok()
+          const saved = self.open_frame("bracket")
+          self.expr()
+          if self.dead() {
+            return
+          }
+          if !self.is_op("]") {
+            self.fail("expected `]`, found ${self.found()}")
+            return
+          }
+          self.tok_close("op")
+          self.close_frame(saved)
+          self.last_member = true
+        } else {
+          if t.kind == "op" && t.text == "{" && t.nl == 0 && !self.header_brace {
+            // a construct header's own brace ends the expression; the statement takes it
+            if !self.manifest {
+              self.fail("an anonymous function starts with `->` — write `call() -> { ... }`; with parameters, `call() -> (x Int64) { ... }`")
+              return
+            }
+            const saved = self.open_block()
+            while self.alive() && !self.at_block_close() {
+              self.begin()
+              self.stmt()
+            }
+            self.close_block(saved)
+          } else {
+            if t.kind == "op" && t.text == "(" && t.nl == 0 {
+              if !self.touches_previous(t) {
+                self.fail("call parentheses must touch the callee — write `f(a)`, never `f (a)`")
+                return
+              }
+              self.tok()
+              const saved = self.open_frame("paren")
+              self.args()
+              if self.dead() {
+                return
+              }
+              if !self.is_op(")") {
+                self.fail("expected `)`, found ${self.found()}")
+                return
+              }
+              self.tok_close("op")
+              self.close_frame(saved)
+              self.last_member = false
+              const nx = self.cur()
+              if nx.kind == "op" && nx.text == "->" && nx.nl == 0 {
+                self.arrow_block()
+              }
+            } else {
+              going = false
+            }
+          }
+        }
+      }
+    }
+    self.chain = outer
+  }
+
+  // A call's arguments: positional or `name: value`, separated by
+  // commas, never a trailing one.
+  def args() {
+    if self.is_op(")") {
+      return
+    }
+    while self.alive() {
+      const t = self.cur()
+      const nx = self.ahead(1)
+      if t.kind == "ident" && nx.kind == "op" && nx.text == ":" && nx.nl == 0 {
+        self.tok()
+        self.tok()
+        self.expr()
+      } else {
+        self.expr()
+      }
+      if self.dead() {
+        return
+      }
+      if self.is_op(",") {
+        self.tok()
+        if self.is_op(")") {
+          self.fail("argument lists do not take a trailing comma")
+          return
+        }
+        continue
+      }
+      break
+    }
+  }
+
+  // `-> { ... }` or `-> (params) { ... }`: the anonymous function. A
+  // block's body is never a construct header, so the header flag rests
+  // while the body parses.
+  def arrow_block() {
+    self.tok()
+    if self.dead() {
+      return
+    }
+    const t = self.cur()
+    if t.kind == "op" && t.text == "(" {
+      self.params()
+    } else {
+      if !(t.kind == "op" && t.text == "{") {
+        self.fail("expected `(` or `{` after `->`, found ${self.found()} — an arrow block declares its parameters: `-> (x Int64) { ... }`; with none, `-> { ... }`")
+        return
+      }
+    }
+    const header = self.header_brace
+    self.header_brace = false
+    self.block()
+    self.header_brace = header
+  }
+
+  def primary() {
+    if self.dead() {
+      return
+    }
+    self.last_member = false
+    const t = self.cur()
+    if t.kind == "num" || t.kind == "char" || t.kind == "upper" || t.kind == "ident" {
+      if t.kind == "ident" && t.text == "quote" && self.quote_ahead() {
+        self.quote()
+        return
+      }
+      self.tok()
+      return
+    }
+    if t.kind == "kw" {
+      if t.text == "self" {
+        self.tok()
+        return
+      }
+      if t.text == "do" {
+        self.tok()
+        self.unary_expr()
+        return
+      }
+      if t.text == "if" {
+        self.if_expr()
+        return
+      }
+      if t.text == "emo" {
+        if self.is_dot_ahead() {
+          self.tok()
+          return
+        }
+        self.fail("`emo` is not a value; call the method directly on its receiver — `emo Name { ... }` declares a function group")
+        return
+      }
+      self.fail("expected an expression, found ${self.found()}")
+      return
+    }
+    if t.kind == "str_open" {
+      self.string()
+      return
+    }
+    if t.kind == "interp_open" {
+      // a quote's hole: the expression spliced into the template
+      self.tok()
+      self.expr()
+      if self.dead() {
+        return
+      }
+      if !(self.cur().kind == "op" && self.cur().text == "}") {
+        self.fail("a quote hole closes with `}`, found ${self.found()}")
+        return
+      }
+      self.tok_as("interp_close")
+      return
+    }
+    if t.kind == "op" {
+      if t.text == "->" {
+        self.arrow_block()
+        return
+      }
+      if t.text == "[" {
+        self.array_literal()
+        return
+      }
+      if t.text == "{" {
+        self.map_literal()
+        return
+      }
+      if t.text == "(" {
+        self.paren_expr()
+        return
+      }
+      if t.text == ";" {
+        self.fail("`;` separates a `for` header's clauses; it has no use outside one")
+        return
+      }
+    }
+    self.fail("expected an expression, found ${self.found()}")
+  }
+
+  // `quote` is the template only in operand-start position, with the
+  // brace touching it — everywhere else it is an ordinary name.
+  def quote_ahead() Bool {
+    const nx = self.ahead(1)
+    if !(nx.kind == "op" && nx.text == "{" && nx.nl == 0) {
+      return false
+    }
+    if self.prev_tok_kind == "op" && (self.prev_tok_text == "=" || self.prev_tok_text == "(" || self.prev_tok_text == "[" || self.prev_tok_text == "," || self.prev_tok_text == "->") {
+      return true
+    }
+    if self.prev_tok_kind == "kw" && (self.prev_tok_text == "return" || self.prev_tok_text == "do") {
+      return true
+    }
+    return false
+  }
+
+  // `quote { ... }` — the macro author's template: items, with
+  // `${expr}` holes, printed like the top level.
+  def quote() {
+    self.tok()
+    if self.dead() {
+      return
+    }
+    if !self.is_op("{") || self.cur().nl > 0 {
+      self.fail("a quote wraps its template in braces — write `quote { ... }`")
+      return
+    }
+    const saved = self.open_block()
+    while self.alive() && !self.at_block_close() {
+      self.item()
+    }
+    if self.dead() {
+      return
+    }
+    self.close_block(saved)
+  }
+
+  // `if cond { a } else { b }` — the one-line if expression; a line
+  // break anywhere inside it is an error.
+  def if_expr() {
+    self.tok()
+    self.header_brace = true
+    self.expr()
+    self.header_brace = false
+    if self.dead() {
+      return
+    }
+    self.if_expr_branch("the `if`")
+    if self.dead() {
+      return
+    }
+    if !self.is_kw("else") {
+      self.fail("an if expression requires an `else` branch — write `if cond { a } else { b }`")
+      return
+    }
+    if self.cur().nl > 0 {
+      self.fail("an if expression must fit on one line — write `} else {`")
+      return
+    }
+    self.tok()
+    self.if_expr_branch("the `else`")
+  }
+
+  def if_expr_branch(which String) {
+    if !self.is_op("{") {
+      self.fail("${which} branch of an if expression must open with `{`, found ${self.found()}")
+      return
+    }
+    const saved = self.open_block()
+    if self.at_block_close() {
+      self.fail("a branch of an if expression holds exactly one expression")
+      return
+    }
+    self.expr()
+    if self.dead() {
+      return
+    }
+    if !self.is_op("}") {
+      self.fail("a branch of an if expression holds exactly one expression — for multiple statements, use the `if` statement form, found ${self.found()}")
+      return
+    }
+    if self.cur().nl > 0 {
+      self.fail("an if expression must fit on one line — bind the value to a const on one line, or use an `if` statement")
+      return
+    }
+    self.tok_close("rbrace_b")
+    self.close_frame(saved)
+  }
+
+  // `[a, b]` — the array literal, without a trailing comma.
+  def array_literal() {
+    self.tok()
+    const saved = self.open_frame("bracket")
+    if self.is_op("]") {
+      self.tok_close("op")
+      self.close_frame(saved)
+      return
+    }
+    while self.alive() {
+      self.expr()
+      if self.dead() {
+        return
+      }
+      if self.is_op(",") {
+        self.tok()
+        if self.is_op("]") {
+          self.fail("arrays do not take a trailing comma")
+          return
+        }
+        continue
+      }
+      break
+    }
+    if self.dead() {
+      return
+    }
+    if !self.is_op("]") {
+      self.fail("expected `]`, found ${self.found()}")
+      return
+    }
+    self.tok_close("op")
+    self.close_frame(saved)
+  }
+
+  // `{ "key": value }` — the map literal, without a trailing comma.
+  def map_literal() {
+    self.tok_as("lbrace_m")
+    const saved = self.open_frame("map")
+    if self.is_op("}") {
+      self.tok_close("rbrace_m")
+      self.close_frame(saved)
+      return
+    }
+    while self.alive() {
+      self.expr()
+      if self.dead() {
+        return
+      }
+      if !self.is_op(":") {
+        self.fail("a map entry is written `key: value`, found ${self.found()}")
+        return
+      }
+      self.tok()
+      self.expr()
+      if self.dead() {
+        return
+      }
+      if self.is_op(",") {
+        self.tok()
+        if self.is_op("}") {
+          self.fail("maps do not take a trailing comma")
+          return
+        }
+        continue
+      }
+      break
+    }
+    if self.dead() {
+      return
+    }
+    if !self.is_op("}") {
+      self.fail("expected `}`, found ${self.found()}")
+      return
+    }
+    self.tok_close("rbrace_m")
+    self.close_frame(saved)
+  }
+
+  // `(a, b)` a tuple, `(a)` the one-element tuple, `(a + b)` a group.
+  // A tuple parenthesized on its own is refused.
+  def paren_expr() {
+    self.tok()
+    const saved = self.open_frame("paren")
+    if self.is_op(")") {
+      self.tok_close("op")
+      self.close_frame(saved)
+      return
+    }
+    const start = self.pos
+    self.expr()
+    if self.dead() {
+      return
+    }
+    if self.is_op(",") {
+      while self.alive() {
+        self.tok()
+        if self.is_op(")") {
+          self.fail("tuples do not take a trailing comma — the one-element tuple is written `(a)`")
+          return
+        }
+        self.expr()
+        if self.dead() {
+          return
+        }
+        if !self.is_op(",") {
+          break
+        }
+      }
+      if self.dead() {
+        return
+      }
+      if !self.is_op(")") {
+        self.fail("expected `)`, found ${self.found()}")
+        return
+      }
+      self.tok_close("op")
+      self.close_frame(saved)
+      return
+    }
+    if !self.is_op(")") {
+      self.fail("expected `)`, found ${self.found()}")
+      return
+    }
+    // [start] is the first token inside the paren: when it is another
+    // `(` and the parsed expression ends exactly at that inner paren's
+    // close, this paren wraps a paren — refused only where the
+    // compiler refuses it: the inner holding a tuple (a comma list, or
+    // a lone value) and not a group of operators
+    const wraps_paren = self.toks[start].kind == "op" &&
+      self.toks[start].text == "(" &&
+      self.matching_close(start) == self.pos - 1
+    if wraps_paren {
+      if !self.paren_is_group(start) {
+        self.fail("a `(` cannot directly follow another `(` — bind the inner value to a name first")
+        return
+      }
+    }
+    self.tok_close("op")
+    self.close_frame(saved)
+  }
+
+  // Whether the paren at [open_idx] holds an operator expression at
+  // its own depth — the shape the compiler keeps as a group. A paren
+  // without one holds a tuple, and a tuple wrapped in another `(` is
+  // the E1009 refusal. A lone inner paren answers as the inner one
+  // does: the compiler passes a group through every wrapping `(`.
+  def paren_is_group(open_idx Int64) Bool {
+    const ops = [
+      "+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>",
+      "==", "!=", "<", "<=", ">", ">=", "&&", "||", "!", "~"
+    ]
+    const close = self.matching_close(open_idx)
+    var depth = 0
+    var i = open_idx + 1
+    while i < close {
+      const t = self.toks[i]
+      if t.kind == "op" && (t.text == "(" || t.text == "[" || t.text == "{") {
+        depth = depth + 1
+      }
+      if (t.kind == "op" && (t.text == ")" || t.text == "]" || t.text == "}")) || t.kind == "interp_close" {
+        depth = depth - 1
+      }
+      if depth == 0 {
+        if t.kind == "kw" && t.text == "if" {
+          return true
+        }
+        if t.kind == "op" {
+          var k = 0
+          while k < ops.length() {
+            if ops[k] == t.text {
+              return true
+            }
+            k = k + 1
+          }
+        }
+      }
+      i = i + 1
+    }
+    const inner = open_idx + 1
+    if self.toks[inner].kind == "op" && self.toks[inner].text == "(" && self.matching_close(inner) == close - 1 {
+      return self.paren_is_group(inner)
+    }
+    return false
+  }
+
+  // The index of the bracket that closes the one at `start`.
+  def matching_close(start Int64) Int64 {
+    var depth = 0
+    var i = start
+    while i < self.toks.length() {
+      const t = self.toks[i]
+      if t.kind == "op" && (t.text == "(" || t.text == "[" || t.text == "{") {
+        depth = depth + 1
+      }
+      if (t.kind == "op" && (t.text == ")" || t.text == "]" || t.text == "}")) || t.kind == "interp_close" {
+        depth = depth - 1
+      }
+      if depth == 0 {
+        return i
+      }
+      i = i + 1
+    }
+    return -1
+  }
+
+  // `(name Type, name Type)` — the parameter list; every parameter
+  // declares its type.
+  def params() {
+    if self.dead() || !self.is_op("(") {
+      return
+    }
+    self.tok()
+    const saved = self.open_frame("paren")
+    if self.is_op(")") {
+      self.tok_close("op")
+      self.close_frame(saved)
+      return
+    }
+    while self.alive() {
+      if self.cur().kind != "ident" {
+        self.fail("expected a parameter name, found ${self.found()}")
+        return
+      }
+      self.tok()
+      self.type_decl()
+      if self.dead() {
+        return
+      }
+      if self.is_op(",") {
+        self.tok()
+        if self.is_op(")") {
+          self.fail("parameter lists do not take a trailing comma")
+          return
+        }
+        continue
+      }
+      break
+    }
+    if self.dead() {
+      return
+    }
+    if !self.is_op(")") {
+      self.fail("expected `)`, found ${self.found()}")
+      return
+    }
+    self.tok_close("op")
+    self.close_frame(saved)
+  }
+
+  // A type: `Name`, `module.Type`, `Name[T, U]`, `(A, B)`, each with an optional `?`.
+  def type_decl() {
+    if self.dead() {
+      return
+    }
+    const t = self.cur()
+    if t.kind == "op" && t.text == "(" {
+      // a tuple type reads as a type, not as a call on what stands
+      // before it — but one opening a type's own brackets stays tight
+      if self.prev_kind == "ident" || (self.prev_kind == "op" && self.prev_text == ")") {
+        self.space_next = true
+      }
+      self.tok()
+      const saved = self.open_frame("paren")
+      while self.alive() && !self.is_op(")") {
+        self.type_decl()
+        if self.dead() {
+          return
+        }
+        if self.is_op(",") {
+          self.tok()
+          if self.is_op(")") {
+            self.fail("type tuples do not take a trailing comma")
+            return
+          }
+          continue
+        }
+        break
+      }
+      if self.dead() {
+        return
+      }
+      if !self.is_op(")") {
+        self.fail("expected `)`, found ${self.found()}")
+        return
+      }
+      self.tok_close("op")
+      self.close_frame(saved)
+      return
+    }
+    if t.kind != "upper" && t.kind != "ident" {
+      self.fail("expected a type declaration, found ${self.found()} — type names start with an uppercase letter")
+      return
+    }
+    self.tok()
+    if t.kind == "ident" {
+      // a module prefix: segments up to the type name
+      var done = false
+      while self.alive() && !done {
+        if !self.is_op(".") {
+          self.fail("expected `.` and a type name after `${t.text}` — a lowercase name in a type is a module prefix: write `module.Type`")
+          return
+        }
+        self.tok()
+        const s = self.cur()
+        if s.kind == "upper" {
+          self.tok()
+          done = true
+        } else {
+          if s.kind == "ident" {
+            self.tok()
+          } else {
+            self.fail("expected a type declaration, found ${self.found()}")
+            return
+          }
+        }
+      }
+    }
+    if self.dead() {
+      return
+    }
+    if self.is_op("[") {
+      self.tok()
+      const saved = self.open_frame("bracket")
+      if self.is_op("]") {
+        self.fail("a type application needs type arguments")
+        return
+      }
+      while self.alive() {
+        self.type_decl()
+        if self.dead() {
+          return
+        }
+        if self.is_op(",") {
+          self.tok()
+          if self.is_op("]") {
+            self.fail("type applications do not take a trailing comma")
+            return
+          }
+          continue
+        }
+        break
+      }
+      if self.dead() {
+        return
+      }
+      if !self.is_op("]") {
+        self.fail("expected `]`, found ${self.found()}")
+        return
+      }
+      self.tok_close("op")
+      self.close_frame(saved)
+    }
+    const q = self.cur()
+    if q.kind == "op" && q.text == "?" {
+      if q.nl > 0 || !self.touches_previous(q) {
+        self.fail("the optional `?` must touch its type — write `Node?`, not `Node ?`")
+        return
+      }
+      self.tok()
+    }
+  }
+
+  // An expression as a statement, or one of the statements it heads: a
+  // send, an assignment, an assignment with its field's type.
+  def expr_stmt() {
+    self.expr()
+    if self.dead() {
+      return
+    }
+    const t = self.cur()
+    if t.kind == "op" && (t.text == "<-" || t.text == "=") && t.nl == 0 {
+      self.tok()
+      self.expr()
+      self.end_statement()
+      return
+    }
+    if t.nl == 0 && self.starts_type() && self.last_member {
+      self.type_decl()
+      if self.dead() {
+        return
+      }
+      self.expect_op("=", "`=` after the field's type")
+      if self.dead() {
+        return
+      }
+      self.expr()
+      self.end_statement()
+      return
+    }
+    self.end_statement()
+  }
+
+  def result() String {
+    return self.out.to_array().join("")
+  }
+}
+
+// Formats one source. The manifest profile — `package.emo` — is the
+// one place a bare brace after a name opens a configuration block.
+def run(source String, manifest Bool) (R, String) {
+  case lex.tokenize(source) {
+    (R.error, why) then {
+      return (R.error, why)
+    }
+    (R.ok, toks) then {
+      const f = Fmt.new(toks: toks, manifest: manifest)
+      f.program()
+      if f.dead() {
+        return (R.error, f.err)
+      }
+      var text = f.result()
+      if text != "" && !text.ends_with?("\n") {
+        text = text + "\n"
+      }
+      return (R.ok, text)
+    }
+  }
+}

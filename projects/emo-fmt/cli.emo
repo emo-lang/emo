@@ -1,0 +1,226 @@
+// The command line: what emo-fmt does with its arguments. Everything
+// lives here rather than in main.emo so the tests reach it without
+// running the program.
+
+import "file"
+import "os"
+
+const version = "0.1.0"
+const stdin_name = "<standard input>"
+
+def usage() String {
+  const lines = [
+    "emo-fmt — format Emo source, the way gofmt formats Go",
+    "",
+    "USAGE",
+    "    emo-fmt [OPTIONS] [PATH ...]",
+    "",
+    "    Without a PATH, reads standard input and prints the formatted source.",
+    "    A directory is walked for .emo files (hidden entries are skipped), and",
+    "    a package.emo is read in the manifest profile. A file that does not",
+    "    parse is reported and left untouched.",
+    "",
+    "OPTIONS",
+    "    -w           rewrite the files in place",
+    "    -l           list the files whose formatting differs",
+    "    -d           print the differences instead of the formatted source",
+    "    --manifest   read every file in the manifest profile, the one package.emo uses",
+    "    -h, --help   show this help",
+    "    --version    show the version",
+    "",
+    "EXIT STATUS",
+    "    0  every file formatted, listed, or diffed",
+    "    2  a file could not be read or does not parse; nothing was written for it"
+  ]
+  return lines.join("\n") + "\n"
+}
+
+def basename(path String) String {
+  const parts = path.split("/")
+  return parts[parts.length() - 1]
+}
+
+def join(dir String, name String) String {
+  if dir.ends_with?("/") {
+    return dir + name
+  }
+  return dir + "/" + name
+}
+
+def read_stdin() String {
+  const inp = os.stdin()
+  const out = ArrayBuilder.new()
+  var going = true
+  while going {
+    const chunk = inp.read(65536)
+    if chunk == "" {
+      going = false
+    } else {
+      out.push(chunk)
+    }
+  }
+  return out.to_array().join("")
+}
+
+// The .emo files under a path: the path itself when it is a file, the
+// tree's files when it is a directory. A file of another extension is
+// refused when it was named on the command line — `emo-fmt README.md`
+// is a slip, not a request — and skipped when a walk came across it.
+def walk(path String, files ArrayBuilder[String], explicit Bool) (R, String) {
+  case os.list_dir(path) {
+    (R.ok, names) then {
+      var i = 0
+      while i < names.length() {
+        const name = names[i]
+        if !name.starts_with?(".") {
+          const (walked, why) = walk(join(path, name), files, false)
+          if walked == R.error {
+            return (R.error, why)
+          }
+        }
+        i = i + 1
+      }
+      return (R.ok, "")
+    }
+    (R.error, _) then {
+      if !path.ends_with?(".emo") {
+        if explicit {
+          return (R.error, "not an Emo source file: ${path}")
+        }
+        return (R.ok, "")
+      }
+      files.push(path)
+      return (R.ok, "")
+    }
+  }
+}
+
+// One text: formatted, then listed, diffed, rewritten, or printed, as
+// the options ask. A file named package.emo is read in the manifest
+// profile; `manifest` asks for that profile whatever the name.
+def format_text(name String, text String, list Bool, show_diff Bool, write Bool, manifest Bool) Int64 {
+  const is_manifest = manifest || basename(name) == "package.emo"
+  case fmt.run(text, is_manifest) {
+    (R.error, why) then {
+      os.stderr().write("emo-fmt: ${name}:${why}\n")
+      return 2
+    }
+    (R.ok, out) then {
+      const changed = out != text
+      if write {
+        if changed {
+          case file.write(name, out) {
+            (R.error, why) then {
+              os.stderr().write("emo-fmt: ${why}\n")
+              return 2
+            }
+            (R.ok, _) then {
+            }
+          }
+        }
+        return 0
+      }
+      if !changed {
+        if !list && !show_diff {
+          os.stdout().write(out)
+        }
+        return 0
+      }
+      if list {
+        os.stdout().write(name + "\n")
+      }
+      if show_diff {
+        os.stdout().write(diff.unified(text, out, name + ".orig", name))
+      }
+      if !list && !show_diff {
+        os.stdout().write(out)
+      }
+      return 0
+    }
+  }
+}
+
+// The program: the options, then the files. Without a path, standard
+// input. The exit status is 2 when any file failed, 0 otherwise.
+def run(argv Array[String]) Int64 {
+  var write = false
+  var list = false
+  var show_diff = false
+  var manifest = false
+  const paths = ArrayBuilder.new()
+  var i = 1
+  while i < argv.length() {
+    const arg = argv[i]
+    case arg {
+      "-w" then {
+        write = true
+      }
+      "-l" then {
+        list = true
+      }
+      "-d" then {
+        show_diff = true
+      }
+      "--manifest" then {
+        manifest = true
+      }
+      "-h" then {
+        os.stdout().write(usage())
+        return 0
+      }
+      "--help" then {
+        os.stdout().write(usage())
+        return 0
+      }
+      "--version" then {
+        os.stdout().write("emo-fmt ${version}\n")
+        return 0
+      }
+      default then {
+        if arg.starts_with?("-") {
+          os.stderr().write("emo-fmt: unknown option `${arg}`\n\n" + usage())
+          return 2
+        }
+        paths.push(arg)
+      }
+    }
+    i = i + 1
+  }
+  if paths.length() == 0 {
+    if write {
+      os.stderr().write("emo-fmt: -w needs a file to rewrite — standard input is only printed\n")
+      return 2
+    }
+    const text = read_stdin()
+    return format_text(stdin_name, text, list, show_diff, false, manifest)
+  }
+  const files = ArrayBuilder.new()
+  var status = 0
+  i = 0
+  while i < paths.length() {
+    const (walked, why) = walk(paths.get(i), files, true)
+    if walked == R.error {
+      os.stderr().write("emo-fmt: ${why}\n")
+      status = 2
+    }
+    i = i + 1
+  }
+  i = 0
+  while i < files.length() {
+    const path = files.get(i)
+    case file.read(path) {
+      (R.error, why) then {
+        os.stderr().write("emo-fmt: ${why}\n")
+        status = 2
+      }
+      (R.ok, text) then {
+        const code = format_text(path, text, list, show_diff, write, manifest)
+        if code != 0 {
+          status = 2
+        }
+      }
+    }
+    i = i + 1
+  }
+  return status
+}

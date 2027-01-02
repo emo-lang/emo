@@ -1,0 +1,10 @@
+package {
+  name = "emo/emo-fmt"
+  version = "0.1.0"
+  targets = ["c"]
+
+  deps {
+    "file" = "0.1.0"
+    "os" = "0.1.0"
+  }
+}

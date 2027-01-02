@@ -1,0 +1,786 @@
+// The lexer: the source cut into the tokens the compiler's own lexer
+// finds — the same boundaries, the same spellings — plus what that
+// lexer throws away: every comment, the line breaks before each token,
+// and where each token sits. The formatter prints from this stream and
+// nothing else, so a token is never re-spelled: a number keeps its `_`
+// separators, a string keeps its escapes, a comment keeps its words.
+//
+// What the lexer refuses, it refuses the way the compiler does: a
+// string left open, an escape that does not exist, a `_` that does not
+// sit between two digits, a `<-` without its spaces. A file the
+// compiler's lexer cannot read, the formatter cannot place.
+
+struct Cmt {
+  def init(text String, nl Int64) {
+    self.text = text
+    self.nl = nl
+  }
+}
+
+// One token. `kind` is one of:
+//
+//   ident upper kw           — a name, a type name, a reserved word
+//   num char                 — a number literal (any radix, bytes, floats), `'x'`
+//   op                       — an operator or a bracket; `text` is itself
+//   str_open str_end         — the quotes of a string; `text` is the quote
+//   chunk                    — literal text inside a string, escapes as written
+//   interp_open interp_close — the `${` and the `}` around an interpolation
+//   directive eof            — a `// #role` or `// @macro` line, and the end
+//
+// `nl` counts the line breaks between the previous piece (a token or a
+// comment) and this one; `pre` holds the comments that stand there, in
+// order. A directive's arguments lex as ordinary tokens right after it.
+
+struct Tok {
+  def init(kind String, text String, line Int64, col Int64, nl Int64, pre Array[Cmt]) {
+    self.kind = kind
+    self.text = text
+    self.line = line
+    self.col = col
+    self.nl = nl
+    self.pre = pre
+  }
+}
+
+const keywords = " def const var emo class struct interface enum if else for while break continue case when receive then return raise self do import default "
+
+const tab = 9
+const lf = 10
+const cr = 13
+const sp = 32
+const dquote = 34
+const squote = 39
+const btick = 96
+// spelled in two pieces: the opener itself is an interpolation in a string
+const dollar_brace = "$" + "{"
+
+def is_keyword(word String) Bool {
+  return keywords.contains?(" " + word + " ")
+}
+
+def is_ws(c Int64) Bool {
+  return c == sp || c == tab || c == lf || c == cr
+}
+
+def is_digit(c Int64) Bool {
+  return c >= 48 && c <= 57
+}
+
+def is_lower(c Int64) Bool {
+  return c >= 97 && c <= 122
+}
+
+def is_upper(c Int64) Bool {
+  return c >= 65 && c <= 90
+}
+
+def is_ident_letter(c Int64) Bool {
+  return is_digit(c) || is_lower(c) || is_upper(c) || c == 95
+}
+
+// Whether a digit belongs to a run of the class: 0 decimal, 1 hex,
+// 2 binary, 3 octal.
+def digit_in(cls Int64, c Int64) Bool {
+  if cls == 1 {
+    return is_digit(c) || (c >= 97 && c <= 102) || (c >= 65 && c <= 70)
+  }
+  if cls == 2 {
+    return c == 48 || c == 49
+  }
+  if cls == 3 {
+    return c >= 48 && c <= 55
+  }
+  return is_digit(c)
+}
+
+// Scans a run of digits of the class from `start`, a `_` allowed only
+// between two of them. Answers where the run ends, how many digits it
+// holds, and the reason it is malformed — "" when it is not.
+def scan_digits(b Bytes, start Int64, cls Int64) (Int64, Int64, String) {
+  var i = start
+  var count = 0
+  var why = ""
+  var going = true
+  while going && i < b.length() {
+    const c = b.get(i)
+    if digit_in(cls, c) {
+      count = count + 1
+      i = i + 1
+      continue
+    }
+    if c == 95 {
+      // a `_` needs a digit on each side
+      if count == 0 {
+        why = "a `_` must sit between two digits"
+        going = false
+        continue
+      }
+      if i + 1 < b.length() && digit_in(cls, b.get(i + 1)) {
+        count = count + 1
+        i = i + 2
+        continue
+      }
+      why = "a `_` must sit between two digits"
+      going = false
+      continue
+    }
+    going = false
+  }
+  return (i, count, why)
+}
+
+// A count in a fixed width, so a stack of them can live in a string.
+def pad9(v Int64) String {
+  const s = "000000000" + v.to_string()
+  return s.substring(s.length() - 9, 9)
+}
+
+// How a diagnostic names a token.
+def describe(t Tok) String {
+  if t.kind == "ident" {
+    return "identifier `${t.text}`"
+  }
+  if t.kind == "upper" {
+    return "type name `${t.text}`"
+  }
+  if t.kind == "kw" || t.kind == "num" || t.kind == "op" {
+    return "`${t.text}`"
+  }
+  if t.kind == "char" {
+    return "character ${t.text}"
+  }
+  if t.kind == "directive" {
+    return "the directive ${t.text}"
+  }
+  if t.kind == "eof" {
+    return "end of input"
+  }
+  if t.kind == "interp_open" {
+    return "the interpolation opener"
+  }
+  if t.kind == "interp_close" {
+    return "the `}` closing an interpolation"
+  }
+  return "a string"
+}
+
+// The whole source as tokens, ending with an `eof` that carries any
+// trailing comments — or the reason the source cannot be lexed, with
+// its line and column.
+def tokenize(source String) (R, Array[Tok]) {
+  const b = source.to_bytes()
+  const n = b.length()
+  const out = ArrayBuilder.new()
+  // the comments waiting for the next token
+  var pre = ArrayBuilder.new()
+  // the frames the compiler's lexer keeps, innermost last: `b` a
+  // brace, `i` an interpolation inside a string, `q` a " string,
+  // `k` a ` string — and where each opened, nine digits at a time
+  var fr = ""
+  var fr_line = ""
+  var fr_col = ""
+  var i = 0
+  var line = 1
+  var col = 1
+  var nl = 0
+  var ws_before = true
+  while i < n {
+    const c = b.get(i)
+    var top = ""
+    if fr.length() > 0 {
+      top = fr.substring(fr.length() - 1, 1)
+    }
+
+    // Inside a string: literal text up to the closing quote or an
+    // interpolation, whitespace included — so this reads before the
+    // whitespace does. The text is copied as written, escapes included.
+    if top == "q" || top == "k" {
+      var quote = dquote
+      if top == "k" {
+        quote = btick
+      }
+      const sline = line
+      const scol = col
+      const start = i
+      const open_line = fr_line.substring(fr_line.length() - 9, 9).to_int64()
+      const open_col = fr_col.substring(fr_col.length() - 9, 9).to_int64()
+      var closed = false
+      while i < n && !closed {
+        const ch = b.get(i)
+        if ch == quote {
+          if i > start {
+            out.push(Tok.new(kind: "chunk", text: source.substring(start, i - start), line: sline, col: scol, nl: nl, pre: pre.to_array()))
+            pre = ArrayBuilder.new()
+            nl = 0
+          }
+          out.push(Tok.new(kind: "str_end", text: source.substring(i, 1), line: line, col: col, nl: nl, pre: pre.to_array()))
+          pre = ArrayBuilder.new()
+          nl = 0
+          i = i + 1
+          col = col + 1
+          fr = fr.substring(0, fr.length() - 1)
+          fr_line = fr_line.substring(0, fr_line.length() - 9)
+          fr_col = fr_col.substring(0, fr_col.length() - 9)
+          closed = true
+          continue
+        }
+        if ch == 36 && i + 1 < n && b.get(i + 1) == 123 {
+          if i > start {
+            out.push(Tok.new(kind: "chunk", text: source.substring(start, i - start), line: sline, col: scol, nl: nl, pre: pre.to_array()))
+            pre = ArrayBuilder.new()
+            nl = 0
+          }
+          out.push(Tok.new(kind: "interp_open", text: dollar_brace, line: line, col: col, nl: nl, pre: pre.to_array()))
+          pre = ArrayBuilder.new()
+          nl = 0
+          i = i + 2
+          fr = fr + "i"
+          fr_line = fr_line + pad9(line)
+          fr_col = fr_col + pad9(col)
+          col = col + 2
+          closed = true
+          continue
+        }
+        if ch == 92 {
+          if i + 1 >= n {
+            return (R.error, "${open_line}:${open_col}: unterminated string literal")
+          }
+          const e = b.get(i + 1)
+          var ok = e == 110 || e == 114 || e == 116 || e == 92 || e == squote || e == dquote
+          if e == btick && quote == btick {
+            ok = true
+          }
+          if !ok {
+            var hint = "supported escapes are \\n \\r \\t \\\\ \\' and \\\""
+            if quote == btick {
+              hint = "supported escapes are \\n \\r \\t \\\\ \\' \\\" and \\`"
+            }
+            return (R.error, "${line}:${col}: invalid escape sequence — ${hint}")
+          }
+          i = i + 2
+          col = col + 2
+          continue
+        }
+        if ch == lf {
+          return (R.error, "${open_line}:${open_col}: unterminated string literal")
+        }
+        i = i + 1
+        col = col + 1
+      }
+      if !closed {
+        return (R.error, "${open_line}:${open_col}: unterminated string literal")
+      }
+      continue
+    }
+
+    if c == lf {
+      i = i + 1
+      line = line + 1
+      col = 1
+      nl = nl + 1
+      ws_before = true
+      continue
+    }
+    if c == sp || c == tab || c == cr {
+      i = i + 1
+      col = col + 1
+      ws_before = true
+      continue
+    }
+
+    // A comment to the end of the line. One whose first word opens
+    // with `#` or `@` is a directive — the compiler's own namespace —
+    // and its `(arguments)` lex as ordinary tokens after it.
+    if c == 47 && i + 1 < n && b.get(i + 1) == 47 {
+      const sline = line
+      const scol = col
+      const start = i
+      var j = i
+      while j < n && b.get(j) != lf {
+        j = j + 1
+      }
+      var k = i + 2
+      while k < j && (b.get(k) == sp || b.get(k) == tab) {
+        k = k + 1
+      }
+      if k < j && (b.get(k) == 35 || b.get(k) == 64) {
+        k = k + 1
+        var name_len = 0
+        var scanning = true
+        while scanning && k < j {
+          const ch = b.get(k)
+          if is_ident_letter(ch) {
+            k = k + 1
+            name_len = name_len + 1
+            continue
+          }
+          // a dotted application name, `@mod.macro`
+          if ch == 46 && name_len > 0 && k + 1 < j && is_ident_letter(b.get(k + 1)) {
+            k = k + 1
+            continue
+          }
+          scanning = false
+        }
+        if name_len == 0 {
+          return (R.error, "${sline}:${scol}: a directive needs a name after its sigil")
+        }
+        if nl == 0 && out.length() > 0 {
+          return (R.error, "${sline}:${scol}: a directive must be on its own line")
+        }
+        out.push(Tok.new(kind: "directive", text: source.substring(start, k - start), line: sline, col: scol, nl: nl, pre: pre.to_array()))
+        pre = ArrayBuilder.new()
+        nl = 0
+        if k < j && b.get(k) == 40 {
+          i = k
+          col = scol + (k - start)
+          continue
+        }
+        var m = k
+        while m < j && (b.get(m) == sp || b.get(m) == tab || b.get(m) == cr) {
+          m = m + 1
+        }
+        if m < j && b.get(m) == 40 {
+          return (R.error, "${sline}:${scol}: a directive's arguments must touch its name — write `@name(...)`")
+        }
+        if m < j {
+          return (R.error, "${sline}:${scol}: a directive takes only its name and optional (arguments)")
+        }
+        i = j
+        col = scol + (j - start)
+        continue
+      }
+      // prose: kept word for word, its trailing whitespace dropped
+      var e = j
+      while e > start && (b.get(e - 1) == sp || b.get(e - 1) == tab) {
+        e = e - 1
+      }
+      pre.push(Cmt.new(text: source.substring(start, e - start), nl: nl))
+      nl = 0
+      i = j
+      col = scol + (j - start)
+      continue
+    }
+
+    // One token: its kind and text settled here, pushed once below.
+    const tline = line
+    const tcol = col
+    const start = i
+    var kind = ""
+    var text = ""
+    case c {
+      40 then {
+        kind = "op"
+        text = "("
+        i = i + 1
+      }
+      41 then {
+        kind = "op"
+        text = ")"
+        i = i + 1
+      }
+      91 then {
+        kind = "op"
+        text = "["
+        i = i + 1
+      }
+      93 then {
+        kind = "op"
+        text = "]"
+        i = i + 1
+      }
+      44 then {
+        kind = "op"
+        text = ","
+        i = i + 1
+      }
+      58 then {
+        kind = "op"
+        text = ":"
+        i = i + 1
+      }
+      59 then {
+        kind = "op"
+        text = ";"
+        i = i + 1
+      }
+      46 then {
+        kind = "op"
+        text = "."
+        i = i + 1
+      }
+      43 then {
+        kind = "op"
+        text = "+"
+        i = i + 1
+      }
+      42 then {
+        kind = "op"
+        text = "*"
+        i = i + 1
+      }
+      47 then {
+        kind = "op"
+        text = "/"
+        i = i + 1
+      }
+      37 then {
+        kind = "op"
+        text = "%"
+        i = i + 1
+      }
+      94 then {
+        kind = "op"
+        text = "^"
+        i = i + 1
+      }
+      126 then {
+        kind = "op"
+        text = "~"
+        i = i + 1
+      }
+      63 then {
+        kind = "op"
+        text = "?"
+        i = i + 1
+      }
+      123 then {
+        kind = "op"
+        text = "{"
+        i = i + 1
+        fr = fr + "b"
+        fr_line = fr_line + pad9(tline)
+        fr_col = fr_col + pad9(tcol)
+      }
+      125 then {
+        kind = "op"
+        text = "}"
+        i = i + 1
+        if top == "i" {
+          kind = "interp_close"
+          fr = fr.substring(0, fr.length() - 1)
+          fr_line = fr_line.substring(0, fr_line.length() - 9)
+          fr_col = fr_col.substring(0, fr_col.length() - 9)
+        } else {
+          if top == "b" {
+            fr = fr.substring(0, fr.length() - 1)
+            fr_line = fr_line.substring(0, fr_line.length() - 9)
+            fr_col = fr_col.substring(0, fr_col.length() - 9)
+          }
+        }
+      }
+      default then {
+        // the operators that take two characters, and a few that take one
+        if c == 45 {
+          kind = "op"
+          text = "-"
+          i = i + 1
+          if i < n && b.get(i) == 62 {
+            text = "->"
+            i = i + 1
+          }
+        }
+        if c == 60 {
+          kind = "op"
+          text = "<"
+          if i + 1 < n && b.get(i + 1) == 45 {
+            // the send operator reads as one only with a space on each side
+            var ws_after = true
+            if i + 2 < n {
+              ws_after = is_ws(b.get(i + 2))
+            }
+            if !ws_before || !ws_after {
+              return (R.error, "${tline}:${tcol}: the send operator `<-` needs a space on each side — write `a <- b`, never `a<-b`")
+            }
+            text = "<-"
+            i = i + 2
+          } else {
+            i = i + 1
+            if i < n && b.get(i) == 60 {
+              text = "<<"
+              i = i + 1
+            }
+            if text == "<" && i < n && b.get(i) == 61 {
+              text = "<="
+              i = i + 1
+            }
+          }
+        }
+        if c == 61 {
+          kind = "op"
+          text = "="
+          i = i + 1
+          if i < n && b.get(i) == 61 {
+            text = "=="
+            i = i + 1
+          }
+        }
+        if c == 33 {
+          kind = "op"
+          text = "!"
+          i = i + 1
+          if i < n && b.get(i) == 61 {
+            text = "!="
+            i = i + 1
+          }
+        }
+        if c == 62 {
+          kind = "op"
+          text = ">"
+          i = i + 1
+          if i < n && b.get(i) == 62 {
+            text = ">>"
+            i = i + 1
+          }
+          if text == ">" && i < n && b.get(i) == 61 {
+            text = ">="
+            i = i + 1
+          }
+        }
+        if c == 38 {
+          kind = "op"
+          text = "&"
+          i = i + 1
+          if i < n && b.get(i) == 38 {
+            text = "&&"
+            i = i + 1
+          }
+        }
+        if c == 124 {
+          kind = "op"
+          text = "|"
+          i = i + 1
+          if i < n && b.get(i) == 124 {
+            text = "||"
+            i = i + 1
+          }
+        }
+        if c == 36 {
+          // a quote's hole opener, outside any string
+          if i + 1 >= n || b.get(i + 1) != 123 {
+            return (R.error, "${tline}:${tcol}: unexpected character `$` — `@`, `$` and `#` have no meaning in Emo")
+          }
+          kind = "interp_open"
+          text = dollar_brace
+          i = i + 2
+        }
+        if c == dquote || c == btick {
+          kind = "str_open"
+          text = source.substring(i, 1)
+          i = i + 1
+          var frame = "q"
+          if c == btick {
+            frame = "k"
+          }
+          fr = fr + frame
+          fr_line = fr_line + pad9(tline)
+          fr_col = fr_col + pad9(tcol)
+        }
+
+        // A number. The radix prefixes are 0x/0X, 0b, 0o/0O; a `.`
+        // with a digit after it or an exponent makes a float; a `B`
+        // after plain digits makes a byte.
+        if is_digit(c) {
+          kind = "num"
+          var radix = false
+          var cls = 0
+          if c == 48 && i + 1 < n {
+            const r = b.get(i + 1)
+            if r == 120 || r == 88 {
+              radix = true
+              cls = 1
+            }
+            if r == 98 {
+              radix = true
+              cls = 2
+            }
+            if r == 111 || r == 79 {
+              radix = true
+              cls = 3
+            }
+          }
+          var has_dot = false
+          var has_exp = false
+          var is_byte = false
+          if radix {
+            i = i + 2
+            const run = scan_digits(b, i, cls)
+            i = run[0]
+            if run[2] != "" {
+              return (R.error, "${tline}:${tcol}: ${run[2]}")
+            }
+            if run[1] == 0 {
+              var word = "octal"
+              if cls == 1 {
+                word = "hexadecimal"
+              }
+              if cls == 2 {
+                word = "binary"
+              }
+              return (R.error, "${tline}:${tcol}: a ${word} literal needs at least one digit")
+            }
+          } else {
+            const run = scan_digits(b, i, 0)
+            i = run[0]
+            if run[2] != "" {
+              return (R.error, "${tline}:${tcol}: ${run[2]}")
+            }
+            if i < n && b.get(i) == 46 && i + 1 < n && is_digit(b.get(i + 1)) {
+              i = i + 1
+              const frac = scan_digits(b, i, 0)
+              i = frac[0]
+              if frac[2] != "" {
+                return (R.error, "${tline}:${tcol}: ${frac[2]}")
+              }
+              has_dot = true
+            }
+            // an exponent only where a digit follows, so `1else` stays `1`
+            if i < n && (b.get(i) == 101 || b.get(i) == 69) {
+              var j = i + 1
+              if j < n && (b.get(j) == 43 || b.get(j) == 45) {
+                j = j + 1
+              }
+              if j < n && is_digit(b.get(j)) {
+                i = j
+                const exp = scan_digits(b, i, 0)
+                i = exp[0]
+                if exp[2] != "" {
+                  return (R.error, "${tline}:${tcol}: ${exp[2]}")
+                }
+                has_exp = true
+              }
+            }
+            // a byte only when no `.` and no exponent came first
+            if !has_dot && !has_exp && i < n && b.get(i) == 66 {
+              i = i + 1
+              is_byte = true
+            }
+          }
+          // plain Int64 digits take no suffix
+          if radix || (!has_dot && !has_exp && !is_byte) {
+            if i < n && b.get(i) == 76 {
+              return (R.error, "${tline}:${tcol}: Int64 literals need no suffix — write the digits bare; the default is Int64")
+            }
+          }
+          text = source.substring(start, i - start)
+        }
+
+        // A name. `true` and `false` are names here; the reserved
+        // words are their own kind. A predicate's `?` closes the name.
+        if is_lower(c) || c == 95 {
+          i = i + 1
+          while i < n && is_ident_letter(b.get(i)) {
+            i = i + 1
+          }
+          if i < n && b.get(i) == 63 {
+            if i + 1 < n && (is_ident_letter(b.get(i + 1)) || b.get(i + 1) == 63) {
+              return (R.error, "${tline}:${tcol}: a predicate name's `?` must be its last character")
+            }
+            i = i + 1
+          }
+          text = source.substring(start, i - start)
+          kind = "ident"
+          if is_keyword(text) {
+            kind = "kw"
+          }
+        }
+        if is_upper(c) {
+          i = i + 1
+          while i < n && is_ident_letter(b.get(i)) {
+            i = i + 1
+          }
+          text = source.substring(start, i - start)
+          kind = "upper"
+        }
+
+        // A character: one escape, or one Unicode scalar value.
+        if c == squote {
+          i = i + 1
+          if i >= n {
+            return (R.error, "${tline}:${tcol}: unterminated character literal")
+          }
+          const first = b.get(i)
+          if first == squote {
+            return (R.error, "${tline}:${tcol}: character literal must contain exactly one character")
+          }
+          if first == lf {
+            return (R.error, "${tline}:${tcol}: unterminated character literal")
+          }
+          var width = 0
+          if first == 92 {
+            if i + 1 >= n {
+              return (R.error, "${tline}:${tcol}: unterminated character literal")
+            }
+            const e = b.get(i + 1)
+            if !(e == 110 || e == 114 || e == 116 || e == 92 || e == squote || e == dquote) {
+              return (R.error, "${tline}:${tcol}: invalid escape sequence — supported escapes are \\n \\r \\t \\\\ \\' and \\\"")
+            }
+            width = 2
+          } else {
+            if first < 128 {
+              width = 1
+            }
+            if first >= 192 && first < 224 {
+              width = 2
+            }
+            if first >= 224 && first < 240 {
+              width = 3
+            }
+            if first >= 240 && first < 248 {
+              width = 4
+            }
+            if width == 0 || i + width > n {
+              return (R.error, "${tline}:${tcol}: invalid UTF-8 in character literal — a character literal holds one Unicode scalar value")
+            }
+            var k = 1
+            var ok = true
+            while k < width {
+              const cont = b.get(i + k)
+              if cont < 128 || cont >= 192 {
+                ok = false
+              }
+              k = k + 1
+            }
+            if !ok {
+              return (R.error, "${tline}:${tcol}: invalid UTF-8 in character literal — a character literal holds one Unicode scalar value")
+            }
+          }
+          i = i + width
+          if i >= n || b.get(i) != squote {
+            return (R.error, "${tline}:${tcol}: character literal must contain exactly one character")
+          }
+          i = i + 1
+          text = source.substring(start, i - start)
+          kind = "char"
+        }
+
+        if kind == "" {
+          if c == 64 || c == 35 {
+            return (R.error, "${tline}:${tcol}: unexpected character `${source.substring(i, 1)}` — `@`, `$` and `#` have no meaning in Emo")
+          }
+          return (R.error, "${tline}:${tcol}: unexpected character `${source.substring(i, 1)}`")
+        }
+      }
+    }
+    out.push(Tok.new(kind: kind, text: text, line: tline, col: tcol, nl: nl, pre: pre.to_array()))
+    pre = ArrayBuilder.new()
+    nl = 0
+    col = col + (i - start)
+    ws_before = false
+  }
+
+  // A frame left open: the string or the interpolation that never closed.
+  var d = fr.length() - 1
+  while d >= 0 {
+    const f = fr.substring(d, 1)
+    const at = "${fr_line.substring(d * 9, 9).to_int64()}:${fr_col.substring(d * 9, 9).to_int64()}"
+    if f == "q" || f == "k" {
+      return (R.error, "${at}: unterminated string literal")
+    }
+    if f == "i" {
+      return (R.error, "${at}: unterminated string interpolation")
+    }
+    d = d - 1
+  }
+  out.push(Tok.new(kind: "eof", text: "", line: line, col: col, nl: nl, pre: pre.to_array()))
+  return (R.ok, out.to_array())
+}

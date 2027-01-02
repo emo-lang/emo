@@ -1,0 +1,214 @@
+// Tests for the formatter: the spaces, the indents, the line breaks,
+// the blank lines, and the refusals. Run with `emo test`.
+
+def fmt_ok(source String, want String) {
+  case fmt.run(source, false) {
+    (R.ok, out) then {
+      expect_equal(want, out)
+    }
+    (R.error, why) then {
+      expect_fail("unexpected format error: ${why}")
+    }
+  }
+}
+
+def fmt_error(source String, needle String) {
+  case fmt.run(source, false) {
+    (R.ok, _) then {
+      expect_fail("expected a format error naming \"${needle}\"")
+    }
+    (R.error, why) then {
+      expect_true(why.contains?(needle))
+    }
+  }
+}
+
+def fmt_idempotent(source String) {
+  case fmt.run(source, false) {
+    (R.ok, once) then {
+      case fmt.run(once, false) {
+        (R.ok, twice) then {
+          expect_equal(once, twice)
+        }
+        (R.error, why) then {
+          expect_fail("the formatted output no longer parses: ${why}")
+        }
+      }
+    }
+    (R.error, why) then {
+      expect_fail("unexpected format error: ${why}")
+    }
+  }
+}
+
+def test_spaces_normalized() {
+  fmt_ok("const x=1+  2", "const x = 1 + 2\n")
+  fmt_ok("foo( 1 , 2 )[0]", "foo(1, 2)[0]\n")
+  fmt_ok("f(x: 1,y:2)", "f(x: 1, y: 2)\n")
+  fmt_ok("if a==b&&b!=\"\"{return a}", "if a == b && b != \"\" {\n  return a\n}\n")
+  fmt_ok("s  =  \"a\"  ;  ", "s = \"a\"\n")
+}
+
+def test_block_indent_is_two_spaces() {
+  fmt_ok("def f() {\nif a {\nb()\n}\n}\n", "def f() {\n  if a {\n    b()\n  }\n}\n")
+}
+
+def test_bracket_continuation_indents_one_level() {
+  fmt_ok("foo(1,\n2)\n", "foo(1,\n  2)\n")
+  fmt_ok("const xs = [\"alpha\",\n\"beta\"]\n", "const xs = [\"alpha\",\n  \"beta\"]\n")
+}
+
+def test_closer_returns_to_the_opening_line() {
+  fmt_ok("foo(1,\n2\n)\n", "foo(1,\n  2\n)\n")
+}
+
+def test_operator_continuation_indents_one_level() {
+  fmt_ok("const x = 1 +\n2\n", "const x = 1 +\n  2\n")
+  fmt_ok("const x = 1\n+ 2\n+ 3\n", "const x = 1\n  + 2\n  + 3\n")
+}
+
+def test_dot_chain_indents_one_level() {
+  fmt_ok("foo\n.bar()\n.baz()\n", "foo\n  .bar()\n  .baz()\n")
+}
+
+def test_map_braces_keep_their_inner_space() {
+  fmt_ok("const m = {\"a\": 1}", "const m = { \"a\": 1 }\n")
+  fmt_ok("const m = { }", "const m = {}\n")
+}
+
+def test_one_line_blocks_keep_their_inner_space() {
+  fmt_ok("if a { b() }", "if a { b() }\n")
+}
+
+def test_trailing_comment_gets_two_spaces() {
+  fmt_ok("x = 1 // c\n", "x = 1  // c\n")
+}
+
+def test_blank_lines_collapse_to_one() {
+  fmt_ok("a\n\n\n\nb\n", "a\n\nb\n")
+}
+
+def test_no_blank_line_inside_brackets() {
+  fmt_ok("foo(\n\n\n1)\n", "foo(\n  1)\n")
+}
+
+def test_enum_layouts() {
+  fmt_ok("enum Color { red, green }", "enum Color { red, green }\n")
+  fmt_ok("enum Color {\nred\ngreen\n}\n", "enum Color {\n  red\n  green\n}\n")
+}
+
+def test_struct_members() {
+  fmt_ok("struct P {\ndef init(x Int64) {\nself.x = x\n}\n}\n",
+    "struct P {\n  def init(x Int64) {\n    self.x = x\n  }\n}\n")
+}
+
+def test_field_annotation_in_init() {
+  fmt_ok("class N {\ndef init() {\nself.left Node? = P.none\n}\n}\n",
+    "class N {\n  def init() {\n    self.left Node? = P.none\n  }\n}\n")
+}
+
+def test_tuple_type_after_params_keeps_its_space() {
+  fmt_ok("def f() (R, String) {\nreturn (R.ok, \"x\")\n}\n",
+    "def f() (R, String) {\n  return (R.ok, \"x\")\n}\n")
+  fmt_ok("const p (Int64, String) = (1, \"a\")\n",
+    "const p (Int64, String) = (1, \"a\")\n")
+}
+
+def test_else_stays_on_the_closing_brace() {
+  fmt_ok("if a {\nb()\n} else {\nc()\n}\n", "if a {\n  b()\n} else {\n  c()\n}\n")
+  fmt_error("if a {\nb()\n}\nelse {\nc()\n}\n", "closing brace")
+}
+
+def test_if_expression_fits_one_line() {
+  fmt_ok("const x = if a { 1 } else { 2 }", "const x = if a { 1 } else { 2 }\n")
+  fmt_error("const x = if a { 1 }\nelse { 2 }", "on one line")
+}
+
+def test_arrow_blocks() {
+  fmt_ok("xs.map(-> (x Int64) { return x })", "xs.map(-> (x Int64) { return x })\n")
+  fmt_ok("page() -> {\nrender()\n}\n", "page() -> {\n  render()\n}\n")
+}
+
+def test_the_sugars() {
+  fmt_ok(":chain {\n(R.ok, x) from f()\n} then {\ng(x)\n}\n",
+    ":chain {\n  (R.ok, x) from f()\n} then {\n  g(x)\n}\n")
+  fmt_ok(":foreach x in xs {\nprintln(x)\n}\n", ":foreach x in xs {\n  println(x)\n}\n")
+  fmt_ok(":raise \"boom\"\n", ":raise \"boom\"\n")
+  fmt_ok(":when f() {\nx then {\ng(x)\n}\n}\n", ":when f() {\n  x then {\n    g(x)\n  }\n}\n")
+}
+
+def test_directives_ride_their_declaration() {
+  fmt_ok("// #macro\ndef f() Syntax {\nreturn f\n}\n",
+    "// #macro\ndef f() Syntax {\n  return f\n}\n")
+  fmt_ok("// @a\n// @b\ndef f() {\n}\n", "// @a\n// @b\ndef f() {\n}\n")
+}
+
+def test_import_needs_its_string_on_the_line() {
+  fmt_ok("import \"os\"\n", "import \"os\"\n")
+  fmt_error("import\n\"os\"", "same line")
+}
+
+def test_send_statement() {
+  fmt_ok("boss <- 1\n", "boss <- 1\n")
+}
+
+def test_empty_and_final_newline() {
+  fmt_ok("", "")
+  fmt_ok("x = 1", "x = 1\n")
+  fmt_ok("x = 1\n\n", "x = 1\n")
+}
+
+def test_for_header() {
+  fmt_ok("for var i=0;i<n;i=i+1 {\nprintln(i)\n}\n",
+    "for var i = 0; i < n; i = i + 1 {\n  println(i)\n}\n")
+}
+
+def test_case_branches() {
+  fmt_ok("case c {\n.red then {\nprintln(1)\n}\ndefault then {\nprintln(2)\n}\n}\n",
+    "case c {\n  .red then {\n    println(1)\n  }\n  default then {\n    println(2)\n  }\n}\n")
+}
+
+def test_receive_branches() {
+  fmt_ok("receive {\n(R.ok, x) then {\nprintln(x)\n}\n}\n",
+    "receive {\n  (R.ok, x) then {\n    println(x)\n  }\n}\n")
+}
+
+def test_manifest_profile() {
+  const src = "package {\n  name = \"emo/x\"\n  deps {\n    \"json\" = \"0.1.0\"\n  }\n}\n"
+  case fmt.run(src, true) {
+    (R.ok, out) then {
+      expect_equal(src, out)
+    }
+    (R.error, why) then {
+      expect_fail("unexpected format error: ${why}")
+    }
+  }
+}
+
+def test_format_errors() {
+  fmt_error("def f( {", "parameter name")
+  fmt_error("const", "pattern")
+  fmt_error("def f() {\nreturn 1 2\n}\n", "juxtaposed")
+  fmt_error("s = 1 ;\n", "`;`")
+  fmt_error("struct P {\ndef a() {} def b() {}\n}\n", "separated by newlines")
+}
+
+def test_tuple_wrapped_in_paren_is_refused() {
+  fmt_error("const x = ((a))", "bind the inner value")
+  fmt_error("const x = ((a, b))", "bind the inner value")
+  fmt_ok("const x = ((a + b))", "const x = ((a + b))\n")
+  fmt_ok("const x = (((rad << 48) | ((c - x) << 32))) | roff",
+    "const x = (((rad << 48) | ((c - x) << 32))) | roff\n")
+}
+
+def test_idempotency_on_a_rich_sample() {
+  const db = "$" + "{"
+  const src = "// the sample\n\n\nimport \"os\"\n\nstruct Pair[K, V] {\n"
+    + "  def init(key K, value V) {\n    self.key=key\n    self.value =value\n  }\n\n"
+    + "  def swap() Pair[V, K] {\n    return Pair.new(self.value, self.key)\n  }\n}\n\n"
+    + "def render(names Array[String]) String {\n  const parts = { \"sep\": \", \" }\n"
+    + "  for var i=0;i<names.length();i=i+1 {\n    if names[i]==\"\" {\n      continue\n    }\n"
+    + "    println(names[i]+" + db + "parts[\"sep\"]})\n  }\n  case names.length() {\n"
+    + "    0 then {\n      return \"\"\n    }\n    default then {\n      return \"ok\"\n    }\n  }\n}\n"
+  fmt_idempotent(src)
+}
