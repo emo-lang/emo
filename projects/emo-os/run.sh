@@ -3207,7 +3207,7 @@ PYLOCK
   # T-45's pair, and the T-47 round's terminal beats add ten balanced
   # takes and returns). The default build
   # keeps its own mounts and list, its ledger net the one below.
-  local dm1="$mount1" dm2="$mount2" dfsls='fs ls 13' dnet=488
+  local dm1="$mount1" dm2="$mount2" dfsls='fs ls 13' dnet=489
   if [ "$dash_path" = yes ]; then
     dm1='fs gen 3 files 15'
     dm2='fs gen 4 files 15'
@@ -3254,14 +3254,20 @@ PYLOCK
   # pair was the host's to jiggle (one balanced take-and-give rides
   # the wake pacing; 2026-12-30's probe watched the same binary
   # answer '3316 2827' and '3317 2828'), so the net is what this
-  # check pins — 488 the default build's, the dash volume's the
-  # forks' smaller one. The ui-core batch after the 489 pin (the
+  # check pins — 489 the default build's, the dash volume's the
+  # forks' smaller one. The ui-core batch after the first 489 pin (the
   # class objects, the scene's corner/dash/picture/stream fields,
   # Sub's url) grew every desktop app's image ~13 KiB — the terminal
   # 1169488→1183232, spin and chello untouched — and the teardown
-  # now reaps one frame more before this line reads: 2027-01-01's
-  # two runs answered 3322 2834 byte for byte (two boots each),
-  # every other digest green, the beat nets equal through the walk.
+  # reaped one frame more: the 2027-01-01 runs answered 3322 2834
+  # (net 488). The riscv64 `is` tag/kind guard then gave each
+  # `is` site the receiver-kind check before reading offset 8 (an
+  # immediate `P.none` faulted on address 0x8, and an Int64 cell
+  # could read as an id): four apps' images crossed one page each
+  # (counter 1112752→1116848, files 1112688→1116784, editor
+  # 1119168→1123264, terminal 1183232→1187328, +4096 each), moving
+  # the pair to 3330 2841 — net 489 again, every frame digest and
+  # every other beat green through the walk.
   local acct acct_pos dma_pos taken given net
   acct=$(grep '^frames ' "$log" | tail -1)
   acct_pos=$(grep -abo '^frames ' "$log" | tail -1 | cut -d: -f1)

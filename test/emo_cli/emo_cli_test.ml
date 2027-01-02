@@ -10393,6 +10393,178 @@ let cross_target_is_kinds =
               (check_out target is_ref_metal_out)))
       [ "c"; "riscv64" ]
 
+let cross_target_is_optional_class =
+  let interp_out entry =
+    let dir = Filename.dirname entry in
+    let out = Buffer.create 1024 in
+    Emo_eval.set_output (Buffer.add_string out);
+    let code =
+      Fun.protect
+        ~finally:(fun () -> Emo_eval.reset_output ())
+        (fun () ->
+          in_dir dir (fun () ->
+              Emo_cli.run_file ~file:"main.emo" ~color:false ~error_limit:20))
+    in
+    Alcotest.(check int) "interpreter exit" 0 code;
+    Buffer.contents out
+  in
+  let source =
+    {|interface Shape {
+  def area() Int64
+}
+
+class Node {
+  def init(key Int64) {
+    self.key = key
+    self.left Node? = P.none
+    self.right Node? = P.none
+  }
+
+  def area() Int64 { return self.key }
+
+  def insert(k Int64) {
+    if k < self.key {
+      const l = self.left
+      if l.is(Node) {
+        l.insert(k)
+      } else {
+        self.left = Node.new(k)
+      }
+      return
+    }
+    if k > self.key {
+      const r = self.right
+      if r.is(Node) {
+        r.insert(k)
+      } else {
+        self.right = Node.new(k)
+      }
+    }
+  }
+
+  def sum() Int64 {
+    var acc = self.key
+    const l = self.left
+    if l.is(Node) { acc = acc + l.sum() }
+    const r = self.right
+    if r.is(Node) { acc = acc + r.sum() }
+    return acc
+  }
+
+  def count() Int64 {
+    var acc = 1
+    const l = self.left
+    if l.is(Node) { acc = acc + l.count() }
+    const r = self.right
+    if r.is(Node) { acc = acc + r.count() }
+    return acc
+  }
+}
+
+class Other {
+  def init() {}
+}
+
+const root Node? = P.none
+var tree = root
+println(tree.is(Node))
+println(tree.is(Shape))
+
+tree = Node.new(50)
+const present = tree
+if present.is(Node) {
+  const n = Node.new(50)
+  n.insert(30)
+  n.insert(70)
+  n.insert(20)
+  n.insert(40)
+  n.insert(60)
+  n.insert(80)
+  println(n.sum())
+  println(n.count())
+}
+
+def is_node(v Any) Bool { return v.is(Node) }
+def is_shape(v Any) Bool { return v.is(Shape) }
+println(is_node(0))
+println(is_node(50))
+println(is_node(true))
+println(is_node("text"))
+println(is_node([1, 2]))
+println(is_node(Node.new(99)))
+println(is_shape(0))
+println(is_shape(true))
+println(is_shape("text"))
+println(is_shape(Node.new(1)))
+println(is_shape(Other.new()))
+println(is_node(Other.new()))
+|}
+  in
+  let expected =
+    "false\n\
+     false\n\
+     350\n\
+     7\n\
+     false\n\
+     false\n\
+     false\n\
+     false\n\
+     false\n\
+     true\n\
+     false\n\
+     false\n\
+     false\n\
+     true\n\
+     false\n\
+     false\n"
+  in
+  let run_built ~target name =
+    let entry = scratch_entry name source in
+    let dir = Filename.dirname entry in
+    let out = Filename.concat dir "app" in
+    match target with
+    | "c" ->
+        if not (Lazy.force cc_available) then Alcotest.skip ();
+        check_build_result "build exit" 0 (build_entry ~target:"c" entry out);
+        check_run target (run_cmd (Filename.quote out)) expected
+    | "wasm" ->
+        if not (Lazy.force node_available) then Alcotest.skip ();
+        check_build_result "build exit" 0 (build_entry ~target:"wasm" entry out);
+        check_run target
+          (run_cmd
+             (Printf.sprintf "node %s %s"
+                (Filename.quote (Lazy.force wasm_runner_path))
+                (Filename.quote (out ^ ".wasm"))))
+          expected
+    | "riscv64" ->
+        if not (Lazy.force riscv64_available) then Alcotest.skip ();
+        let elf = out ^ ".elf" in
+        check_build_result "build exit" 0
+          (build_entry ~target:"riscv64" entry elf);
+        check_run target
+          (let serial, err, status =
+             run_cmd
+               (Printf.sprintf
+                  "qemu-system-riscv64 -machine virt -nographic -kernel %s"
+                  (Filename.quote elf))
+           in
+           (riscv64_payload serial, err, status))
+          expected
+    | _ -> invalid_arg target
+  in
+  [
+    tc "`is` on optional class refs and non-instances runs on the interpreter"
+      (fun () ->
+        let entry = scratch_entry "is-opt-class-interp" source in
+        Alcotest.(check string) "interpreter output" expected (interp_out entry));
+  ]
+  @ List.map
+      (fun target ->
+        tc
+          (Printf.sprintf "`is` on optional class refs and non-instances on %s"
+             target) (fun () -> run_built ~target ("is-opt-class-" ^ target)))
+      [ "c"; "wasm"; "riscv64" ]
+
 let void_body_source =
   {|
 struct Boxed {
@@ -11544,21 +11716,34 @@ println(names.sorted())
     List.map
       (fun target ->
         tc (Printf.sprintf "Block.call BST runs on %s" target) (fun () ->
-            if target = "c" && not (Lazy.force cc_available) then
-              Alcotest.skip ();
-            if target = "wasm" && not (Lazy.force node_available) then
-              Alcotest.skip ();
+            (match target with
+            | "c" -> if not (Lazy.force cc_available) then Alcotest.skip ()
+            | "wasm" -> if not (Lazy.force node_available) then Alcotest.skip ()
+            | "riscv64" ->
+                if not (Lazy.force riscv64_available) then Alcotest.skip ()
+            | _ -> ());
             let entry = scratch_entry ("block-call-bst-" ^ target) source in
             let dir = Filename.dirname entry in
             let out = Filename.concat dir "app" in
             check_build_result "build exit" 0 (build_entry ~target entry out);
             let out_s, err, status =
-              if target = "c" then run_cmd (Filename.quote out)
-              else
-                run_cmd
-                  (Printf.sprintf "node %s %s"
-                     (Filename.quote (Lazy.force wasm_runner_path))
-                     (Filename.quote (out ^ ".wasm")))
+              match target with
+              | "c" -> run_cmd (Filename.quote out)
+              | "wasm" ->
+                  run_cmd
+                    (Printf.sprintf "node %s %s"
+                       (Filename.quote (Lazy.force wasm_runner_path))
+                       (Filename.quote (out ^ ".wasm")))
+              | "riscv64" ->
+                  let serial, rerr, st =
+                    run_cmd
+                      (Printf.sprintf
+                         "qemu-system-riscv64 -machine virt -nographic -kernel \
+                          %s"
+                         (Filename.quote (out ^ ".elf")))
+                  in
+                  (riscv64_payload serial, rerr, st)
+              | _ -> invalid_arg target
             in
             (match status with
             | Unix.WEXITED n -> Alcotest.(check int) "exit" 0 n
@@ -11567,7 +11752,7 @@ println(names.sorted())
             | Unix.WSTOPPED n ->
                 Alcotest.fail (Printf.sprintf "stopped on signal %d" n));
             Alcotest.(check string) "target output" expected (out_s ^ err)))
-      [ "c"; "wasm" ]
+      [ "c"; "wasm"; "riscv64" ]
   in
   interp :: compiled
 
@@ -12393,6 +12578,7 @@ let () =
       ("wasm_gc_registry", wasm_gc_registry_tests);
       ("cross_target", cross_target_tests);
       ("cross_target_is_kinds", cross_target_is_kinds);
+      ("cross_target_is_optional_class", cross_target_is_optional_class);
       ("cross_target_void_bodies", cross_target_void_bodies);
       ("cross_target_arg_bind", cross_target_arg_bind);
       ("cross_target_debug_quote", cross_target_debug_quote);
