@@ -1,0 +1,9 @@
+package {
+  name = "emo/lexer_demo"
+  version = "0.1.0"
+  targets = ["c", "wasm"]
+
+  deps {
+    "lexer" = "0.1.0"
+  }
+}

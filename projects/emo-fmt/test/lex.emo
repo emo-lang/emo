@@ -1,7 +1,9 @@
-// Tests for the lexer: the tokens, the comments riding before them,
-// the line counts, and the refusals. Run with `emo test`.
+// Tests for the stdlib lexer: the tokens, the comments riding before
+// them, the line counts, and the refusals. Run with `emo test`.
 
-def kinds(toks Array[lex.Tok]) Array[String] {
+import "lexer"
+
+def kinds(toks Array[lexer.Tok]) Array[String] {
   const out = ArrayBuilder.new()
   :foreach t in toks {
     out.push(t.kind)
@@ -9,7 +11,7 @@ def kinds(toks Array[lex.Tok]) Array[String] {
   return out.to_array()
 }
 
-def texts(toks Array[lex.Tok]) Array[String] {
+def texts(toks Array[lexer.Tok]) Array[String] {
   const out = ArrayBuilder.new()
   :foreach t in toks {
     out.push(t.text)
@@ -18,7 +20,7 @@ def texts(toks Array[lex.Tok]) Array[String] {
 }
 
 def expect_tokens(source String, want Array[String]) {
-  case lex.tokenize(source) {
+  case lexer.tokenize(source) {
     (R.ok, toks) then {
       expect_equal(want, kinds(toks))
     }
@@ -29,11 +31,12 @@ def expect_tokens(source String, want Array[String]) {
 }
 
 def expect_lex_error(source String, needle String) {
-  case lex.tokenize(source) {
+  case lexer.tokenize(source) {
     (R.ok, _) then {
       expect_fail("expected a lex error naming \"${needle}\"")
     }
     (R.error, why) then {
+      expect_true(why.starts_with?("lexer: "))
       expect_true(why.contains?(needle))
     }
   }
@@ -44,7 +47,7 @@ def test_token_kinds() {
 }
 
 def test_token_texts() {
-  case lex.tokenize("const x_1 = 0xFF + 65B") {
+  case lexer.tokenize("const x_1 = 0xFF + 65B") {
     (R.ok, toks) then {
       expect_equal(["const", "x_1", "=", "0xFF", "+", "65B"], texts(toks))
     }
@@ -55,7 +58,7 @@ def test_token_texts() {
 }
 
 def test_digit_separators_survive() {
-  case lex.tokenize("1_000_000") {
+  case lexer.tokenize("1_000_000") {
     (R.ok, toks) then {
       expect_equal("1_000_000", toks[0].text)
     }
@@ -66,7 +69,7 @@ def test_digit_separators_survive() {
 }
 
 def test_predicates_lex_with_their_mark() {
-  case lex.tokenize("s.is_empty?()") {
+  case lexer.tokenize("s.is_empty?()") {
     (R.ok, toks) then {
       expect_equal("is_empty?", toks[1].text)
     }
@@ -77,7 +80,7 @@ def test_predicates_lex_with_their_mark() {
 }
 
 def test_comments_attach_to_the_next_token() {
-  case lex.tokenize("a // note\nb") {
+  case lexer.tokenize("a // note\nb") {
     (R.ok, toks) then {
       expect_equal(1, toks[1].pre.length())
       expect_equal("// note", toks[1].pre[0].text)
@@ -90,7 +93,7 @@ def test_comments_attach_to_the_next_token() {
 }
 
 def test_trailing_comment_rides_eof() {
-  case lex.tokenize("a // note") {
+  case lexer.tokenize("a // note") {
     (R.ok, toks) then {
       expect_equal("eof", toks[1].kind)
       expect_equal("// note", toks[1].pre[0].text)
@@ -102,7 +105,7 @@ def test_trailing_comment_rides_eof() {
 }
 
 def test_newlines_are_counted() {
-  case lex.tokenize("a\n\n\nb") {
+  case lexer.tokenize("a\n\n\nb") {
     (R.ok, toks) then {
       expect_equal(3, toks[1].nl)
     }
@@ -115,7 +118,7 @@ def test_newlines_are_counted() {
 def test_string_parts() {
   const db = "$" + "{"
   const src = "x = \"a" + db + "b}c\""
-  case lex.tokenize(src) {
+  case lexer.tokenize(src) {
     (R.ok, toks) then {
       expect_equal([
         "ident", "op", "str_open", "chunk", "interp_open",
@@ -131,7 +134,7 @@ def test_string_parts() {
 def test_backtick_string_keeps_its_quotes() {
   const db = "$" + "{"
   const src = "`\"q\" " + db + "y}`"
-  case lex.tokenize(src) {
+  case lexer.tokenize(src) {
     (R.ok, toks) then {
       expect_equal("`", toks[1].text)
       expect_equal("\"q\" ", toks[2].text)
@@ -144,7 +147,7 @@ def test_backtick_string_keeps_its_quotes() {
 }
 
 def test_directive_lexes_as_its_own_token() {
-  case lex.tokenize("// #macro\ndef f() {\n}") {
+  case lexer.tokenize("// #macro\ndef f() {\n}") {
     (R.ok, toks) then {
       expect_equal("// #macro", toks[0].text)
       expect_equal("directive", toks[0].kind)

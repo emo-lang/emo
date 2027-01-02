@@ -1,0 +1,26 @@
+import "lexer"
+
+// The lexer package end to end: Emo source cut into tokens with their
+// exact spellings, positions, line breaks, and leading comments, then
+// a malformed source refused as a value with the package prefix.
+
+const interp_open = "$" + "{"
+const sample = "// note\nconst answer = 1_000\ntext = \"n=" + interp_open + "answer}\"\n"
+
+case lexer.tokenize(sample) {
+  (R.error, why) then { println("unexpected error: " + why) }
+  (R.ok, toks) then {
+    for var i = 0; i < toks.length(); i = i + 1 {
+      const t = toks[i]
+      println("${t.kind} | ${t.text} | ${t.line}:${t.col} nl=${t.nl} pre=${t.pre.length()}")
+    }
+    println("first comment: " + toks[0].pre[0].text)
+    println("first kind: " + lexer.describe(toks[0]))
+    println("num kind: " + lexer.describe(toks[3]))
+  }
+}
+
+case lexer.tokenize("s = \"open") {
+  (R.ok, _) then { println("unexpected success") }
+  (R.error, why) then { println("refused: " + why) }
+}

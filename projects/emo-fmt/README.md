@@ -100,11 +100,13 @@ wants).
 
 ## Development
 
-The source is four modules, one pass each:
+The lexer comes from the standard library's `lexer` package (pinned
+in `package.emo`): the compiler's tokens plus what the compiler throws
+away — every comment, the line breaks before each token, and where each
+token sits.
 
-- `lex.emo` — the lexer: the compiler's tokens plus what the compiler
-  throws away — every comment, the line breaks before each token, and
-  where each token sits.
+The source itself is three modules, one pass each:
+
 - `fmt.emo` — the formatter: a recursive-descent reader of the token
   stream that prints as it reads, walking the grammar the way the
   compiler walks it.

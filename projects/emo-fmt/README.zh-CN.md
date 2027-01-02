@@ -64,9 +64,10 @@ emo-fmt [OPTIONS] [PATH ...]
 
 ## 开发
 
-源码四个模块，各自一遍过：
+词法器来自标准库的 `lexer` 包（已在 `package.emo` 中钉住）：编译器的 token，外加编译器丢掉的东西——每条注释、每个 token 前的换行数、每个 token 的位置。
 
-- `lex.emo` —— 词法器：编译器的 token，外加编译器丢掉的东西——每条注释、每个 token 前的换行数、每个 token 的位置。
+源码本身是三个模块，各自一遍过：
+
 - `fmt.emo` —— 格式化器：对 token 流做递归下降读取、边读边打印，语法走法和编译器一致。
 - `diff.emo` —— `-d` 打印的统一 diff（Hirschberg 线性空间 LCS，三行上下文）。
 - `cli.emo` —— 命令行：选项、目录遍历、改写。

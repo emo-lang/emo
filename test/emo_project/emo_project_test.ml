@@ -6088,6 +6088,12 @@ let bootstrap_tests =
         bootstrap_example
           (Filename.concat (examples_dir ()) "csv_demo")
           "csv_demo" "main.emo");
+    tc "lexer_demo compiles to a binary with the interpreter's output"
+      (fun () ->
+        use_workspace_registry () |> ignore;
+        bootstrap_example
+          (Filename.concat (examples_dir ()) "lexer_demo")
+          "lexer_demo" "main.emo");
     tc "csv_edge compiles to a binary with the interpreter's output" (fun () ->
         use_workspace_registry () |> ignore;
         bootstrap_example
