@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
 """Build the documentation site.
 
-Each page renders from its Markdown source into a self-contained HTML
-file in the VuePress-like shell: a top navbar, a left sidebar carrying
-the site's guides and the current page's outline, and a readable content
-column. CSS and the small scripts are inline; only the logo is external.
+Renders the language tour, language introduction and core-structure
+pages, prose standard-library guides, and the compiler-checked Web API
+reference (English and Chinese) into a static site. Markdown pages use
+the VuePress-like shell with inline CSS/JS; API pages render structured
+cards from compiler AST + Emo_check type data.
 
-Requires Python 3 and the `markdown` package (python-markdown):
+Requires Python 3 with `markdown`, and dune (for the OCaml API extractor
+unless --extractor or --api-data is given):
     python3 -c 'import markdown'
 
     build-docs-site.py [--out DIR] [--repo URL] [--branch NAME]
 """
 
 import argparse
+import hashlib
 import html
+import json
 import os
 import posixpath
 import re
@@ -22,10 +26,15 @@ import sys
 
 try:
     import markdown
+    from markdown.extensions.toc import slugify_unicode
 except ImportError:
     sys.exit("build-docs-site: needs python-markdown (python3 -m pip install markdown)")
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "devtools"))
+
+import api_model
+import api_pages
 
 PAGES = [
     {
@@ -115,29 +124,54 @@ PAGES = [
 L10N = {
     "en": {
         "on_this_page": "On this page",
+        "sections": "Documentation",
         "menu": "Menu",
         "light": "Switch to light theme",
         "dark": "Switch to dark theme",
         "nav": [
-            ("/", "Overview"),
-            ("/guides/tour/", "Language tour"),
-            ("/guides/emo-ui/intro", "EmoUI"),
+            ("home", "/", "Overview"),
+            ("intro", "/intro/", "Language"),
+            ("api", "/api/", "API Reference"),
+            ("stdlib", "/stdlib/", "Stdlib Guide"),
+            ("emo-ui", "/guides/emo-ui/intro", "EmoUI"),
+        ],
+        "sidebar_sections": [
+            ("intro", "/intro/", "Language reference"),
+            ("lang", "/lang/", "Core types guide"),
+            ("api", "/api/", "API Reference"),
+            ("stdlib", "/stdlib/", "Stdlib guides"),
+            ("tour", "/guides/tour/", "Language tour"),
+            ("emo-ui", "/guides/emo-ui/intro", "EmoUI guide"),
         ],
     },
     "zh-CN": {
         "on_this_page": "本页目录",
+        "sections": "文档导航",
         "menu": "菜单",
         "light": "切换到浅色主题",
         "dark": "切换到深色主题",
         "nav": [
-            ("/zh/", "概览"),
-            ("/zh/guides/tour/", "语言导览"),
-            ("/zh/guides/emo-ui/intro", "EmoUI"),
+            ("home", "/zh/", "概览"),
+            ("intro", "/zh/intro/", "语言"),
+            ("api", "/zh/api/", "API 参考"),
+            ("stdlib", "/zh/stdlib/", "标准库指南"),
+            ("emo-ui", "/zh/guides/emo-ui/intro", "EmoUI"),
+        ],
+        "sidebar_sections": [
+            ("intro", "/zh/intro/", "语言参考"),
+            ("lang", "/zh/lang/", "核心类型指南"),
+            ("api", "/zh/api/", "API 参考"),
+            ("stdlib", "/zh/stdlib/", "标准库指南"),
+            ("tour", "/zh/guides/tour/", "语言导览"),
+            ("emo-ui", "/zh/guides/emo-ui/intro", "EmoUI 指南"),
         ],
     },
 }
 
-NAV_INDEX = {"home": 0, "tour": 1, "emo-ui": 2}
+SIDEBAR_CSS = """
+.sidebar-sections { margin-bottom: 0.5rem; }
+.sidebar-sections a { font-size: 0.79rem; }
+"""
 
 STYLE = r"""
 :root {
@@ -586,7 +620,7 @@ TEMPLATE = """<!doctype html>
     {toc_group}
   </aside>
   <div class="sidebar-mask"></div>
-  <main class="content">
+  <main class="{main_class}">
 {body}
     <footer class="page-footer">
       <p>{verified}</p>
@@ -595,6 +629,7 @@ TEMPLATE = """<!doctype html>
   </main>
 </div>
 <script>{script}</script>
+{extra_scripts}
 </body>
 </html>
 """
@@ -606,7 +641,7 @@ def rewrite_links(body, src_rel, repo, branch, links):
 
     def one(m):
         href = m.group(1)
-        if href.startswith(("#", "http://", "https://", "mailto:", "//")):
+        if href.startswith(("/", "#", "http://", "https://", "mailto:", "//")):
             return m.group(0)
         path, sep, frag = href.partition("#")
         target = posixpath.normpath(posixpath.join(base, path)) if path else src_rel
@@ -660,34 +695,58 @@ def render_toc(tokens):
 
 
 def render(page, repo, branch):
-    src = os.path.join(ROOT, page["src"])
-    with open(src, encoding="utf-8") as f:
-        text = strip_fence_info(f.read())
-    md = markdown.Markdown(
-        extensions=["fenced_code", "tables", "toc", "sane_lists"],
-        extension_configs={"toc": {"permalink": False}},
-    )
-    body = md.convert(text)
-    body = rewrite_links(body, page["src"], repo, branch, page.get("links", {}))
-    body = body.replace(
-        '<pre><code class="language-output">',
-        '<pre class="output"><code class="language-output">',
-    )
+    md = None
+    if "body_html" in page:
+        body = page["body_html"]
+    else:
+        if page.get("markdown_text") is not None:
+            raw_text = page["markdown_text"]
+        else:
+            with open(os.path.join(ROOT, page["src"]), encoding="utf-8") as f:
+                raw_text = f.read()
+        text = strip_fence_info(raw_text)
+        md = markdown.Markdown(
+            extensions=["fenced_code", "tables", "toc", "sane_lists"],
+            extension_configs={"toc": {"permalink": False, "slugify": slugify_unicode}},
+        )
+        body = md.convert(text)
+        links = page.get("links", {})
+        body = rewrite_links(body, page["src"], repo, branch, links)
+        body = body.replace(
+            '<pre><code class="language-output">',
+            '<pre class="output"><code class="language-output">',
+        )
 
     l10n = L10N[page["lang"]]
-    idx = NAV_INDEX[page["id"]]
+    active_key = page.get("nav_id") or page.get("id", "")
     nav_links = "".join(
         '<a class="nav-link%s" href="%s">%s</a>'
-        % (" active" if i == idx else "", href, html.escape(label))
-        for i, (href, label) in enumerate(l10n["nav"])
+        % (" active" if key == active_key else "", href, html.escape(label))
+        for key, href, label in l10n["nav"]
     )
-    toc = render_toc(getattr(md, "toc_tokens", []))
-    toc_group = (
-        '<div class="sidebar-group"><p class="sidebar-heading">%s</p>%s</div>'
-        % (html.escape(l10n["on_this_page"]), toc)
-        if toc
-        else ""
+    section_items = []
+    for key, href, label in l10n["sidebar_sections"]:
+        active = active_key == key or (key == "intro" and page.get("section") == "tour")
+        section_items.append(
+            '<li><a class="%s" href="%s">%s</a></li>'
+            % ("active" if active else "", href, html.escape(label))
+        )
+    section_group = (
+        '<div class="sidebar-group"><p class="sidebar-heading">%s</p><ul class="page-toc sidebar-sections">%s</ul></div>'
+        % (html.escape(l10n["sections"]), "".join(section_items))
     )
+
+    if page.get("sidebar_html") is not None:
+        toc_group = page["sidebar_html"] + section_group
+    else:
+        toc = render_toc(getattr(md, "toc_tokens", []))
+        outline_group = (
+            '<div class="sidebar-group"><p class="sidebar-heading">%s</p>%s</div>'
+            % (html.escape(l10n["on_this_page"]), toc)
+            if toc
+            else ""
+        )
+        toc_group = section_group + outline_group
 
     target = html.escape(page["switch_href"], quote=True)
     if page["lang"] == "en":
@@ -699,6 +758,14 @@ def render(page, repo, branch):
         toggle_html = (
             '<a class="lang" href="%s">EN</a>'
             '<span class="lang active" aria-current="true">\u4e2d\u6587</span>' % target
+        )
+
+    extra_scripts = ""
+    if page.get("api_page"):
+        search_js = page.get("search_js_src", "/api/search-index.js")
+        extra_scripts = (
+            '<script src="%s"></script>\n<script>%s</script>'
+            % (html.escape(search_js, quote=True), api_pages.API_SCRIPT)
         )
 
     return TEMPLATE.format(
@@ -713,13 +780,290 @@ def render(page, repo, branch):
         theme_label_light=html.escape(l10n["light"]),
         theme_label_dark=html.escape(l10n["dark"]),
         toc_group=toc_group,
+        main_class=page.get("main_class", "content"),
         body=body,
         source_href=page["source_href"],
         source_label=html.escape(page["source_label"]),
         verified=page["verified"],
-        style=STYLE,
+        style=STYLE + SIDEBAR_CSS + (api_pages.API_STYLE if page.get("api_page") else ""),
         script=SCRIPT,
+        extra_scripts=extra_scripts,
     )
+
+
+def _first_heading(text, fallback):
+    for line in text.splitlines():
+        if line.startswith("# "):
+            return line[2:].strip()
+    return fallback
+
+
+def _first_para(text):
+    lines = text.splitlines()
+    started = False
+    in_code = False
+    para = []
+    for line in lines:
+        if line.startswith("```"):
+            in_code = not in_code
+            continue
+        if in_code:
+            continue
+        if line.startswith("# "):
+            started = True
+            continue
+        if started:
+            if line.startswith("#"):
+                break
+            if not line.strip():
+                if para:
+                    break
+            else:
+                para.append(line.strip())
+    return " ".join(para)
+
+
+def build_doc_links_map():
+    links = {
+        "docs/main.md": "/",
+        "docs/zh-CN/main.md": "/zh/",
+        "docs/emo-ui/intro.md": "/guides/emo-ui/intro",
+        "docs/zh-CN/emo-ui/intro.md": "/zh/guides/emo-ui/intro",
+        "docs/intro/tour.md": "/guides/tour/",
+        "docs/zh-CN/intro/tour.md": "/zh/guides/tour/",
+        "docs/stdlib.md": "/stdlib/",
+        "docs/zh-CN/stdlib.md": "/zh/stdlib/",
+    }
+
+    def md_stems(rel_dir):
+        full = os.path.join(ROOT, rel_dir)
+        return sorted(
+            f[:-3] for f in os.listdir(full)
+            if f.endswith(".md") and os.path.isfile(os.path.join(full, f))
+        )
+
+    for stem in md_stems("docs/intro"):
+        if stem != "tour":
+            links["docs/intro/%s.md" % stem] = "/intro/%s/" % stem
+            links["docs/zh-CN/intro/%s.md" % stem] = "/zh/intro/%s/" % stem
+    for stem in md_stems("docs/lang"):
+        links["docs/lang/%s.md" % stem] = "/lang/%s/" % stem
+        links["docs/zh-CN/lang/%s.md" % stem] = "/zh/lang/%s/" % stem
+    for pkg in sorted(model_pkg_names_cached()):
+        links["docs/stdlib/%s.md" % pkg] = "/stdlib/%s/" % pkg
+        links["docs/zh-CN/stdlib/%s.md" % pkg] = "/zh/stdlib/%s/" % pkg
+    return links
+
+
+def model_pkg_names_cached():
+    std_dir = os.path.join(ROOT, "docs", "stdlib")
+    return [f[:-3] for f in os.listdir(std_dir) if f.endswith(".md")]
+
+
+def md_spec(src, out, lang, nav_id, links, section=None):
+    full = os.path.join(ROOT, src)
+    raw = open(full, encoding="utf-8").read()
+    title = _first_heading(raw, posixpath.basename(src))
+    summary = api_pages.plain_summary(_first_para(raw), 160) or title
+    prefix = "/zh" if lang == "zh-CN" else ""
+    if out == "index.html":
+        switch_href = "/zh/"
+    elif out == "zh/index.html":
+        switch_href = "/"
+    elif out.startswith("zh/"):
+        switch_href = "/" + out[3:].rsplit("/", 1)[0] + "/"
+    else:
+        switch_href = "/zh/" + out.rsplit("/", 1)[0] + "/"
+    source_href = "/" + posixpath.join(posixpath.dirname(out), posixpath.basename(src))
+    page = {
+        "src": src,
+        "out": out,
+        "lang": lang,
+        "nav_id": nav_id,
+        "title": title,
+        "description": summary,
+        "switch_href": switch_href,
+        "source_href": source_href,
+        "source_label": "源码" if lang == "zh-CN" else "source",
+        "verified": (
+            "本页由 <code>%s</code> 构建，英文与中文镜像同步发布。" % src
+            if lang == "zh-CN"
+            else "Built from <code>%s</code>; the Chinese mirror is published alongside it." % src
+        ),
+        "links": links,
+    }
+    if section:
+        page["section"] = section
+    return page
+
+
+def markdown_index_text(subdir, lang):
+    zh = lang == "zh-CN"
+    base_dir = os.path.join("docs", subdir) if not zh else os.path.join("docs", "zh-CN", subdir)
+    url_prefix = ("/zh/" if zh else "/") + subdir + "/"
+    lines = []
+    if subdir == "intro":
+        lines.append("# %s" % ("语言指南" if zh else "Language guide"))
+        lines.append("")
+        lines.append(
+            "Emo 语言的完整参考：语法、类型系统、模块与包、并发、网络、测试、原生构建与宏。入门可以先读十分钟的[语言导览](tour.md)，或直接进入 [Web API 参考](%s)。" % (
+                api_pages.api_index_href(lang)
+            ) if zh else
+            "Complete reference for the Emo language: syntax, the type system, modules and packages, concurrency, networking, testing, native builds, and macros. New to Emo? Start with the [ten-minute language tour](/guides/tour/) or jump straight to the [Web API reference](/api/)."
+        )
+        lines.append("")
+    else:
+        lines.append("# %s" % ("核心类型指南" if zh else "Core Types Guide"))
+        lines.append("")
+        lines.append(
+            "内置容器与核心数据结构的行为说明。精确的方法签名、参数类型和返回值类型请查阅 [核心语言 API](/zh/api/core/#types)。"
+            if zh else
+            "Behavioral reference for the built-in containers and core structures. For exact method signatures, parameter types, and return types, see the [Core Language API](/api/core/#types)."
+        )
+        lines.append("")
+    full = os.path.join(ROOT, base_dir)
+    for fn in sorted(os.listdir(full)):
+        if not fn.endswith(".md") or (subdir == "intro" and fn == "tour.md"):
+            continue
+        raw = open(os.path.join(full, fn), encoding="utf-8").read()
+        title = _first_heading(raw, fn[:-3])
+        para = api_pages.plain_summary(_first_para(raw), 180)
+        lines.append("- [%s](%s.md) — %s" % (title, fn[:-3], para))
+    lines.append("")
+    return "\n".join(lines)
+
+
+def build_all_pages(model, data, args, links):
+    pages = []
+    for p in PAGES:
+        q = dict(p)
+        q["links"] = dict(links, **p.get("links", {}))
+        pages.append(q)
+
+    # Prose standard-library overview and one page per package guide.
+    pages.append(md_spec("docs/stdlib.md", "stdlib/index.html", "en", "stdlib", links))
+    pages.append(md_spec("docs/zh-CN/stdlib.md", "zh/stdlib/index.html", "zh-CN", "stdlib", links))
+    for pkg in sorted(model_pkg_names_cached()):
+        pages.append(md_spec("docs/stdlib/%s.md" % pkg, "stdlib/%s/index.html" % pkg, "en", "stdlib", links))
+        pages.append(md_spec("docs/zh-CN/stdlib/%s.md" % pkg, "zh/stdlib/%s/index.html" % pkg, "zh-CN", "stdlib", links))
+
+    # Language introduction and core-structure pages (tour keeps its existing URL).
+    intro_dir = os.path.join(ROOT, "docs", "intro")
+    for fn in sorted(os.listdir(intro_dir)):
+        if not fn.endswith(".md") or fn == "tour.md":
+            continue
+        stem = fn[:-3]
+        pages.append(md_spec("docs/intro/%s.md" % stem, "intro/%s/index.html" % stem, "en", "intro", links))
+        pages.append(md_spec("docs/zh-CN/intro/%s.md" % stem, "zh/intro/%s/index.html" % stem, "zh-CN", "intro", links))
+    lang_dir = os.path.join(ROOT, "docs", "lang")
+    for fn in sorted(os.listdir(lang_dir)):
+        if not fn.endswith(".md"):
+            continue
+        stem = fn[:-3]
+        pages.append(md_spec("docs/lang/%s.md" % stem, "lang/%s/index.html" % stem, "en", "lang", links))
+        pages.append(md_spec("docs/zh-CN/lang/%s.md" % stem, "zh/lang/%s/index.html" % stem, "zh-CN", "lang", links))
+
+    # Section indexes for /intro/ and /lang/ (and their Chinese mirrors).
+    for subdir, nav_id, label_en, label_zh in (
+        ("intro", "intro", "Language guide", "语言指南"),
+        ("lang", "lang", "Core types guide", "核心类型指南"),
+    ):
+        for lang, out, title, switch in (
+            ("en", "%s/index.html" % subdir, label_en, "/zh/%s/" % subdir),
+            ("zh-CN", "zh/%s/index.html" % subdir, label_zh, "/%s/" % subdir),
+        ):
+            pages.append({
+                "src": (
+                    ("docs/zh-CN/" if lang == "zh-CN" else "docs/") + subdir + "/index.md"
+                ),
+                "markdown_text": markdown_index_text(subdir, lang),
+                "out": out,
+                "lang": lang,
+                "nav_id": nav_id,
+                "title": title,
+                "description": title,
+                "switch_href": switch,
+                "source_href": "%s/tree/%s/docs/%s" % (args.repo.rstrip("/"), args.branch, subdir),
+                "source_label": "源码" if lang == "zh-CN" else "source",
+                "verified": "Section index generated from the Markdown files in <code>docs/%s/</code>." % subdir,
+                "links": links,
+            })
+
+    # Compiler-checked Web API reference.
+    for lang in ("en", "zh-CN"):
+        zh = lang == "zh-CN"
+        pfx = "/zh" if zh else ""
+
+        idx_body, idx_side = api_pages.render_api_index(model, lang)
+        pages.append({
+            "id": "api-index",
+            "out": "api/index.html" if not zh else "zh/api/index.html",
+            "lang": lang,
+            "nav_id": "api",
+            "api_page": True,
+            "main_class": "content api-content",
+            "body_html": idx_body,
+            "sidebar_html": idx_side,
+            "title": "Emo API Reference" if not zh else "Emo API 参考文档",
+            "description": "Complete API reference for Emo's core language and 43 standard library packages." if not zh else "Emo 核心语言与 43 个标准库包的完整 API 参考文档。",
+            "switch_href": "/zh/api/" if not zh else "/api/",
+            "source_href": "%s/tree/%s/stdlib/registry" % (args.repo.rstrip("/"), args.branch),
+            "source_label": "包源码" if zh else "package source",
+            "verified": (
+                "类型签名由编译器 AST 和 Emo_check 提取与检查。" if zh else
+                "Signatures extracted from the compiler AST and checked by Emo_check."
+            ),
+            "links": links,
+        })
+
+        core_body, core_side = api_pages.render_core_api(model, ROOT, args.repo, args.branch, lang)
+        pages.append({
+            "id": "api-core",
+            "out": "api/core/index.html" if not zh else "zh/api/core/index.html",
+            "lang": lang,
+            "nav_id": "api",
+            "api_page": True,
+            "main_class": "content api-content",
+            "body_html": core_body,
+            "sidebar_html": core_side,
+            "title": "Core Language API — Emo" if not zh else "核心语言 API — Emo",
+            "description": "Built-in functions, core types and methods, the emo runtime namespace, and memory/GC builtins." if not zh else "内建函数、核心类型与方法、内置 emo 命名空间和内存/GC 内建接口。",
+            "switch_href": "/zh/api/core/" if not zh else "/api/core/",
+            "source_href": "%s/blob/%s/src/emo_check/emo_check.ml" % (args.repo.rstrip("/"), args.branch),
+            "source_label": "类型检查器源码" if zh else "checker source",
+            "verified": (
+                "方法、内建函数与运行时门签名与 src/emo_check/emo_check.ml 对照生成。" if zh else
+                "Method, builtin, and runtime-door signatures mirror src/emo_check/emo_check.ml."
+            ),
+            "links": links,
+        })
+
+        for pkg in model["packages"]:
+            name = pkg["name"]
+            body_html, side_html = api_pages.render_package_api(model, pkg, args.repo, args.branch, lang)
+            nfuncs = sum(len(m["functions"]) for m in pkg["modules"])
+            pages.append({
+                "id": "api-" + name,
+                "out": ("api/%s/index.html" % name) if not zh else ("zh/api/%s/index.html" % name),
+                "lang": lang,
+                "nav_id": "api",
+                "api_page": True,
+                "main_class": "content api-content",
+                "body_html": body_html,
+                "sidebar_html": side_html,
+                "title": "%s package API — Emo" % name if not zh else "%s 包 API — Emo" % name,
+                "description": api_pages.plain_summary(pkg.get("guide_summary") or name, 160),
+                "switch_href": ("/zh/api/%s/" % name) if not zh else ("/api/%s/" % name),
+                "source_href": "%s/tree/%s/%s" % (args.repo.rstrip("/"), args.branch, pkg["dir"]),
+                "source_label": "包源码" if zh else "package source",
+                "verified": (
+                    "本页 %d 个模块入口、%d 个顶层函数的签名与全部类型方法、字段均由编译器提取并经 Emo_check 检查。" % (len(pkg["modules"]), nfuncs)
+                    if zh else
+                    "Signatures across %d module(s) and %d top-level functions, plus every method and field type, extracted from the compiler AST and checked by Emo_check." % (len(pkg["modules"]), nfuncs)
+                ),
+                "links": links,
+            })
+    return pages
 
 
 def main():
@@ -727,35 +1071,74 @@ def main():
     ap.add_argument("--out", default=os.path.join(ROOT, "_build", "docs-site"))
     ap.add_argument("--repo", default="https://github.com/emo-lang/emo")
     ap.add_argument("--branch", default="develop")
+    ap.add_argument("--extractor", default=None, help="path to a prebuilt extract_api executable")
+    ap.add_argument("--api-data", default=None, help="read pre-extracted API JSON from a file instead of running the extractor")
+    ap.add_argument("--registry", default="stdlib/registry", help="stdlib registry root passed to the extractor")
     args = ap.parse_args()
 
-    out = os.path.abspath(args.out)
-    # The output is a generated, gitignored site tree; clearing it keeps
-    # a moved page from lingering in the publish set.
-    shutil.rmtree(out, ignore_errors=True)
-    os.makedirs(out)
+    if args.api_data:
+        with open(args.api_data, encoding="utf-8") as f:
+            data = json.load(f)
+        errors = data.get("errors") or []
+        if errors:
+            sys.exit("build-docs-site: %d type-check error(s) in %s" % (len(errors), args.api_data))
+    else:
+        data = api_model.run_extractor(ROOT, args.extractor, args.registry)
 
-    for page in PAGES:
+    model = api_model.build_model(data, ROOT)
+    links = build_doc_links_map()
+    index_js = "window.EMO_API_INDEX=" + json.dumps(
+        api_pages.build_search_index(model), ensure_ascii=False, separators=(",", ":")
+    ).replace("</", "<\\/") + ";\n"
+    search_js_src = "/api/search-index.js?v=" + hashlib.sha256(index_js.encode("utf-8")).hexdigest()[:12]
+    pages = build_all_pages(model, data, args, links)
+    for p in pages:
+        if p.get("api_page"):
+            p["search_js_src"] = search_js_src
+
+    out = os.path.abspath(args.out)
+    # Write pages in place without deleting the output tree (safe to run
+    # repeatedly; publish uploads add/replace files as well).
+    os.makedirs(out, exist_ok=True)
+
+    built = 0
+    for page in pages:
         dest = os.path.join(out, page["out"])
         os.makedirs(os.path.dirname(dest), exist_ok=True)
+        rendered_html = render(page, args.repo, args.branch)
         with open(dest, "w", encoding="utf-8") as f:
-            f.write(render(page, args.repo, args.branch))
-        print("built %s" % os.path.relpath(dest, ROOT))
-        # the authored Markdown rides beside the page, so "source" works
-        # before the branch is merged anywhere
-        with open(os.path.join(ROOT, page["src"]), encoding="utf-8") as f:
-            raw = f.read()
-        copy_dir = os.path.join(out, os.path.dirname(page["out"]))
-        os.makedirs(copy_dir, exist_ok=True)
-        copy = os.path.join(copy_dir, os.path.basename(page["src"]))
-        with open(copy, "w", encoding="utf-8") as f:
-            f.write(raw)
-        print("built %s" % os.path.relpath(copy, ROOT))
+            f.write(rendered_html)
+        built += 1
+        # Keep a directory-index copy of the slash-less EmoUI guide URL so
+        # /guides/emo-ui/intro resolves on plain static hosts too.
+        if page["out"] in ("guides/emo-ui/intro.html", "zh/guides/emo-ui/intro.html"):
+            alias_dir = os.path.join(out, page["out"][:-len(".html")])
+            os.makedirs(alias_dir, exist_ok=True)
+            with open(os.path.join(alias_dir, "index.html"), "w", encoding="utf-8") as f:
+                f.write(rendered_html)
+            built += 1
+        src_path = os.path.join(ROOT, page.get("src", ""))
+        if page.get("src") and os.path.isfile(src_path) and not page.get("markdown_text"):
+            with open(src_path, encoding="utf-8") as f:
+                raw = f.read()
+            copy_dir = os.path.join(out, os.path.dirname(page["out"]))
+            os.makedirs(copy_dir, exist_ok=True)
+            copy = os.path.join(copy_dir, os.path.basename(page["src"]))
+            with open(copy, "w", encoding="utf-8") as f:
+                f.write(raw)
+
+    search_js_path = os.path.join(out, "api", "search-index.js")
+    os.makedirs(os.path.dirname(search_js_path), exist_ok=True)
+    with open(search_js_path, "w", encoding="utf-8") as f:
+        f.write(index_js)
+    built += 1
 
     logo = os.path.join(ROOT, "public", "assets", "logo.png")
     if os.path.exists(logo):
         shutil.copyfile(logo, os.path.join(out, "logo.png"))
-        print("built %s" % os.path.relpath(os.path.join(out, "logo.png"), ROOT))
+        built += 1
+
+    print("built %d files into %s (%d packages, EN+ZH)" % (built, os.path.relpath(out, ROOT), len(model["packages"])))
 
 
 if __name__ == "__main__":

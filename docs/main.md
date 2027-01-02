@@ -104,7 +104,8 @@ in the compiler binary.
 | [`docs/TASKS.md`](TASKS.md), [`plan/`](../plan/README.md), [`CHECK.md`](../CHECK.md) | the implementation trackers and the settled design decisions |
 | [`docs/zh-CN/`](zh-CN/README.md) | the Chinese mirrors, same structure as `docs/`; a handful of internal pages stay English-only |
 
-Two channels read the same pages:
+Two channels serve the Markdown pages, and a third channel renders the
+compiler-checked API reference:
 
 - **In the terminal.** `emo man` lists the pages the binary carries
   and `emo man <page>` reads one — a package (`emo man json`), an
@@ -113,11 +114,23 @@ Two channels read the same pages:
   piped, it is printed as the markdown it is written in. The binary
   carries the pages, so an installed compiler answers with nothing
   beside it.
-- **On the web.** <https://docs.emo-lang.cn/> serves the guides built
-  from this tree: the language tour at
-  <https://docs.emo-lang.cn/guides/tour/> and the EmoUI guide at
+- **On the web, guides.** <https://docs.emo-lang.cn/> publishes the
+  Markdown pages built from this tree: the language tour at
+  <https://docs.emo-lang.cn/guides/tour/>, the language reference under
+  `/intro/`, core type guides under `/lang/`, package guides under
+  `/stdlib/` (<https://docs.emo-lang.cn/stdlib/>), and the EmoUI guide at
   <https://docs.emo-lang.cn/guides/emo-ui/intro>, with `/zh/` prefixes
   for the Chinese pages.
+- **On the web, API reference.** <https://docs.emo-lang.cn/api/>
+  (Chinese: <https://docs.emo-lang.cn/zh/api/>) documents every public
+  function, method, struct, class, interface, and enum across all 43
+  standard-library packages with parameter types, return types, field
+  types, usage examples, and source-line links. Core built-in functions,
+  built-in types and methods, and the `emo` runtime namespace live at
+  <https://docs.emo-lang.cn/api/core/>. Signatures are extracted from the
+  compiler AST and checked by `Emo_check` when the site is built
+  (`just docs-site`), with integrity and snippet checks in
+  `just api-docs-check`.
 
 ## Start with the language tour
 
@@ -175,7 +188,7 @@ Read it at [`docs/emo-ui/intro.md`](emo-ui/intro.md) or on the web at
 | get started with the language | [`docs/intro/tour.md`](intro/tour.md), then [`docs/intro/syntax.md`](intro/syntax.md) |
 | choose between `Box`, `class`, and `struct` | [`docs/box-and-class.md`](box-and-class.md), [`docs/lang/box.md`](lang/box.md) |
 | build a user interface | [`docs/emo-ui/intro.md`](emo-ui/intro.md), then the calculator, then [`projects/emo-ui/docs/ui.md`](../projects/emo-ui/docs/ui.md) |
-| use the standard library | [`docs/stdlib.md`](stdlib.md) and `emo man <package>` |
+| use the standard library | [`docs/stdlib.md`](stdlib.md), the [Web API reference](https://docs.emo-lang.cn/api/), and `emo man <package>` |
 | work on targets and systems | [`docs/c-backend.md`](c-backend.md), [`docs/runtime-and-freestanding.md`](runtime-and-freestanding.md), [`docs/demo-targets.md`](demo-targets.md), and the EmoOS project |
 | understand a design decision | the records under `docs/` — [`emo-ui.md`](emo-ui.md), [`emo-db.md`](emo-db.md), [`unkernel.md`](unkernel.md) |
 | follow the implementation | [`docs/TASKS.md`](TASKS.md) and the step plans under [`plan/`](../plan/README.md) |
