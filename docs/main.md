@@ -70,8 +70,8 @@ Expressiveness is a design axis, not decoration:
   `==`, and optional references via `P.none`.
 - **`case` is a pattern language.** Enum members (`.red` or `Color.red`),
   literals, and tuples match by shape, `default` catches what is left, with
-  `when` guards; the sugar forms (`:chain`, `:foreach`, `:when`, `:raise`)
-  shorten the shapes ordinary code already writes.
+  `when` guards; the sugar forms (`:chain`, `:field`, `:foreach`, `:when`,
+  `:raise`) shorten the shapes ordinary code already writes.
 - **Configuration is Emo, and so is the UI.** A config file is an Emo
   expression; an EmoUI tree is plain Emo calls. There is no template
   language, no stringly map, and no separate DSL to learn.

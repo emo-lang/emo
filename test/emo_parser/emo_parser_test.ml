@@ -1044,6 +1044,97 @@ let stmt_tests =
 }|}
         in
         Alcotest.(check string) "code" "E2037" (code_of diagnostic));
+    tc "the field sugar rewrites to the init and the getters" (fun () ->
+        let sugared =
+          List.hd
+            (parse_program
+               {|struct Foo {
+  :field name String, age Int64
+}|})
+        in
+        let written =
+          List.hd
+            (parse_program
+               {|struct Foo {
+  def init(name String, age Int64) {
+    self.name = name
+    self.age = age
+  }
+
+  def name() String {
+    return self.name
+  }
+
+  def age() Int64 {
+    return self.age
+  }
+}|})
+        in
+        Alcotest.(check string)
+          "tree" (render pp_item written) (render pp_item sugared));
+    tc "the `:field` line is the one `init`" (fun () ->
+        Alcotest.(check string) "code" "E2014"
+          (code_of
+             (program_err
+                {|struct W {
+  :field value Int64, tag String
+  :field note String
+}|})));
+    tc "a `name Type` pair names one field" (fun () ->
+        Alcotest.(check string) "code" "E2043"
+          (code_of
+             (program_err
+                {|struct D {
+  :field a Int64, a String
+}|})));
+    tc "a `:field` list takes no trailing comma" (fun () ->
+        Alcotest.(check string) "code" "E2001"
+          (code_of
+             (program_err
+                {|struct T {
+  :field a Int64,
+}|})));
+    tc "`:field` and a hand-written init never mix" (fun () ->
+        Alcotest.(check string) "code" "E2044"
+          (code_of
+             (program_err
+                {|struct M {
+  :field a Int64
+  def init(b Int64) {
+    self.a = b
+  }
+}|})));
+    tc "a `:field` and a def of one name collide" (fun () ->
+        Alcotest.(check string) "code" "E2045"
+          (code_of
+             (program_err
+                {|struct C {
+  :field a Int64
+  def a() String {
+    return "x"
+  }
+}|})));
+    tc "a field cannot take the constructor's name" (fun () ->
+        Alcotest.(check string) "code" "E2045"
+          (code_of
+             (program_err
+                {|struct I {
+  :field init Int64
+}|})));
+    tc "the member sugar table holds `:field` alone" (fun () ->
+        Alcotest.(check string) "code" "E2037"
+          (code_of
+             (program_err
+                {|struct U {
+  :bogus x Int64
+}|})));
+    tc "a `:field` declares its field's type" (fun () ->
+        Alcotest.(check string) "code" "E2001"
+          (code_of
+             (program_err
+                {|struct T {
+  :field name
+}|})));
   ]
 
 let string_tests =

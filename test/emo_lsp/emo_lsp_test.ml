@@ -871,14 +871,14 @@ let test_sugar_completion () =
             (label ^ " inserts itself")
             label i.Lsp_completion.insert_text
       | None -> Alcotest.failf "missing sugar item %s" label)
-    [ ":chain"; ":foreach"; ":raise"; ":when" ];
+    [ ":chain"; ":field"; ":foreach"; ":raise"; ":when" ];
   Alcotest.(check bool)
     "bare for stays out of sugar completion" true
     (completion_item_named "for" items = None);
   let bare_items, bare_start = complete "def f() {\n  :" "\n}" in
   Alcotest.(check int) "bare colon start" 12 bare_start;
   Alcotest.(check int)
-    "bare colon offers every sugar" 4 (List.length bare_items);
+    "bare colon offers every sugar" 5 (List.length bare_items);
   let named_items, named_start = complete "f(name:for" "" in
   Alcotest.(check int) "named-arg colon excluded" 7 named_start;
   Alcotest.(check bool)

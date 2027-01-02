@@ -1099,6 +1099,22 @@ println(box.read().to_string())|}));
 
 let struct_tests =
   [
+    tc "the field sugar constructs and reads like the written struct" (fun () ->
+        Alcotest.(check string)
+          "getters answer the fields" "Ada 36\n"
+          (run_program
+             {|struct User {
+  :field name String, age Int64
+}
+const u = User.new(name: "Ada", age: 36)
+println("${u.name()} ${u.age()}")|});
+        Alcotest.(check string)
+          "fields read directly too" "Ada\n"
+          (run_program
+             {|struct User {
+  :field name String
+}
+println(User.new("Ada").name)|}));
     tc "User.new runs init and fields freeze" (fun () ->
         Alcotest.(check string)
           "fields via interpolation" "Ada 36\n"

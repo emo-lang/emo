@@ -65,3 +65,19 @@ rejects (found 2027-01-01, not fixed).** A page whose `shell` and
 `E5003 module reference cycle`; the check lives on the run path only.
 The gate belongs where the module graph is walked, not where the
 interpreter happens to start.
+
+**A struct named like a built-in core structure resolves construction
+locally but method calls against the built-in (found 2027-01-02, not
+fixed).** In a probe file declaring `struct Box[T]` — plain init or the
+new `:field` sugar alike — `Box.new(7)` checked and ran, and
+`b.get()` then died at run with `E4001 NoMethodError: Box[Int64] has no
+method get`, while the byte-identical program renamed to `Wrap[T]`
+(checker) / `Cell[T]` (the tour's own `emo run` program) works on every
+backend. The checker passes the call and the interpreter's dispatch
+misses it, so the two resolve the shadowed name differently; the same
+shape presumably covers every built-in core name (`Box`, `Bytes`,
+`List`, `Map`, `String`, `Array`, `ArrayBuilder`, `Atomic`, `Tuple`).
+Found during the `:field` probe round (scratch
+`.zcode/scratch/field-sugar-20270102-152207`); pre-existing, unrelated
+to the sugar, left for its own fix — the compiler should reject or
+correctly scope a declaration that shadows a built-in type name.

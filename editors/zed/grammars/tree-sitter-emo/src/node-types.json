@@ -844,6 +844,10 @@
         {
           "type": "def_declaration",
           "named": true
+        },
+        {
+          "type": "field_sugar",
+          "named": true
         }
       ]
     }
@@ -1421,6 +1425,32 @@
           "named": true
         }
       ]
+    }
+  },
+  {
+    "type": "field_sugar",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "type": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "type",
+            "named": true
+          }
+        ]
+      }
     }
   },
   {
@@ -2881,6 +2911,10 @@
         {
           "type": "def_declaration",
           "named": true
+        },
+        {
+          "type": "field_sugar",
+          "named": true
         }
       ]
     }
@@ -3454,6 +3488,10 @@
   },
   {
     "type": "false",
+    "named": false
+  },
+  {
+    "type": "field",
     "named": false
   },
   {

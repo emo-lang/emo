@@ -1645,6 +1645,30 @@ def run() {
         in
         Alcotest.(check bool) "E4016" false (has_code diagnostics "E4016");
         Alcotest.(check (list string)) "clean" [] (codes_of diagnostics));
+    tc "a `:field` struct checks like the struct written out" (fun () ->
+        let diagnostics =
+          check
+            {|struct Item {
+  :field name String, price Int64
+}
+
+const cart = [Item.new(name: "tea", price: 12)]
+println(cart[0].name())
+println(cart[0].price() + 1)|}
+        in
+        Alcotest.(check (list string)) "clean" [] (codes_of diagnostics);
+        (* the getter's declared return types are the field types the
+           pairs carry: a use that breaks one is the ordinary type error *)
+        let diagnostics =
+          check
+            {|struct Item {
+  :field price Int64
+}
+
+println(Item.new(1).price() + "yuan")|}
+        in
+        Alcotest.(check bool) "the arithmetic type error holds" true
+          (has_code diagnostics "E4004"));
     tc "a `return` inside a def or an arrow block stays legal" (fun () ->
         if
           List.length

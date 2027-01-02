@@ -123,6 +123,16 @@ type chain_line =
   | Chain_expr of Ast.expr
   | Chain_from of Ast.pattern * Ast.expr
 
+(* A `:field` line in a struct or class body, before the rewrite into the
+   `init` parameter, the `self.x = x` assignment, and the getter def. *)
+type field_decl = {
+  field_name : string;
+  field_name_span : Emo_support.Span.t;
+  field_type : Ast.type_decl;
+  field_colon : Emo_support.Span.t; (* the `:`'s own span *)
+  field_end : Emo_support.Span.t; (* the type's span, where the line ends *)
+}
+
 let peek st = Emo_lexer.Stream.peek st.stream
 
 let advance st =
@@ -205,8 +215,9 @@ let resync_member st body member_start starts =
    declaration being no declaration to check; its closing brace is left for
    the caller's resync. [body] is the cursor just past the opening brace,
    [starts] says which keywords open a member, [separated] and [found] word
-   the body-shape diagnostics, and [parse] reads one member. Answers the
-   members that parsed, oldest first. *)
+   the body-shape diagnostics, and [parse] reads one member — or the
+   several a member form expands to, oldest first. Answers the members
+   that parsed, oldest first. *)
 let parse_members st body starts separated found parse =
   let members = ref [] in
   let first_failure = ref None in
@@ -219,7 +230,10 @@ let parse_members st body starts separated found parse =
       if (not first) && not (newline_before st) then
         error "E2001" (span st) separated;
       (match kind st with
-      | k when starts k -> members := parse st :: !members
+      | k when starts k ->
+          (* the batch arrives oldest first; the accumulator runs newest
+             first and is reversed once at the end *)
+          members := List.rev (parse st) @ !members
       | t -> error "E2001" (span st) (found t));
       loop false)
   in
@@ -255,6 +269,25 @@ let exception_call fresh_span constructor args =
            (Ast.Member
               (node (fresh_span ()) (Ast.Type_ident "Exception"), constructor)),
          args ))
+
+(* Synthetic spans for a sugar's fabricated nodes, anchored at the form's
+   own `:`. The checker keys the type table by (file, start, stop), so
+   synthetic nodes sharing a span with a real one would overwrite its
+   type. The offsets sit in the same reserved high range as every sugar's,
+   disjoint from every real node; file, line, and column stay the `:`'s,
+   so diagnostics point where the sugar was written. A [salt] separates
+   fields that share one anchor — a `:field` line's comma pairs — each
+   ordinal owning its own window of offsets. *)
+let synth_spans ?(salt = 0) anchor =
+  let synth = ref 0 in
+  fun () ->
+    incr synth;
+    let start =
+      0x4000_0000 + (anchor.Emo_support.Span.stop lsl 8) + (salt lsl 4) + !synth
+    in
+    Emo_support.Span.make ~file:anchor.Emo_support.Span.file
+      ~line:anchor.Emo_support.Span.line ~col:anchor.Emo_support.Span.col
+      ~start ~stop:start
 
 (* What the reader wrote over a span, on one line: a run of whitespace folds
    into one space, so a call whose arguments span lines still reads as a call
@@ -1160,20 +1193,7 @@ and parse_raise st colon_tok =
     | _ -> None
   in
   end_statement st;
-  (* Every fabricated node needs its own span: the checker keys the type
-     table by (file, start, stop), so synthetic nodes sharing a span
-     with a real one would overwrite its type. The offsets sit in the
-     same reserved high range as `:foreach`'s, disjoint from every real
-     node; file, line, and column stay the `:raise`'s, so diagnostics
-     point where the sugar was written. *)
-  let synth = ref 0 in
-  let fresh_span () =
-    incr synth;
-    let start = 0x4000_0000 + (colon_tok.Tok.span.stop lsl 8) + !synth in
-    Emo_support.Span.make ~file:colon_tok.Tok.span.file
-      ~line:colon_tok.Tok.span.line ~col:colon_tok.Tok.span.col ~start
-      ~stop:start
-  in
+  let fresh_span = synth_spans colon_tok.Tok.span in
   let constructor = match data with None -> "new" | Some _ -> "with_data" in
   let args =
     { Ast.arg_name = Some "message"; arg_value = message }
@@ -1226,20 +1246,7 @@ and parse_when st colon_tok =
       body
   in
   let why_name = foreach_fresh used "_when_why" in
-  (* Every fabricated node needs its own span: the checker keys the type
-     table by (file, start, stop), so synthetic nodes sharing a span
-     with a real one would overwrite its type. The offsets sit in the
-     same reserved high range as `:raise`'s and `:foreach`'s, disjoint
-     from every real node; file, line, and column stay the `:when`'s, so
-     diagnostics point where the sugar was written. *)
-  let synth = ref 0 in
-  let fresh_span () =
-    incr synth;
-    let start = 0x4000_0000 + (colon_tok.Tok.span.stop lsl 8) + !synth in
-    Emo_support.Span.make ~file:colon_tok.Tok.span.file
-      ~line:colon_tok.Tok.span.line ~col:colon_tok.Tok.span.col ~start
-      ~stop:start
-  in
+  let fresh_span = synth_spans colon_tok.Tok.span in
   let expr desc = node (fresh_span ()) desc in
   let pattern_node desc =
     { Ast.pattern_span = fresh_span (); pattern_desc = desc }
@@ -1429,20 +1436,10 @@ and parse_foreach st colon_tok =
   let i_name =
     foreach_fresh (xs_name :: used) (Printf.sprintf "_foreach_%s_i" tag)
   in
-  (* Every generated expression needs its own span: the checker keys the
-     type table by (file, start, stop), so two synthetic nodes sharing one
-     would overwrite each other's type — the comparison picking up the
-     increment's Int64 was exactly that collision. The offsets sit in a
-     reserved high range, disjoint from every real node and from another
-     `:foreach`'s (the shift leaves room for one statement's nodes). *)
-  let synth = ref 0 in
-  let fresh_span () =
-    incr synth;
-    let start = 0x4000_0000 + (colon_tok.Tok.span.stop lsl 8) + !synth in
-    Emo_support.Span.make ~file:colon_tok.Tok.span.file
-      ~line:colon_tok.Tok.span.line ~col:colon_tok.Tok.span.col ~start
-      ~stop:start
-  in
+  (* Every generated expression needs its own span, for the same reason
+     every sugar's nodes do — the comparison picking up the increment's
+     Int64 was exactly the collision a shared span caused. *)
+  let fresh_span = synth_spans colon_tok.Tok.span in
   let expr desc = node (fresh_span ()) desc in
   let stmt desc = stmt (fresh_span ()) desc in
   let ident name = expr (Ast.Ident name) in
@@ -2176,16 +2173,45 @@ and parse_type_body st ~word ~(is_class : bool) =
   let body = Emo_lexer.Stream.position st.stream in
   let saved_in_class = st.in_class in
   st.in_class <- is_class;
-  let defs =
+  let members =
     parse_members st body
-      (function Tok.Keyword Tok.Def -> true | _ -> false)
+      (function Tok.Keyword Tok.Def | Tok.Op Tok.Colon -> true | _ -> false)
       (Printf.sprintf "%s members are separated by newlines" word)
       (fun t ->
-        Printf.sprintf "expected a `def` in the %s body, found %s" word
-          (describe_kind t))
-      (fun st -> parse_def st ~in_struct:true)
+        Printf.sprintf "expected a `def` or `:field` in the %s body, found %s"
+          word (describe_kind t))
+      (fun st ->
+        match kind st with
+        | Tok.Keyword Tok.Def -> [ `Def (parse_def st ~in_struct:true) ]
+        | _ -> List.map (fun f -> `Field f) (parse_field_decl st))
   in
   st.in_class <- saved_in_class;
+  let defs, field_decls =
+    List.partition
+      (function `Def _ -> true | `Field _ -> false)
+      members
+  in
+  let defs = List.map (function `Def d -> d | `Field _ -> assert false) defs in
+  let field_decls =
+    List.map
+      (function `Field f -> f | `Def _ -> assert false)
+      field_decls
+  in
+  (* One `:field` line, one `init`: the line is the constructor, and a
+     struct carries exactly one. The pairs of one line share the line's
+     `:` span, so a second distinct span is a second `init`. *)
+  let colons = ref [] in
+  List.iter
+    (fun f ->
+      if not (List.mem f.field_colon !colons) then (
+        if !colons <> [] then
+          error "E2014" f.field_colon
+            (Printf.sprintf "a %s can only declare one `:field`" word)
+            ~hint:
+              "the `:field` line is the `init`; move every `name Type` \
+               pair onto the one line";
+        colons := f.field_colon :: !colons))
+    field_decls;
   let inits, methods = List.partition (fun d -> d.Ast.def_name = "init") defs in
   if at_eof st then error "E2001" (span st) "expected `}`, found end of input";
   let close_span = span st in
@@ -2198,6 +2224,58 @@ and parse_type_body st ~word ~(is_class : bool) =
         error "E2014" duplicate.Ast.def_span
           (Printf.sprintf "a %s can only declare one `init`" word)
           ~hint:"fields come into existence in `init`; merge the constructors"
+  in
+  (* Each `name Type` pair names one field, and no def — the constructor
+     included — shares a field's name: `:field` writes its own getter,
+     and two members of one name is a collision whatever declares them. *)
+  let seen = ref [] in
+  List.iter
+    (fun f ->
+      if
+        List.exists (fun g -> String.equal g.field_name f.field_name) !seen
+      then
+        error "E2043" f.field_name_span
+          (Printf.sprintf "the field `%s` is declared twice in this %s"
+             f.field_name word)
+          ~hint:"each `name Type` pair names one field";
+      seen := f :: !seen)
+    field_decls;
+  List.iter
+    (fun f ->
+      if String.equal f.field_name "init" then
+        error "E2045" f.field_name_span
+          "`init` is the constructor's name; a field takes another"
+          ~hint:
+            "the getter `:field` writes would collide with the `init` it \
+             also writes";
+      List.iter
+        (fun d ->
+          if String.equal d.Ast.def_name f.field_name then
+            error "E2045" f.field_name_span
+              (Printf.sprintf "the field `%s` and the def `%s` share a name"
+                 f.field_name d.Ast.def_name)
+              ~hint:
+                "`:field` writes its own getter; rename one of the two")
+        defs)
+    field_decls;
+  (* `:field` owns the constructor: the lines rewrite to the `init` that
+     takes every field and assigns it, plus one getter per field. A
+     hand-written `init` beside them would make the constructor's
+     signature grow outside its own text, so the two never mix. *)
+  let init, methods =
+    match (field_decls, init) with
+    | [], init -> (init, methods)
+    | first :: _, Some _written ->
+        error "E2044" first.field_colon
+          (Printf.sprintf
+             "`:field` builds this %s's `init`, and the body also declares one"
+             word)
+          ~hint:
+            "let `:field` declare every field, or drop the `:field` lines \
+             and assign the fields in the `init` you wrote"
+    | fields, None ->
+        let sugar_init, getters = expand_fields fields in
+        (Some sugar_init, methods @ getters)
   in
   let span = merge_span kw_tok.Tok.span close_span in
   let fields =
@@ -2276,6 +2354,129 @@ and collect_fields stmts =
   walk stmts;
   List.rev !fields
 
+(* `:field name Type` — one field-decl line in a struct or class body,
+   before the rewrite into the `init` parameter, the assignment, and the
+   getter. `field` is the sugar's name in the member table; the word
+   after it is the field's own name and stays an ordinary identifier.
+   The type is required — nothing else assigns the field. *)
+and parse_field_decl st =
+  let colon_tok = advance st in
+  let sugar_tok = advance st in
+  (match sugar_tok.Tok.kind with
+  | Tok.Lower_ident "field" -> ()
+  | Tok.Lower_ident n ->
+      error "E2037" colon_tok.Tok.span
+        (Printf.sprintf "unknown sugar form `:%s`" n)
+        ~hint:"a struct or class body holds the `:field` sugar"
+  | t ->
+      error "E2037" colon_tok.Tok.span
+        (Printf.sprintf "expected a sugar name after `:`, found %s"
+           (describe_kind t)));
+  let name_tok = advance st in
+  let rec pairs acc name_tok =
+    let name =
+      match name_tok.Tok.kind with
+      | Tok.Lower_ident n -> n
+      | t ->
+          error "E2009" name_tok.Tok.span
+            (Printf.sprintf "expected a field name after `:field`, found %s"
+               (describe_kind t))
+    in
+    check_snake st name_tok "field" ~allow_question:false;
+    if newline_before st || not (starts_type st) then
+      error "E2001" (span st) "a `:field` declares each field's type"
+        ~hint:
+          "write `:field name String, age Int64` — the type is the `init` \
+           parameter's and the getter's return";
+    let field_type = parse_type_decl st in
+    let field =
+      {
+        field_name = name;
+        field_name_span = name_tok.Tok.span;
+        field_type;
+        field_colon = colon_tok.Tok.span;
+        field_end = field_type.Ast.type_span;
+      }
+    in
+    match kind st with
+    | Tok.Op Tok.Comma when not (newline_before st) ->
+        advance st |> ignore;
+        if at_eof st || newline_before st then
+          error "E2001" (span st)
+            "a `:field` list does not take a trailing comma"
+            ~hint:
+              "each comma is followed by another `name Type` pair on the \
+               same line";
+        let next_tok = advance st in
+        pairs (field :: acc) next_tok
+    | _ -> List.rev (field :: acc)
+  in
+  pairs [] name_tok
+
+(* The `:field` rewrite: every `name Type` pair lends the `init` one
+   parameter — the field's own name and type — one `self.name = name`
+   assignment in the body, and the struct one getter, `def name() Type {
+   return self.name }`. Pairs lend in declaration order, so the
+   constructor's signature reads the way the lines list them. Every
+   fabricated node carries a synthetic span anchored at its line's `:`,
+   salted by the pair's ordinal so a line's pairs never share an offset
+   (see synth_spans); the type stays the pair's own written one. *)
+and expand_fields fields =
+  let expanded ordinal f =
+    let fresh = synth_spans ~salt:(ordinal lsl 4) f.field_colon in
+    let param =
+      {
+        Ast.param_name = f.field_name;
+        param_type = f.field_type;
+        param_span = fresh ();
+      }
+    in
+    let assign =
+      stmt (fresh ())
+        (Ast.Assign
+           {
+             target =
+               node (fresh ())
+                 (Ast.Member (node (fresh ()) Ast.Self, f.field_name));
+             annotation = None;
+             value = node (fresh ()) (Ast.Ident f.field_name);
+           })
+    in
+    let read =
+      node (fresh ()) (Ast.Member (node (fresh ()) Ast.Self, f.field_name))
+    in
+    let getter =
+      {
+        Ast.def_span = merge_span f.field_colon (fresh ());
+        def_name = f.field_name;
+        def_params = [];
+        def_return = Some f.field_type;
+        def_body = [ stmt (fresh ()) (Ast.Return (Some read)) ];
+      }
+    in
+    (param, assign, getter, fresh)
+  in
+  match fields with
+  | [] -> assert false
+  | first :: _ ->
+      let trip = List.mapi expanded fields in
+      let params = List.map (fun (p, _, _, _) -> p) trip in
+      let assigns = List.map (fun (_, a, _, _) -> a) trip in
+      let getters = List.map (fun (_, _, g, _) -> g) trip in
+      let last_fresh =
+        match List.rev trip with (_, _, _, fresh) :: _ -> fresh | [] -> assert false
+      in
+      let init =
+        {
+          Ast.def_span = merge_span first.field_colon (last_fresh ());
+          def_name = "init";
+          def_params = params;
+          def_return = None;
+          def_body = assigns;
+        }
+      in
+      (init, getters)
+
 (* An `emo` function group: `emo Name { def ... const ... }` — a named,
    stateless namespace of defs and consts. Members are separated by
    newlines; `var` is rejected (groups are pure). *)
@@ -2297,7 +2498,7 @@ and parse_emo_group st =
           (describe_kind t))
       (fun st ->
         match kind st with
-        | Tok.Keyword Tok.Def -> `Def (parse_def st ~in_struct:false)
+        | Tok.Keyword Tok.Def -> [ `Def (parse_def st ~in_struct:false) ]
         | _ -> (
             let const_tok = span st in
             match parse_stmt st with
@@ -2316,7 +2517,7 @@ and parse_emo_group st =
                  };
              _;
             } ->
-                `Const (const_tok, name, annotation, init)
+                [ `Const (const_tok, name, annotation, init) ]
             | { Ast.stmt_desc = Ast.Binding _; _ } ->
                 error "E2001" const_tok "a group's `const` binds a plain name"
             | _ ->
@@ -2353,7 +2554,7 @@ and parse_interface st =
       (fun t ->
         Printf.sprintf "expected a `def` in the interface body, found %s"
           (describe_kind t))
-      parse_method_sig
+      (fun st -> [ parse_method_sig st ])
   in
   if at_eof st then error "E2001" (span st) "expected `}`, found end of input";
   let close_span = span st in

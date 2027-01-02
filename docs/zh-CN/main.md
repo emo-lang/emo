@@ -56,7 +56,7 @@ WebAssembly 与裸机 `riscv64`。
 - **值类型就是值，class 就是对象。** struct 实例不可变;"修改"一个值的方法返回新实例，
   相等是结构相等。class 实例拥有身份、可写字段，`==` 按身份比较，可选引用用 `P.none`。
 - **`case` 是一门模式语言。** 枚举成员（`.red` 或 `Color.red`）、字面量与
-  元组按形状匹配，`default` 兜底剩下的值，并带 `when` 守卫;糖形式(`:chain`、`:foreach`、`:when`、`:raise`)
+  元组按形状匹配，`default` 兜底剩下的值，并带 `when` 守卫;糖形式(`:chain`、`:field`、`:foreach`、`:when`、`:raise`)
   缩短普通代码已经能写出的形状。
 - **配置就是 Emo,UI 也是。** 配置文件是一个 Emo 表达式;一棵 EmoUI 树
   就是普通的 Emo 调用。没有模板语言，没有字符串 map，也没有另一套 DSL

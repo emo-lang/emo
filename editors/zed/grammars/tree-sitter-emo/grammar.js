@@ -67,7 +67,7 @@ module.exports = grammar({
       'struct',
       field('name', $.type_identifier),
       '{',
-      repeat($.def_declaration),
+      repeat(choice($.def_declaration, $.field_sugar)),
       '}',
     ),
 
@@ -75,8 +75,15 @@ module.exports = grammar({
       'class',
       field('name', $.type_identifier),
       '{',
-      repeat($.def_declaration),
+      repeat(choice($.def_declaration, $.field_sugar)),
       '}',
+    ),
+
+    field_sugar: $ => seq(
+      ':',
+      'field',
+      field('name', $.identifier),
+      field('type', $.type),
     ),
 
     emo_declaration: $ => prec(1, seq(

@@ -70,6 +70,7 @@ let sugar_items : item list =
   in
   [
     sugar ":chain" "success-chain sugar — `:chain { ... } then { ... }`";
+    sugar ":field" "field sugar — `:field name Type`, in a struct or class body";
     sugar ":foreach" "element-loop sugar — `:foreach item in items { ... }`";
     sugar ":raise" "raise sugar — `:raise \"message\"`";
     sugar ":when" "single-step success sugar — `:when expr { ... }`";
