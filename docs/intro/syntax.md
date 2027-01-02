@@ -104,7 +104,7 @@ struct User {
 ```
 
 - **`init` is the only window where fields are assigned.** Fields come into existence through `self.x = ...` inside `init`; assigning to `self.x` anywhere else is a compile error. Structs are therefore immutable value types: instances are copied on assignment (copy-on-write under the hood), and two instances with equal content are `==`. A `return` never ends an `init` — the construction is the answer, so a bare `return` is refused (E4018) and one carrying a value has nowhere to carry it (E4038).
-- **`self` is passed implicitly and used explicitly** — no `self` in signatures, but always spelled out in bodies (`self.name`), so fields never blur with local variables.
+- **`self` is passed implicitly and used explicitly** — no `self` in signatures, but always spelled out in bodies (`self.name`), so fields never blur with local variables. Sibling methods are called through `self` too (`self.other(...)`); a bare sibling method name (`other(...)`) fails at the check with E4003 and a `self.other` hint, since only top-level and `emo` group functions are called bare.
 - **A method runs on an instance.** `p.to_string()` and `Point.new(1, 2).norm()` call a method; `Point.norm(...)` calls one on the struct's own name, with no instance under it, and is a compile error (E4036) — the same on an interface's name. A def that needs no state is declared in a [function group](#function-groups). Two calls stay on the type's name: the constructor, `Point.new(...)`, and the type test, `Point.is(p)`.
 - **A struct holds one def per name.** There is no overloading: a def is keyed by its name alone, so a second def of a name the body already carries is refused where it stands (E4039) — signatures are not consulted. The same rule holds on interfaces, where a second sig of a declared name is refused (E4039), and at a module's top level, where a second `def` (or `foreign def`) of a name the module already defines is refused (E4039). The refusal keeps the engines from disagreeing about which def answers a call, and the `c` target from compiling two defs into one C function.
 - **No inheritance — neither single nor multiple.** Reuse is served by duck-typed functions, composition, and interfaces instead of struct hierarchies. There is no mixin or `include` either: splicing another type's methods into a struct is inheritance under another spelling, with the same method-resolution and collision problems. Nor is there method promotion: a struct's methods are exactly the ones its body defines, so its shape never grows from another type — which is also why a type cannot accidentally come to satisfy an interface.
@@ -172,8 +172,11 @@ class Node {
   `none` stays an ordinary identifier. A class value conforms to its optional
   type without wrapping; `P.none` needs an optional type context. Test absence
   with `child == P.none`, and narrow presence with
-  `if child.is(Node) { ... }`; `case` patterns do not yet match optional
-  types.
+  `if child.is(Node) { ... }` or `child != P.none`; `==`/`!=` against
+  `P.none` narrow `child` in the branch, and a `P.none` guard branch that
+  returns early (`if child == P.none { return ... }`) narrows `child` to
+  non-optional for non-`var` bindings after the `if`. `case` patterns do
+  not yet match optional types.
 - **Cycles are not reclaimed.** Class instances live in the existing
   reference-counted object model; a cycle lives for the process lifetime.
   There is no tracing GC and no ownership/borrowing. Sending a class to another

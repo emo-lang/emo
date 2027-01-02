@@ -442,7 +442,7 @@ GET /missing 404
 
 本节倚仗的两个语言事实：
 
-- struct 字段或 `const` 里的 `Block` 值，**先绑到局部再调用**：`next(req)` 能用是因为 `next` 是 def 的参数;字段上的 `self.handler(req)` 是 `NoMethodError`，`const f = self.handler; f(req)` 才是写法。
+- struct 字段里的 `Block` 值，**通过 `.call` 或先绑到局部再调用**：`next(req)` 能用是因为 `next` 是 def 的参数；字段上的 `self.handler(req)` 是 `NoMethodError`，写成 `self.handler.call(req)` 或 `const f = self.handler; f(req)` 都可以。
 - 被包裹块声明的参数照常检查——应答 `httpd.Response` 的 `-> (req httpd.Request) { ... }` 在任何要 handler 的座位上都合格。
 
 ## 状态：计数器，由进程持有

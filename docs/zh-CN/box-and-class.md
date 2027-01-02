@@ -223,7 +223,7 @@ true
 
 ### 3. 调用字段里存的 `Block`
 
-字段里存的 `Block` 值不能写成 `self.step(...)` 来调用——那种写法意思是「调用名为 `step` 的方法」，会过不了类型检查。先把字段读进一个局部 `const` 再调用：
+字段里存的 `Block` 值不能写成 `self.step(...)` 来调用——那种写法意思是「调用名为 `step` 的方法」，会过不了类型检查。可以走字段的 `.call(...)` 方法调用，或者先把字段读进一个局部 `const`（`const f = self.step`）再调用 `f(...)`；两种写法的参数检查都与普通 `Block` 调用一致：
 
 ```emo run id=class-block-field-local-alias
 class Runner {
@@ -232,10 +232,9 @@ class Runner {
   }
 
   def run(n Int64) Int64 {
-    const f = self.step
     var acc = 0
     for var i = 0; i < n; i = i + 1 {
-      acc = f(acc + i)
+      acc = self.step.call(acc + i)
     }
     return acc
   }
@@ -253,7 +252,7 @@ println(r.run(3))
 6
 ```
 
-直接那样写，编译器会按缺少方法报错：
+不带 `.call` 直接写成 `self.step(1)`，编译器仍会按 `Runner` 缺少方法报错：
 
 ```emo no-run id=no-run-call-block-field-directly
 class Runner {

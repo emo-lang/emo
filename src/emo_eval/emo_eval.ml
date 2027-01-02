@@ -2762,6 +2762,8 @@ and call_method_value env span base mname args =
       let v = module_member span h mname in
       let args = eval_args_named () in
       apply v span args
+  | ((ArrowBlock _ | BuiltinFn _) as f), "call" ->
+      apply f span (eval_args_named ())
   | Instance i, mname when Frame_tbl.mem i.istruct.cmethods mname ->
       let closure = Frame_tbl.find i.istruct.cmethods mname in
       let args = eval_args_named () in

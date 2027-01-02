@@ -336,15 +336,18 @@ let rec erase_type (t : Emo_check.t) : Emo_check.t =
         (List.map (fun (n, p) -> (n, erase_type p)) ps, erase_type r)
   | other -> other
 
-let type_of env (span : Emo_support.Span.t) : Emo_check.t =
+let raw_type_of env (span : Emo_support.Span.t) : Emo_check.t =
   match
     Hashtbl.find_opt env.types
       ( span.Emo_support.Span.file,
         span.Emo_support.Span.start,
         span.Emo_support.Span.stop )
   with
-  | Some t -> erase_type t
+  | Some t -> t
   | None -> Emo_check.Unknown
+
+let type_of env (span : Emo_support.Span.t) : Emo_check.t =
+  erase_type (raw_type_of env span)
 
 let rec mk env span desc : expr = { ety = type_of env span; desc }
 
@@ -967,6 +970,17 @@ and lower_dispatch env span callee args =
                     | _ -> lowered_args
                   in
                   if
+                    name = "call"
+                    &&
+                    match raw_type_of env recv.Ast.span with
+                    | Emo_check.BlockType | Emo_check.TypedBlockType _ -> true
+                    | _ -> false
+                  then
+                    {
+                      ety = type_of env span;
+                      desc = Call_value { f = self_; args = lowered_args };
+                    }
+                  else if
                     (name = "map" || name = "select" || name = "reduce"
                    || name = "join")
                     && (match self_.ety with

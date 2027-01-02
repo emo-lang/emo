@@ -308,8 +308,9 @@ Two things to know about linking objects:
 
 A `Block` value stored in a field cannot be called by writing
 `self.step(...)` — that syntax means "call the method named `step`" and
-fails the check. Bind the field to a local `const` first and call the
-local:
+fails the check. Call it through the field's `.call(...)` method, or bind
+the field to a local `const` first (`const f = self.step`) and call `f(...)`; both check the
+arguments the same way as any `Block` call:
 
 ```emo run id=class-block-field-local-alias
 class Runner {
@@ -318,10 +319,9 @@ class Runner {
   }
 
   def run(n Int64) Int64 {
-    const f = self.step
     var acc = 0
     for var i = 0; i < n; i = i + 1 {
-      acc = f(acc + i)
+      acc = self.step.call(acc + i)
     }
     return acc
   }
@@ -339,7 +339,8 @@ println(r.run(3))
 6
 ```
 
-Written the direct way, the compiler refuses it as a missing method:
+Written without `.call` as `self.step(1)`, the compiler still refuses it
+as a missing method on `Runner`:
 
 ```emo no-run id=no-run-call-block-field-directly
 class Runner {

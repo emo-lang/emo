@@ -543,10 +543,11 @@ GET /missing 404
 
 Two language notes this section leans on:
 
-- A `Block`-typed value held in a struct field or a `const` **calls
-  after it is bound to a local**: `next(req)` here works because
+- A `Block`-typed value held in a struct field **calls through `.call`
+  or after it is bound to a local**: `next(req)` here works because
   `next` is the def's parameter. `self.handler(req)` on a field is a
-  `NoMethodError`; `const f = self.handler; f(req)` is the spelling.
+  `NoMethodError`; `self.handler.call(req)` and
+  `const f = self.handler; f(req)` both work.
 - The parameters a wrapped block declares are checked like any other —
   `-> (req httpd.Request) { ... }` answering an `httpd.Response`
   satisfies the handler seat wherever a handler is expected.

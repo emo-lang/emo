@@ -11340,6 +11340,329 @@ println(greet())
   in
   interp :: compiled
 
+let cross_target_block_call =
+  let interp_out entry =
+    let dir = Filename.dirname entry in
+    let out = Buffer.create 256 in
+    Emo_eval.set_output (Buffer.add_string out);
+    let code =
+      Fun.protect
+        ~finally:(fun () -> Emo_eval.reset_output ())
+        (fun () ->
+          in_dir dir (fun () ->
+              Emo_cli.run_file ~file:"main.emo" ~color:false ~error_limit:20))
+    in
+    Alcotest.(check int) "interpreter exit" 0 code;
+    Buffer.contents out
+  in
+  let source =
+    {|class Cmp[T] {
+  def init(less Block[(T, T), Bool]) {
+    self.less = less
+  }
+
+  def before(a T, b T) Bool {
+    return self.less.call(a, b)
+  }
+}
+
+class Box2 {
+  def init(f Block) {
+    self.f = f
+  }
+
+  def twice(n Int64) Int64 {
+    self.f.call(n)
+    return self.f.call(n) + self.f.call(n)
+  }
+}
+
+class Sink {
+  def init(cb Block[(Int64), Void]) {
+    self.cb = cb
+  }
+
+  def fire(n Int64) {
+    self.cb.call(n)
+  }
+}
+
+class HasCall {
+  def call(x Int64) Int64 {
+    return x * 100
+  }
+}
+
+const nums = Cmp.new() -> (a Int64, b Int64) { return a < b }
+println(nums.before(3, 9))
+println(nums.before(9, 3))
+const strs = Cmp.new() -> (a String, b String) { return a < b }
+println(strs.before("apple", "pear"))
+
+const b2 = Box2.new() -> (n Int64) { return n + 1 }
+println(b2.twice(4))
+
+const s = Sink.new() -> (n Int64) {
+  println(n * 10)
+}
+s.fire(3)
+
+println(HasCall.new().call(5))
+|}
+  in
+  let expected = "true\nfalse\ntrue\n10\n30\n500\n" in
+  let interp =
+    tc "Block.call runs on the interpreter" (fun () ->
+        let entry = scratch_entry "block-call-interp" source in
+        Alcotest.(check string) "interpreter output" expected (interp_out entry))
+  in
+  let compiled =
+    List.map
+      (fun target ->
+        tc (Printf.sprintf "Block.call runs on %s" target) (fun () ->
+            (match target with
+            | "c" -> if not (Lazy.force cc_available) then Alcotest.skip ()
+            | "wasm" -> if not (Lazy.force node_available) then Alcotest.skip ()
+            | "riscv64" ->
+                if not (Lazy.force riscv64_available) then Alcotest.skip ()
+            | _ -> ());
+            let entry = scratch_entry ("block-call-" ^ target) source in
+            let dir = Filename.dirname entry in
+            let out = Filename.concat dir "app" in
+            check_build_result "build exit" 0 (build_entry ~target entry out);
+            let out_s, err, status =
+              match target with
+              | "c" -> run_cmd (Filename.quote out)
+              | "wasm" ->
+                  run_cmd
+                    (Printf.sprintf "node %s %s"
+                       (Filename.quote (Lazy.force wasm_runner_path))
+                       (Filename.quote (out ^ ".wasm")))
+              | "riscv64" ->
+                  let serial, rerr, st =
+                    run_cmd
+                      (Printf.sprintf
+                         "qemu-system-riscv64 -machine virt -nographic -kernel \
+                          %s"
+                         (Filename.quote (out ^ ".elf")))
+                  in
+                  (riscv64_payload serial, rerr, st)
+              | _ -> invalid_arg target
+            in
+            (match status with
+            | Unix.WEXITED n -> Alcotest.(check int) "exit" 0 n
+            | Unix.WSIGNALED n ->
+                Alcotest.fail (Printf.sprintf "died on signal %d" n)
+            | Unix.WSTOPPED n ->
+                Alcotest.fail (Printf.sprintf "stopped on signal %d" n));
+            Alcotest.(check string) "target output" expected (out_s ^ err)))
+      [ "c"; "wasm"; "riscv64" ]
+  in
+  interp :: compiled
+
+let block_call_bst_tests =
+  let interp_out entry =
+    let dir = Filename.dirname entry in
+    let out = Buffer.create 256 in
+    Emo_eval.set_output (Buffer.add_string out);
+    let code =
+      Fun.protect
+        ~finally:(fun () -> Emo_eval.reset_output ())
+        (fun () ->
+          in_dir dir (fun () ->
+              Emo_cli.run_file ~file:"main.emo" ~color:false ~error_limit:20))
+    in
+    Alcotest.(check int) "interpreter exit" 0 code;
+    Buffer.contents out
+  in
+  let source =
+    {|class Node[T] {
+  def init(key T) {
+    self.key = key
+    self.left Node[T]? = P.none
+    self.right Node[T]? = P.none
+  }
+}
+
+class BST[T] {
+  def init(less Block[(T, T), Bool]) {
+    self.root Node[T]? = P.none
+    self.less = less
+  }
+
+  def insert(k T) {
+    self.root = self.insert_node(self.root, k)
+  }
+
+  def insert_node(node Node[T]?, k T) Node[T] {
+    if node == P.none {
+      return Node.new(k)
+    }
+    if self.less.call(k, node.key) {
+      node.left = self.insert_node(node.left, k)
+    } else {
+      node.right = self.insert_node(node.right, k)
+    }
+    return node
+  }
+
+  def collect(node Node[T]?, out ArrayBuilder[T]) {
+    if node == P.none {
+      return
+    }
+    self.collect(node.left, out)
+    out.push(node.key)
+    self.collect(node.right, out)
+  }
+
+  def sorted() Array[T] {
+    const out ArrayBuilder[T] = ArrayBuilder.new()
+    self.collect(self.root, out)
+    return out.to_array()
+  }
+}
+
+const bst = BST.new() -> (a Int64, b Int64) { return a < b }
+const keys = [50, 30, 70, 20, 40, 60, 80]
+for var i = 0; i < keys.length(); i = i + 1 {
+  bst.insert(keys[i])
+}
+println(bst.sorted())
+const names = BST.new() -> (a String, b String) { return a < b }
+names.insert("pear")
+names.insert("apple")
+println(names.sorted())
+|}
+  in
+  let expected = "[20, 30, 40, 50, 60, 70, 80]\n[apple, pear]\n" in
+  let interp =
+    tc "Block.call BST runs on the interpreter" (fun () ->
+        let entry = scratch_entry "block-call-bst-interp" source in
+        Alcotest.(check string) "interpreter output" expected (interp_out entry))
+  in
+  let compiled =
+    List.map
+      (fun target ->
+        tc (Printf.sprintf "Block.call BST runs on %s" target) (fun () ->
+            if target = "c" && not (Lazy.force cc_available) then
+              Alcotest.skip ();
+            if target = "wasm" && not (Lazy.force node_available) then
+              Alcotest.skip ();
+            let entry = scratch_entry ("block-call-bst-" ^ target) source in
+            let dir = Filename.dirname entry in
+            let out = Filename.concat dir "app" in
+            check_build_result "build exit" 0 (build_entry ~target entry out);
+            let out_s, err, status =
+              if target = "c" then run_cmd (Filename.quote out)
+              else
+                run_cmd
+                  (Printf.sprintf "node %s %s"
+                     (Filename.quote (Lazy.force wasm_runner_path))
+                     (Filename.quote (out ^ ".wasm")))
+            in
+            (match status with
+            | Unix.WEXITED n -> Alcotest.(check int) "exit" 0 n
+            | Unix.WSIGNALED n ->
+                Alcotest.fail (Printf.sprintf "died on signal %d" n)
+            | Unix.WSTOPPED n ->
+                Alcotest.fail (Printf.sprintf "stopped on signal %d" n));
+            Alcotest.(check string) "target output" expected (out_s ^ err)))
+      [ "c"; "wasm" ]
+  in
+  interp :: compiled
+
+let module_alias_type_tests =
+  let interp_out entry =
+    let dir = Filename.dirname entry in
+    let out = Buffer.create 256 in
+    Emo_eval.set_output (Buffer.add_string out);
+    let code =
+      Fun.protect
+        ~finally:(fun () -> Emo_eval.reset_output ())
+        (fun () ->
+          in_dir dir (fun () ->
+              Emo_cli.run_file ~file:"main.emo" ~color:false ~error_limit:20))
+    in
+    Alcotest.(check int) "interpreter exit" 0 code;
+    Buffer.contents out
+  in
+  let set_src =
+    {|class Set[T] {
+  def init(less Block[(T, T), Bool]) {
+    self.less = less
+  }
+
+  def before(a T, b T) Bool {
+    return self.less.call(a, b)
+  }
+}
+|}
+  in
+  let main_src =
+    {|const st = src.set
+const set st.Set[Int64] = st.Set.new(-> (a Int64, b Int64) { return a < b })
+const words st.Set[String] = st.Set.new(-> (a String, b String) { return a < b })
+println(set.before(3, 9))
+println(set.before(9, 3))
+println(words.before("apple", "pear"))
+|}
+  in
+  let expected = "true\nfalse\ntrue\n" in
+  let make_entry name =
+    let entry = scratch_entry name main_src in
+    write_file (Filename.concat (Filename.dirname entry) "src/set.emo") set_src;
+    entry
+  in
+  let interp =
+    tc "module alias in type position runs on the interpreter" (fun () ->
+        let entry = make_entry "module-alias-interp" in
+        Alcotest.(check string) "interpreter output" expected (interp_out entry))
+  in
+  let compiled =
+    List.map
+      (fun target ->
+        tc (Printf.sprintf "module alias in type position runs on %s" target)
+          (fun () ->
+            (match target with
+            | "c" -> if not (Lazy.force cc_available) then Alcotest.skip ()
+            | "wasm" -> if not (Lazy.force node_available) then Alcotest.skip ()
+            | "riscv64" ->
+                if not (Lazy.force riscv64_available) then Alcotest.skip ()
+            | _ -> ());
+            let entry = make_entry ("module-alias-" ^ target) in
+            let dir = Filename.dirname entry in
+            let out = Filename.concat dir "app" in
+            check_build_result "build exit" 0 (build_entry ~target entry out);
+            let out_s, err, status =
+              match target with
+              | "c" -> run_cmd (Filename.quote out)
+              | "wasm" ->
+                  run_cmd
+                    (Printf.sprintf "node %s %s"
+                       (Filename.quote (Lazy.force wasm_runner_path))
+                       (Filename.quote (out ^ ".wasm")))
+              | "riscv64" ->
+                  let serial, rerr, st =
+                    run_cmd
+                      (Printf.sprintf
+                         "qemu-system-riscv64 -machine virt -nographic -kernel \
+                          %s"
+                         (Filename.quote (out ^ ".elf")))
+                  in
+                  (riscv64_payload serial, rerr, st)
+              | _ -> invalid_arg target
+            in
+            (match status with
+            | Unix.WEXITED n -> Alcotest.(check int) "exit" 0 n
+            | Unix.WSIGNALED n ->
+                Alcotest.fail (Printf.sprintf "died on signal %d" n)
+            | Unix.WSTOPPED n ->
+                Alcotest.fail (Printf.sprintf "stopped on signal %d" n));
+            Alcotest.(check string) "target output" expected (out_s ^ err)))
+      [ "c"; "wasm"; "riscv64" ]
+  in
+  interp :: compiled
+
 let cross_target_uncaught =
   let data_source =
     {|def f() {
@@ -12075,6 +12398,9 @@ let () =
       ("cross_target_debug_quote", cross_target_debug_quote);
       ("cross_target_binding_mismatch", cross_target_binding_mismatch);
       ("cross_target_typed_block", cross_target_typed_block);
+      ("cross_target_block_call", cross_target_block_call);
+      ("block_call_bst", block_call_bst_tests);
+      ("module_alias_type", module_alias_type_tests);
       ("cross_target_uncaught", cross_target_uncaught);
       ("cross_target_finite_float", cross_target_finite_float);
       ("cross_target_refusal", cross_target_refusal_tests);

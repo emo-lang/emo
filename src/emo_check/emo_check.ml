@@ -187,6 +187,11 @@ type ctx = {
          walk (`const os_pkg = os`, the shadow warning's own remedy): a
          package kept alive under another name reads as deliberate, so a
          later binding under its short name stays silent *)
+  module_aliases : ((string list * string) * string list) list ref;
+      (* module-level `const` aliases of a module (`const st = src.set`),
+         keyed by the owning module and the alias name, mapped to the
+         normalized target module path: value member access and type
+         references alike resolve through them *)
   types : (string * int * int, t) Hashtbl.t;
       (* every checked expression's type, keyed by its span's file and
          start/stop offset pair — a bare start collides whenever
@@ -445,6 +450,14 @@ let package_label ctx : string =
    resolves to, which is where the module is registered. [None] when the
    path names no module here. *)
 let normalize_module ctx (path : string list) : string list option =
+  let path =
+    match path with
+    | head :: rest -> (
+        match List.assoc_opt (ctx.current, head) !(ctx.module_aliases) with
+        | Some target -> target @ rest
+        | None -> path)
+    | [] -> path
+  in
   let resolved =
     let pkg = package_of ctx ctx.current in
     if pkg <> [] && module_prefix_known ctx (pkg @ path) then Some (pkg @ path)
@@ -1547,6 +1560,7 @@ let analyze ~file ~(source : string) : ctx * Ast.item list =
       imports = ref [];
       import_shorts = ref [];
       package_aliases = ref [];
+      module_aliases = ref [];
       types = Hashtbl.create 64;
       pdefs = Hashtbl.create 0;
       pvalues = Hashtbl.create 0;
@@ -3942,25 +3956,49 @@ and check_expr_desc ?expected ctx env span (desc : Ast.expr_desc) : t =
                 check_internal_value_path ctx span name_path;
                 Unknown
             | None ->
-                if raw_mem_builtin name then
-                  report ctx span "E4028"
-                    (Printf.sprintf
-                       "`%s` reaches %s: only the `riscv64` target admits it, \
-                        not `%s`"
-                       name (raw_mem_what name) ctx.target)
-                else if gc_heap_builtin name then
-                  report ctx span "E4032"
-                    (Printf.sprintf
-                       "`%s` reaches the GC heap: only the interpreter run, \
-                        the `c` target and the metal admit it, not `%s`"
-                       name ctx.target)
-                else if out_of_scope ctx name then
-                  report ctx span "E5008"
-                    (Printf.sprintf "%s does not declare `%s` in its deps"
-                       (package_label ctx) name)
-                else
-                  report ctx span "E4003"
-                    (Printf.sprintf "`%s` is not defined" name);
+                (if raw_mem_builtin name then
+                   report ctx span "E4028"
+                     (Printf.sprintf
+                        "`%s` reaches %s: only the `riscv64` target admits it, \
+                         not `%s`"
+                        name (raw_mem_what name) ctx.target)
+                 else if gc_heap_builtin name then
+                   report ctx span "E4032"
+                     (Printf.sprintf
+                        "`%s` reaches the GC heap: only the interpreter run, \
+                         the `c` target and the metal admit it, not `%s`"
+                        name ctx.target)
+                 else if out_of_scope ctx name then
+                   report ctx span "E5008"
+                     (Printf.sprintf "%s does not declare `%s` in its deps"
+                        (package_label ctx) name)
+                 else
+                   let method_hint =
+                     let methods = function
+                       | ClassType (c, _) -> (
+                           match Hashtbl.find_opt ctx.classes c with
+                           | Some info -> Some info.cmethods
+                           | None -> None)
+                       | StructType (c, _) -> (
+                           match Hashtbl.find_opt ctx.structs c with
+                           | Some info -> Some info.cmethods
+                           | None -> None)
+                       | _ -> None
+                     in
+                     match lookup_env env "self" with
+                     | Some info -> (
+                         match methods info.vtype with
+                         | Some ms when List.mem_assoc name ms ->
+                             Some
+                               (Printf.sprintf
+                                  "a method on this type is called through \
+                                   `self` — write `self.%s(...)`"
+                                  name)
+                         | _ -> None)
+                     | None -> None
+                   in
+                   report ctx span "E4003" ?hint:method_hint
+                     (Printf.sprintf "`%s` is not defined" name));
                 Unknown))
   | Ast.Type_ident name -> (
       match resolve_type_ref ctx span name with
@@ -4504,7 +4542,7 @@ and check_expr_desc ?expected ctx env span (desc : Ast.expr_desc) : t =
                "the if expression's condition must be a Bool, got %s"
                (type_text ctx.current other)));
       let tt = check_expr ctx (narrowed_then_env ctx env cond) then_expr in
-      let et = check_expr ctx (child_scope env) else_expr in
+      let et = check_expr ctx (narrowed_else_env ctx env cond) else_expr in
       if tt = et then tt
       else
         match (tt, et) with
@@ -5257,6 +5295,8 @@ and check_method_call ctx env span recv mname args : t =
           result)
       in
       match (base, mname) with
+      | ((BlockType | TypedBlockType _) as bt), "call" ->
+          check_apply ctx env span "Block.call" bt args
       | (BlockType | TypedBlockType _), m ->
           report ctx span "E4001"
             ~hint:"a Block is a callback — call it, pass it, or store it"
@@ -6397,10 +6437,53 @@ and type_ref_of_expr (e : Ast.expr) : string option =
       | Some p -> Some (String.concat "." p)
       | None -> None)
 
+and pnone_cmp_operand (cond : Ast.expr) : (string * bool) option =
+  let is_pnone e =
+    match e.Ast.desc with
+    | Ast.Member ({ Ast.desc = Ast.Type_ident "P"; _ }, "none") -> true
+    | _ -> false
+  in
+  match cond.Ast.desc with
+  | Ast.Binary (op, l, r) when op = Ast.Eq || op = Ast.Ne -> (
+      match (l.Ast.desc, r.Ast.desc) with
+      | Ast.Ident name, _ when is_pnone r -> Some (name, op = Ast.Eq)
+      | _, Ast.Ident name when is_pnone l -> Some (name, op = Ast.Eq)
+      | _ -> None)
+  | _ -> None
+
+and optional_narrowing env cond (then_branch : bool) : (string * t) option =
+  match pnone_cmp_operand cond with
+  | Some (name, is_eq) -> (
+      let to_none = if is_eq then then_branch else not then_branch in
+      match lookup_env env name with
+      | Some info -> (
+          match (info.vtype, to_none) with
+          | OptionalType _, true -> Some (name, PNone)
+          | OptionalType inner, false -> Some (name, inner)
+          | _ -> None)
+      | None -> None)
+  | None -> None
+
+and bind_narrowed_env (env : env) (narrowed : (string * t) option) : env =
+  match narrowed with
+  | Some (name, t) ->
+      let is_var, span =
+        match lookup_env env name with
+        | Some info -> (info.is_var, info.span)
+        | None -> (false, Emo_support.Span.zero)
+      in
+      bind (child_scope env) name
+        { vtype = t; is_var; depth = env.depth + 1; span }
+  | None -> child_scope env
+
 (* Narrowing: `if x.is(T)` refines x inside the then branch and never past
-   it; the else branch keeps the pre-test type. A struct target pins the
-   concrete struct, so it narrows from `Unknown` or an interface. An
-   interface target is a structural shape test, so it narrows from
+   it; the else branch keeps the pre-test type. `x == P.none` and
+   `x != P.none` also narrow `OptionalType` bindings — to `P.none` where
+   the presence test fails, to the inner type where it succeeds — and a
+   branch that never falls through (or an else branch that never falls
+   through) narrows the code after the `if` the same way. A struct target
+   pins the concrete struct, so it narrows from `Unknown` or an interface.
+   An interface target is a structural shape test, so it narrows from
    `Unknown` alone — a value that already has a type keeps it, because
    there is no intersection type to refine it to. Shared by the `if`
    statement and the if expression. *)
@@ -6474,18 +6557,18 @@ and narrowed_then_env ctx env cond =
     | Ast.Call ({ Ast.desc = Ast.Member (recv, "is"); _ }, target :: _) ->
         ignore (check_expr ctx env target.Ast.arg_value);
         None
+    | Ast.Binary ((Ast.Eq | Ast.Ne), _, _) -> optional_narrowing env cond true
     | _ -> None
   in
-  match narrowed with
-  | Some (name, t) ->
-      let is_var, span =
-        match lookup_env env name with
-        | Some info -> (info.is_var, info.span)
-        | None -> (false, Emo_support.Span.zero)
-      in
-      bind (child_scope env) name
-        { vtype = t; is_var; depth = env.depth + 1; span }
-  | None -> child_scope env
+  bind_narrowed_env env narrowed
+
+and narrowed_else_env _ctx env cond =
+  let narrowed =
+    match cond.Ast.desc with
+    | Ast.Binary ((Ast.Eq | Ast.Ne), _, _) -> optional_narrowing env cond false
+    | _ -> None
+  in
+  bind_narrowed_env env narrowed
 
 and pin_builder_push env (e : Ast.expr) (t : t) : env =
   (* A statement-level `name.push(v)` whose argument type is known pins the
@@ -6893,6 +6976,49 @@ and check_stmt_body ctx env (s : Ast.stmt) : env =
       in
       let env = pin_open_container ctx env init init_t in
       let t = init_t in
+      let type_ref_init =
+        match init.Ast.desc with
+        | Ast.Type_ident name -> Some (name, [ name ])
+        | Ast.Member _ -> (
+            match dotted_path init with
+            | Some (head :: _ as chain) when not (bound_local env head) ->
+                Some (String.concat "." chain, List.rev chain)
+            | _ -> None)
+        | _ -> None
+      in
+      (match type_ref_init with
+      | Some (ref_, rev_chain) ->
+          let last_seg = List.hd rev_chain in
+          let upper_last =
+            String.length last_seg > 0
+            && last_seg.[0] >= 'A'
+            && last_seg.[0] <= 'Z'
+          in
+          let is_type_value =
+            match t with StructType _ | ClassType _ -> true | _ -> false
+          in
+          if upper_last && is_type_value then
+            let hint =
+              match rev_chain with
+              | type_name :: rev_mod when rev_mod <> [] ->
+                  let mod_name = String.concat "." (List.rev rev_mod) in
+                  Printf.sprintf
+                    "alias the module instead: write `const <alias> = %s` and \
+                     use `<alias>.%s[...]` or `<alias>.%s.new(...)`"
+                    mod_name type_name type_name
+              | _ ->
+                  Printf.sprintf
+                    "construct a value with `%s.new(...)` or write `%s` in a \
+                     type annotation"
+                    last_seg ref_
+            in
+            report ctx init.Ast.span "E4004" ~hint
+              (Printf.sprintf
+                 "a `%s` binding cannot alias a struct or class type (`%s` is \
+                  a type, not a value)"
+                 (if mutable_ then "var" else "const")
+                 ref_)
+      | None -> ());
       let open_born =
         Option.is_none annotation
         && (match init_t with
@@ -7369,7 +7495,7 @@ and check_stmt_body ctx env (s : Ast.stmt) : env =
                    (type_text ctx.current t))
         | _ -> ());
       env
-  | Ast.If { cond; then_body; else_body } ->
+  | Ast.If { cond; then_body; else_body } -> (
       let ct = check_expr ctx env cond in
       (match ct with
       | Bool | Unknown -> ()
@@ -7387,15 +7513,31 @@ and check_stmt_body ctx env (s : Ast.stmt) : env =
             let env =
               List.fold_left
                 (fun env s -> check_stmt ctx env s)
-                (child_scope env) body
+                (narrowed_else_env ctx env cond)
+                body
             in
             (env, leaves_if body)
         | None -> (child_scope env, false)
       in
       let then_leaves = leaves_if then_body in
-      if then_leaves then keep_pins ctx span env else_env
-      else if else_leaves then keep_pins ctx span env then_env
-      else join_pins ctx span env then_env else_env
+      let joined =
+        if then_leaves then keep_pins ctx span env else_env
+        else if else_leaves then keep_pins ctx span env then_env
+        else join_pins ctx span env then_env else_env
+      in
+      let fallthrough_narrowed =
+        if then_leaves && not else_leaves then optional_narrowing env cond false
+        else if else_leaves && not then_leaves then
+          optional_narrowing env cond true
+        else None
+      in
+      match fallthrough_narrowed with
+      | Some (name, t) -> (
+          match lookup_env joined name with
+          | Some info when not info.is_var ->
+              bind joined name { info with vtype = t }
+          | _ -> joined)
+      | None -> joined)
   | Ast.Case { scrutinee; branches } ->
       let st = check_expr ctx env scrutinee in
       List.iter
@@ -7966,12 +8108,7 @@ let check_fun_def ctx env ?self ?(prebound = []) (d : Ast.fun_def) : unit =
    so a local annotation inside a method may name them. *)
 let check_struct ctx env (c : Ast.struct_def) : unit =
   let q = qualify_path ctx.current c.Ast.struct_name in
-  let info = Hashtbl.find ctx.structs q in
   let self = ("self", struct_at_own_params c q) in
-  (* Method signatures are pre-bound so methods can call each other. *)
-  let prebound =
-    List.map (fun (n, mi) -> (n, FuncType (mi.mparams, mi.mret))) info.cmethods
-  in
   (* The duplicate refusal: the name-keyed tables the defs feed replace
      silently, so the second def overwrote the first on the engines that
      read by name while the `c` target emitted both as one C function —
@@ -7995,19 +8132,13 @@ let check_struct ctx env (c : Ast.struct_def) : unit =
     c.Ast.struct_methods;
   with_type_params ctx c (fun () ->
       Option.iter
-        (fun init -> check_fun_def ctx env ~self ~prebound init)
+        (fun init -> check_fun_def ctx env ~self init)
         c.Ast.struct_init;
-      List.iter
-        (fun m -> check_fun_def ctx env ~self ~prebound m)
-        c.Ast.struct_methods)
+      List.iter (fun m -> check_fun_def ctx env ~self m) c.Ast.struct_methods)
 
 let check_class ctx env (c : Ast.class_def) : unit =
   let q = qualify_path ctx.current c.Ast.class_name in
-  let info = Hashtbl.find ctx.classes q in
   let self = ("self", class_at_own_params c q) in
-  let prebound =
-    List.map (fun (n, mi) -> (n, FuncType (mi.mparams, mi.mret))) info.cmethods
-  in
   let seen = Hashtbl.create 8 in
   List.iter
     (fun m ->
@@ -8026,11 +8157,9 @@ let check_class ctx env (c : Ast.class_def) : unit =
     c.Ast.class_methods;
   with_class_type_params ctx c (fun () ->
       Option.iter
-        (fun init -> check_fun_def ctx env ~self ~prebound init)
+        (fun init -> check_fun_def ctx env ~self init)
         c.Ast.class_init;
-      List.iter
-        (fun m -> check_fun_def ctx env ~self ~prebound m)
-        c.Ast.class_methods)
+      List.iter (fun m -> check_fun_def ctx env ~self m) c.Ast.class_methods)
 
 (* Checks the statement items of a program; declarations register into the
    environment in source order. *)
@@ -8418,6 +8547,7 @@ let preregister_ctx tables diagnostics ~current ~modules ~packages ~package_deps
     imports = ref [];
     import_shorts = ref [];
     package_aliases = ref [];
+    module_aliases = ref [];
     types = Hashtbl.create 0;
     pdefs = tables.pdefs;
     pvalues = tables.pvalues;
@@ -8447,6 +8577,34 @@ let preregister_ctx tables diagnostics ~current ~modules ~packages ~package_deps
    any order — then the full infos, whose members' type declarations
    resolve against the whole program. Two modules may declare the same
    short name; the qualified key keeps them apart. *)
+let collect_module_aliases (ctx : ctx) (items : Ast.item list) : unit =
+  List.iter
+    (fun (item : Ast.item) ->
+      match item.Ast.item_desc with
+      | Ast.Item_stmt
+          {
+            stmt_desc =
+              Ast.Binding
+                {
+                  mutable_ = false;
+                  pattern = { pattern_desc = Ast.Pattern_binding name; _ };
+                  init;
+                  _;
+                };
+            _;
+          } -> (
+          match dotted_path init with
+          | Some chain -> (
+              match normalize_module ctx chain with
+              | Some target when List.exists (fun m -> m = target) ctx.modules
+                ->
+                  ctx.module_aliases :=
+                    ((ctx.current, name), target) :: !(ctx.module_aliases)
+              | _ -> ())
+          | None -> ())
+      | _ -> ())
+    items
+
 let preregister_types ~(packages : string list list)
     ~(package_deps : (string list * string list) list)
     ~(aliases : (string list * string list) list)
@@ -8471,8 +8629,17 @@ let preregister_types ~(packages : string list list)
     (* This pass keeps resolution diagnostics to itself: a name that
        resolves nowhere (or crosses an internal boundary) re-reports in
        its owning module's own check, which has the full environment. *)
-    preregister_ctx tables (ref []) ~current:path ~modules:module_paths
-      ~packages ~package_deps ~aliases
+    let c =
+      preregister_ctx tables (ref []) ~current:path ~modules:module_paths
+        ~packages ~package_deps ~aliases
+    in
+    let items =
+      match List.find_opt (fun (p, _) -> p = path) units with
+      | Some (_, items) -> items
+      | None -> []
+    in
+    collect_module_aliases c items;
+    c
   in
   List.iter
     (fun (path, items) ->
@@ -8687,38 +8854,20 @@ let preregister_types ~(packages : string list list)
                  (match c.Ast.struct_init with
                  | Some init ->
                      let q = qualify_path ctx.current c.Ast.struct_name in
-                     let prebound_methods =
-                       match Hashtbl.find_opt ctx.structs q with
-                       | Some info ->
-                           List.map
-                             (fun (n, mi) ->
-                               (n, FuncType (mi.mparams, mi.mret)))
-                             info.cmethods
-                       | None -> []
-                     in
                      with_type_params ctx c (fun () ->
                          check_fun_def ctx env
                            ~self:("self", struct_at_own_params c q)
-                           ~prebound:prebound_methods init)
+                           init)
                  | None -> ());
                  env
              | Ast.Item_class c ->
                  (match c.Ast.class_init with
                  | Some init ->
                      let q = qualify_path ctx.current c.Ast.class_name in
-                     let prebound_methods =
-                       match Hashtbl.find_opt ctx.classes q with
-                       | Some info ->
-                           List.map
-                             (fun (n, mi) ->
-                               (n, FuncType (mi.mparams, mi.mret)))
-                             info.cmethods
-                       | None -> []
-                     in
                      with_class_type_params ctx c (fun () ->
                          check_fun_def ctx env
                            ~self:("self", class_at_own_params c q)
-                           ~prebound:prebound_methods init)
+                           init)
                  | None -> ());
                  env
              | _ -> env)
@@ -8777,6 +8926,7 @@ let check_module_typed ~(modules : string list list)
       imports = ref [];
       import_shorts = ref [];
       package_aliases = ref [];
+      module_aliases = ref [];
       types = Hashtbl.create 64;
       pdefs =
         (match program with
@@ -8813,6 +8963,7 @@ let check_module_typed ~(modules : string list list)
     }
   in
   seed_r_enum ctx.enums;
+  collect_module_aliases ctx items;
   collect ctx items;
   if List.length !(ctx.diagnostics) = 0 then check_items ctx items;
   ( sort_diagnostics (List.rev !(ctx.diagnostics)),

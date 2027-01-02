@@ -2540,7 +2540,11 @@ and parse_type_ref_name st : string * Emo_support.Span.t =
         if not (at_op st Tok.Dot) then
           error "E2017" (span st)
             (Printf.sprintf "expected `.` and a type name after `%s`" name)
-            ~hint:"write a module-qualified type like `sync.WaitGroup`";
+            ~hint:
+              "a lowercase name in a type is a module prefix — write \
+               `module.Type` or `module.Type[T]` (a module alias writes \
+               `st.Set[T]`); a `const` aliases a module or value, never a type \
+               name";
         advance st |> ignore;
         loop ()
     | t ->

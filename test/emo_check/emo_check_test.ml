@@ -561,6 +561,107 @@ if anything.is(Greeter) {
         Alcotest.(check bool)
           "E4004 proves the narrowing" true
           (has_code diagnostics "E4004"));
+    tc "optional == and != P.none narrow both branches" (fun () ->
+        let diagnostics =
+          check
+            {|class Item {
+  def init(v Int64) {
+    self.v = v
+  }
+}
+
+def a(n Item?) Int64 {
+  if n == P.none { return 0 } else { return n.v }
+}
+def b(n Item?) Int64 {
+  if P.none == n { return 0 } else { return n.v }
+}
+def c(n Item?) Int64 {
+  if n != P.none { return n.v }
+  return 0
+}
+def d(n Item?) Int64 {
+  if P.none != n { return n.v }
+  return 0
+}
+def e(n Item?) Int64 {
+  return if n == P.none { 0 } else { n.v }
+}
+|}
+        in
+        Alcotest.(check int) "count" 0 (List.length diagnostics));
+    tc "a non-falling-through P.none guard narrows the code after the if"
+      (fun () ->
+        let diagnostics =
+          check
+            {|class Node[T] {
+  def init(v T) {
+    self.v = v
+    self.next Node[T]? = P.none
+  }
+}
+
+class Holder[T] {
+  def val_of(n Node[T]?, fallback T) T {
+    if n == P.none { return fallback }
+    return n.v
+  }
+
+  def second(n Node[T]?, fallback T) Node[T] {
+    if n == P.none { return Node.new(fallback) }
+    return n
+  }
+}
+
+def after_else_guard(n Node?) Int64 {
+  if n != P.none {
+    const ignored = 1
+  } else {
+    return -1
+  }
+  return n.v
+}
+
+def via_bare_return(n Node?) {
+  if n == P.none {
+    return
+  }
+  println(n.v)
+}
+|}
+        in
+        Alcotest.(check int) "count" 0 (List.length diagnostics));
+    tc "P.none narrowing stays in scope and leaves var reassignments free"
+      (fun () ->
+        let leaks =
+          check
+            {|class Item {
+  def init(v Int64) {
+    self.v = v
+  }
+}
+def f(n Item?) Int64 {
+  if n == P.none {
+    const x = 1
+  }
+  return n.v
+}|}
+        in
+        Alcotest.(check bool) "no leak E4001" true (has_code leaks "E4001");
+        let var_ok =
+          check
+            {|class Item {
+  def init(v Int64) {
+    self.v = v
+  }
+}
+def f(n Item?) {
+  var m = n
+  if m == P.none { return }
+  m = P.none
+}|}
+        in
+        Alcotest.(check int) "var assignment count" 0 (List.length var_ok));
   ]
 
 let () =
@@ -2978,6 +3079,108 @@ println(w)|}
         in
         if List.length diagnostics > 0 then
           Alcotest.fail ("codes: " ^ codes_dump diagnostics));
+    tc "a module const alias resolves in type references too" (fun () ->
+        let set_src =
+          {|class Set[T] {
+  def init(v T) {
+    self.v = v
+  }
+
+  def get() T {
+    return self.v
+  }
+}
+|}
+        in
+        let u_set =
+          ( [ "src"; "set" ],
+            Emo_parser.parse_program ~file:"src/set.emo" ~source:set_src )
+        in
+        let main_src =
+          {|const st = src.set
+const s st.Set[Int64] = st.Set.new(1)
+def use_set(h st.Set[Int64]) Int64 {
+  return h.get()
+}
+def total() Int64 {
+  return use_set(s) + s.get()
+}
+|}
+        in
+        let u_main =
+          ( [ "main" ],
+            Emo_parser.parse_program ~file:"main.emo" ~source:main_src )
+        in
+        let modules = [ [ "src"; "set" ]; [ "main" ]; [ "other" ] ] in
+        let program, _ =
+          Emo_check.preregister_types ~packages:[] ~package_deps:[] ~aliases:[]
+            ~units:[ u_set; u_main ]
+        in
+        let diags, _, _ =
+          Emo_check.check_module ~modules ~current:[ "main" ] ~program
+            (snd u_main)
+        in
+        if List.length diags > 0 then
+          Alcotest.fail ("alias type refs: " ^ codes_dump diags);
+        let u_other =
+          ( [ "other" ],
+            Emo_parser.parse_program ~file:"other.emo"
+              ~source:"def f(h st.Set[Int64]) Int64 { return h.get() }\n" )
+        in
+        let program2, _ =
+          Emo_check.preregister_types ~packages:[] ~package_deps:[] ~aliases:[]
+            ~units:[ u_set; u_main; u_other ]
+        in
+        let other_diags, _, _ =
+          Emo_check.check_module ~modules ~current:[ "other" ] ~program:program2
+            (snd u_other)
+        in
+        Alcotest.(check bool)
+          "alias is module-local" true
+          (has_code other_diags "E4005"));
+    tc "a module-qualified type value cannot be const-aliased" (fun () ->
+        let set_src =
+          {|class Set[T] {
+  def init(v T) {
+    self.v = v
+  }
+}
+|}
+        in
+        let u_set =
+          ( [ "src"; "set" ],
+            Emo_parser.parse_program ~file:"src/set.emo" ~source:set_src )
+        in
+        let u_main =
+          ( [ "main" ],
+            Emo_parser.parse_program ~file:"main.emo"
+              ~source:"const st = src.set.Set\n" )
+        in
+        let program, _ =
+          Emo_check.preregister_types ~packages:[] ~package_deps:[] ~aliases:[]
+            ~units:[ u_set; u_main ]
+        in
+        let diags, _, _ =
+          Emo_check.check_module
+            ~modules:[ [ "src"; "set" ]; [ "main" ] ]
+            ~current:[ "main" ] ~program (snd u_main)
+        in
+        Alcotest.(check string)
+          "E4004 message"
+          "a `const` binding cannot alias a struct or class type \
+           (`src.set.Set` is a type, not a value)"
+          (message_of diags "E4004");
+        let hint_ok =
+          List.exists
+            (fun (d : Diagnostic.t) ->
+              match d.hint with
+              | Some h ->
+                  contains_substring h "src.set"
+                  && contains_substring h "<alias>.Set"
+              | None -> false)
+            diags
+        in
+        Alcotest.(check bool) "module alias hint" true hint_ok);
   ]
 
 (* The program's value signatures beside the type tables (CHECK.md,
@@ -5027,6 +5230,38 @@ u.nope()|}
         in
         Alcotest.(check bool) "E4001" true (has_code diagnostics "E4001");
         Alcotest.(check int) "the one diagnostic" 1 (List.length diagnostics));
+    tc "const and var bindings refuse aliasing a type" (fun () ->
+        let diagnostics =
+          check
+            {|class Item {
+  def init(v Int64) {
+    self.v = v
+  }
+}
+enum Color { red, blue }
+const st = Item
+var vt = Item
+const inst = Item.new(1)
+const col = Color.red
+const color_ns = Color
+const picked = color_ns.red
+|}
+        in
+        let e4004 =
+          List.filter
+            (fun (d : Diagnostic.t) -> d.code = Some "E4004")
+            diagnostics
+        in
+        Alcotest.(check int) "two E4004 bindings" 2 (List.length e4004);
+        let hint_ok =
+          List.exists
+            (fun (d : Diagnostic.t) ->
+              match d.hint with
+              | Some h -> contains_substring h "Item.new"
+              | None -> false)
+            e4004
+        in
+        Alcotest.(check bool) "constructor hint" true hint_ok);
   ]
 
 (* A struct with one type parameter, for the type-parameter tests. Its
@@ -5832,6 +6067,64 @@ def run_it(r Runner[Int64]) Int64 {
 |}
         in
         Alcotest.(check int) "count" 0 (List.length ok));
+    tc "Block.call checks like a direct call and works on fields" (fun () ->
+        let ok =
+          check
+            {|class Runner[T] {
+  def init(less Block[(T, T), Bool], bare Block) {
+    self.less = less
+    self.bare = bare
+  }
+
+  def lt(a T, b T) Bool {
+    return self.less.call(a, b)
+  }
+
+  def run_it(x T) {
+    self.bare.call(x)
+  }
+}
+
+def use_it(b Block[(Int64), String]) String {
+  return b.call(1)
+}
+|}
+        in
+        Alcotest.(check int) "count" 0 (List.length ok));
+    tc "Block.call refuses bad arguments and other methods stay refused"
+      (fun () ->
+        let arg_bad =
+          check
+            "def take(fn Block[(Int64), Int64]) Int64 { return fn.call(\"s\") }"
+        in
+        Alcotest.(check string)
+          "arg message" "callback argument expects Int64, got String"
+          (message_of arg_bad "E4004");
+        let count_bad =
+          check "def take(fn Block[(Int64), Int64]) Int64 { return fn.call() }"
+        in
+        Alcotest.(check bool) "arity" true (has_code count_bad "E4009");
+        let named_bad =
+          check
+            "def take(fn Block[(Int64), Int64]) Int64 { return fn.call(x: 1) }"
+        in
+        Alcotest.(check bool) "named" true (has_code named_bad "E4009");
+        let ret_bad =
+          check
+            "def take(fn Block[(Int64), Float64]) String {\n\
+            \  const s String = fn.call(1)\n\
+            \  return s\n\
+             }"
+        in
+        Alcotest.(check bool) "return type" true (has_code ret_bad "E4004");
+        let other_method = check "def f(g Block) { g.foo() }" in
+        Alcotest.(check bool)
+          "other method" true
+          (has_code other_method "E4001");
+        let no_parens = check "def f(g Block) { const h = g.call }" in
+        Alcotest.(check bool)
+          "member without call" true
+          (has_code no_parens "E4001"));
   ]
 
 let class_tests =
@@ -5926,6 +6219,59 @@ def read(n Node) Int64 {
 foreign def use_node(n Node) Int64 = "use_node"|}
         in
         Alcotest.(check bool) "E4200" true (has_code refused "E4200"));
+    tc "sibling methods are called through self, not a bare name" (fun () ->
+        let bare =
+          check
+            {|class C {
+  def init() {
+    check_it()
+  }
+  def a() Int64 { return 1 }
+  def check_it() Int64 {
+    return a() + b()
+  }
+  def b() Int64 { return self.a() }
+}|}
+        in
+        Alcotest.(check bool) "bare sibling E4003" true (has_code bare "E4003");
+        let hint_ok =
+          List.exists
+            (fun (d : Diagnostic.t) ->
+              match d.hint with
+              | Some h ->
+                  contains_substring h "self.a"
+                  || contains_substring h "self.check_it"
+              | None -> false)
+            bare
+        in
+        Alcotest.(check bool) "hint mentions self call" true hint_ok;
+        let struct_bare =
+          check
+            {|struct S {
+  def init() {}
+  def a() Int64 { return 1 }
+  def check_it() Int64 {
+    return a()
+  }
+}|}
+        in
+        Alcotest.(check bool)
+          "struct bare sibling E4003" true
+          (has_code struct_bare "E4003");
+        let explicit =
+          check
+            {|class C {
+  def init() {
+    self.check_it()
+  }
+  def a() Int64 { return 1 }
+  def check_it() Int64 {
+    return self.a() + self.b()
+  }
+  def b() Int64 { return self.a() }
+}|}
+        in
+        Alcotest.(check int) "explicit self clean" 0 (List.length explicit));
   ]
 
 let () =
