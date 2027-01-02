@@ -2,7 +2,7 @@
   "name": "emo-tools-lsp",
   "displayName": "Emo LSP",
   "description": "Emo language support: syntax highlighting, completion, diagnostics, and package management.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "MindWork",
   "license": "MIT",
   "repository": {
@@ -50,6 +50,11 @@
           "type": "string",
           "default": "emo",
           "markdownDescription": "Path to the `emo` CLI, used by package-management commands (deps resolve/update/list, check, build, run)."
+        },
+        "emo.fmtPath": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Path to the `emo-fmt` formatter executable, used for document formatting (Format Document, Format on Save). Leave empty to use the bundled formatter or one found on `PATH`."
         },
         "emo.registry": {
           "type": "string",

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0
+
+- Document formatting through `emo-fmt`, the gofmt-style formatter for
+  Emo: *Format Document* and `editor.formatOnSave` format the buffer with
+  the author's line breaks kept and the indentation, spacing, and blank
+  lines settled; a file the formatter cannot parse is reported and left
+  untouched, and `package.emo` formats in the manifest profile. The
+  formatter resolves through `emo.fmtPath`, the extension's bundled copy
+  (staged by `scripts/install-server.sh`), or `PATH`.
+
 ## 0.2.4
 
 - Validate `package.emo` as a manifest instead of checking it as Emo

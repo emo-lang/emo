@@ -2,5 +2,7 @@ node_modules/
 out/
 server/emo-lsp
 server/emo-lsp.exe
+server/emo-fmt
+server/emo-fmt.exe
 server/registry/
 *.vsix

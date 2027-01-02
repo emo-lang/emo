@@ -1,3 +1,4 @@
+import { spawn, type ChildProcessWithoutNullStreams } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
@@ -45,6 +46,122 @@ function registryEndpoint(context: vscode.ExtensionContext): string | undefined 
   }
   const bundled = context.asAbsolutePath(path.join('server', 'registry'));
   return fs.existsSync(bundled) ? bundled : undefined;
+}
+
+// ---------------------------------------------------------------------------
+// Formatting with emo-fmt
+// ---------------------------------------------------------------------------
+
+function fmtExecutableName(): string {
+  return process.platform === 'win32' ? 'emo-fmt.exe' : 'emo-fmt';
+}
+
+/** Locate `emo-fmt`: the configured path, the bundled copy, then PATH. */
+function resolveFmtPath(context: vscode.ExtensionContext): string {
+  const configured = vscode.workspace.getConfiguration('emo').get<string>('fmtPath');
+  if (configured && configured.trim() !== '') {
+    return configured.trim();
+  }
+  const bundled = context.asAbsolutePath(path.join('server', fmtExecutableName()));
+  if (fs.existsSync(bundled)) {
+    return bundled;
+  }
+  return fmtExecutableName();
+}
+
+// The document's text rides standard input — the formatter reads the buffer,
+// not the file, so unsaved changes format too. A file named `package.emo`
+// formats in the manifest profile, the one the compiler reads manifests in.
+// `emo-fmt` prints the formatted source on stdout (exit 0) or a diagnostic
+// naming the file, line, and column on stderr (exit 2), leaving the file
+// untouched either way.
+
+type FmtResult =
+  | { kind: 'ok'; text: string }
+  | { kind: 'parse'; message: string }
+  | { kind: 'missing' };
+
+function runFmt(
+  fmtPath: string,
+  name: string,
+  text: string,
+  isManifest: boolean,
+  token?: vscode.CancellationToken,
+): Promise<FmtResult> {
+  return new Promise((resolve) => {
+    // `--name` gives the diagnostics the document's own name; without it the
+    // formatter reports standard input.
+    const args = ['--name', name];
+    if (isManifest) {
+      args.push('--manifest');
+    }
+    let child: ChildProcessWithoutNullStreams;
+    try {
+      // The default stdio is three pipes, so stdout/stderr/stdin are non-null.
+      child = spawn(fmtPath, args);
+    } catch (e) {
+      output.appendLine(`[fmt] failed to start ${fmtPath}: ${String(e)}`);
+      resolve({ kind: 'missing' });
+      return;
+    }
+    let out = '';
+    let err = '';
+    child.stdout.on('data', (chunk: Buffer) => {
+      out += chunk.toString('utf8');
+    });
+    child.stderr.on('data', (chunk: Buffer) => {
+      err += chunk.toString('utf8');
+    });
+    child.on('error', (e) => {
+      output.appendLine(`[fmt] failed to start ${fmtPath}: ${String(e)}`);
+      resolve({ kind: 'missing' });
+    });
+    child.on('close', (code) => {
+      if (code === 0) {
+        resolve({ kind: 'ok', text: out });
+        return;
+      }
+      // The diagnostic names the file, line, and column, the compiler's own
+      // wording; nothing is written for the file either way.
+      output.appendLine(`[fmt] ${fmtPath} exited with ${code}: ${err.trim()}`);
+      resolve({ kind: 'parse', message: err.trim() });
+    });
+    token?.onCancellationRequested(() => child.kill());
+    child.stdin.end(text, 'utf8');
+  });
+}
+
+class EmoDocumentFormattingProvider implements vscode.DocumentFormattingEditProvider {
+  constructor(private readonly context: vscode.ExtensionContext) {}
+
+  async provideDocumentFormattingEdits(
+    document: vscode.TextDocument,
+    _options: vscode.FormattingOptions,
+    token: vscode.CancellationToken,
+  ): Promise<vscode.TextEdit[]> {
+    const fmtPath = resolveFmtPath(this.context);
+    const name = path.basename(document.fileName);
+    const result = await runFmt(fmtPath, name, document.getText(), name === 'package.emo', token);
+    if (result.kind === 'missing') {
+      void vscode.window.showErrorMessage(
+        'Emo: the emo-fmt formatter was not found. Build it ' +
+          '(`emo build -t c projects/emo-fmt/main.emo`), stage it into the ' +
+          'extension (`editors/vscode/scripts/install-server.sh`), install it ' +
+          'on your PATH, or set "emo.fmtPath".',
+      );
+      return [];
+    }
+    if (result.kind === 'parse') {
+      void vscode.window.showErrorMessage(`Emo: emo-fmt could not format this file — ${result.message}`);
+      return [];
+    }
+    const current = document.getText();
+    if (result.text === current) {
+      return [];
+    }
+    const full = new vscode.Range(document.positionAt(0), document.positionAt(current.length));
+    return [vscode.TextEdit.replace(full, result.text)];
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -428,6 +545,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   for (const [command, handler] of registrations) {
     context.subscriptions.push(vscode.commands.registerCommand(command, handler));
   }
+
+  // Formatting rides emo-fmt, not the server: the server advertises no
+  // formatting capability, and the whole document is the unit the formatter
+  // works on. "Format Document" and editor.formatOnSave both reach it.
+  context.subscriptions.push(
+    vscode.languages.registerDocumentFormattingEditProvider(
+      { language: 'emo' },
+      new EmoDocumentFormattingProvider(context),
+    ),
+  );
 
   context.subscriptions.push(
     vscode.workspace.onDidSaveTextDocument((doc) => {

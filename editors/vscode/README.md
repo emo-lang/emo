@@ -28,6 +28,13 @@ document symbols, semantic tokens, and package management.
   missing dependency to `package.emo`, and commands for
   `emo deps resolve` / `update` / `list`, `emo check`, `emo build`, and
   `emo run`.
+- **Formatting** — document formatting through `emo-fmt`, the gofmt-style
+  formatter for Emo: the author's line breaks stay where they were put, and
+  the indentation, spacing, and blank lines around them are settled. Reach
+  it through *Format Document* or `editor.formatOnSave`; the buffer is what
+  formats, so unsaved changes do too, a file the formatter cannot parse is
+  reported and left untouched, and `package.emo` formats in the manifest
+  profile.
 
 ## Requirements
 
@@ -42,14 +49,18 @@ Then either stage it into the extension:
 
 ```sh
 cd editors/vscode
-bash scripts/install-server.sh   # copies the binary and stdlib registry
+bash scripts/install-server.sh   # copies the binaries and stdlib registry
 ```
+
+The same script stages `emo-fmt`, the formatter *Format Document* uses
+(see `emo.fmtPath` below).
 
 or tell the extension where it is:
 
 ```jsonc
 {
   "emo.serverPath": "/path/to/emo-lsp",
+  "emo.fmtPath": "/path/to/emo-fmt",
   "emo.registry": "/path/to/emo/stdlib/registry"
 }
 ```
@@ -79,6 +90,7 @@ go-to-definition, diagnostics — with nothing else configured.
 | --- | --- | --- |
 | `emo.serverPath` | `""` | Path to the `emo-lsp` executable |
 | `emo.emoPath` | `"emo"` | Path to the `emo` CLI |
+| `emo.fmtPath` | `""` | Path to the `emo-fmt` formatter (bundled copy or `PATH` when empty) |
 | `emo.registry` | `""` | Registry endpoint (defaults to `EMO_REGISTRY`) |
 | `emo.trace.server` | `"off"` | LSP trace level |
 

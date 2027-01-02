@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Build the Emo language server and stage it inside the extension.
+# Build the Emo language server and the Emo formatter, and stage both
+# inside the extension.
 #
 #   editors/vscode/scripts/install-server.sh
 #
-# The extension looks for `server/emo-lsp` and `server/registry` next to
-# its package root. Run this before `vsce package`, or point
-# `emo.serverPath` / `emo.registry` at your own build.
+# The extension looks for `server/emo-lsp`, `server/emo-fmt`, and
+# `server/registry` next to its package root. Run this before
+# `vsce package`, or point `emo.serverPath` / `emo.fmtPath` /
+# `emo.registry` at your own builds.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")/.." && pwd)"       # editors/vscode
@@ -41,3 +43,17 @@ if [ -d "$repo/stdlib/registry" ]; then
 fi
 
 echo "installed $here/server/emo-lsp"
+
+# The formatter is an Emo project (projects/emo-fmt), built with the
+# compiler's own CLI; it is optional — a missing copy falls back to
+# `emo.fmtPath` or an `emo-fmt` on PATH.
+emo_bin="$repo/_build/default/src/emo_cli/emo.exe"
+if [ ! -x "$emo_bin" ]; then
+  echo "building emo (the compiler CLI) in $repo ..."
+  (cd "$repo" && dune build src/emo_cli/emo.exe)
+fi
+echo "building emo-fmt in $repo/projects/emo-fmt ..."
+rm -f "$here/server/emo-fmt"
+(cd "$repo/projects/emo-fmt" && "$emo_bin" build -t c main.emo -o "$here/server/emo-fmt")
+chmod u+w,+x "$here/server/emo-fmt"
+echo "installed $here/server/emo-fmt"
