@@ -148,6 +148,10 @@ def sample_value(name, typ, depth=0):
         return ("'a'", None)
     if t == "Bytes":
         return ('"hello".to_bytes()', None)
+    if t == "R":
+        return ("R.ok", None)
+    if t == "P":
+        return ("P.none", None)
     if t == "Pid":
         return ("self_pid()", None)
     if t.startswith("Array[") and t.endswith("]") and depth < 3:
@@ -202,7 +206,7 @@ def sample_value(name, typ, depth=0):
                 return ("%s { return %s }" % (head, r_expr), r_comment)
         return (pname, "// %s: %s (provide a callback)" % (pname, t))
 
-    if re.match(r"^[A-Z]$", t):
+    if re.match(r"^[A-Z]$", t) and t not in ("R", "P"):
         return (("1" if depth > 0 else '"example"'), None)
     return (pname, "// %s: %s" % (pname, t))
 
@@ -266,7 +270,8 @@ def method_call_usage(owner_type, m):
 
 
 def function_usage(call_target, f):
-    call, comments = call_expr(call_target, f["params"])
+    target = f.get("call_target") or call_target
+    call, comments = call_expr(target, f["params"])
     rt = f.get("result_tuple")
     ret = f.get("return_type", "Void")
     lines = []
@@ -283,7 +288,7 @@ def function_usage(call_target, f):
     else:
         lines.append("const result = " + call)
     body = "\n".join(lines)
-    imp = f.get("import_name") or (call_target.split(".")[0] if call_target else None)
+    imp = None if f.get("no_import") else (f.get("import_name") or (call_target.split(".")[0] if call_target else None))
     if imp and not f.get("is_builtin"):
         return 'import "%s"\n\n%s' % (imp, body)
     return body

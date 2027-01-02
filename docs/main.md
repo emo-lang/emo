@@ -127,7 +127,10 @@ compiler-checked API reference:
   standard-library packages with parameter types, return types, field
   types, usage examples, and source-line links. Core built-in functions,
   built-in types and methods, and the `emo` runtime namespace live at
-  <https://docs.emo-lang.cn/api/core/>. Signatures are extracted from the
+  <https://docs.emo-lang.cn/api/core/>. Reusable packages and project module
+  trees under `projects/` are documented separately under
+  <https://docs.emo-lang.cn/projects/> (Chinese:
+  <https://docs.emo-lang.cn/zh/projects/>). Signatures are extracted from the
   compiler AST and checked by `Emo_check` when the site is built
   (`just docs-site`), with integrity and snippet checks in
   `just api-docs-check`.

@@ -35,6 +35,8 @@ sys.path.insert(0, os.path.join(ROOT, "devtools"))
 
 import api_model
 import api_pages
+import project_api_model
+import project_api_pages
 
 PAGES = [
     {
@@ -132,6 +134,7 @@ L10N = {
             ("home", "/", "Overview"),
             ("intro", "/intro/", "Language"),
             ("api", "/api/", "API Reference"),
+            ("projects", "/projects/", "Projects API"),
             ("stdlib", "/stdlib/", "Stdlib Guide"),
             ("emo-ui", "/guides/emo-ui/intro", "EmoUI"),
         ],
@@ -139,6 +142,7 @@ L10N = {
             ("intro", "/intro/", "Language reference"),
             ("lang", "/lang/", "Core types guide"),
             ("api", "/api/", "API Reference"),
+            ("projects", "/projects/", "Project API"),
             ("stdlib", "/stdlib/", "Stdlib guides"),
             ("tour", "/guides/tour/", "Language tour"),
             ("emo-ui", "/guides/emo-ui/intro", "EmoUI guide"),
@@ -154,6 +158,7 @@ L10N = {
             ("home", "/zh/", "概览"),
             ("intro", "/zh/intro/", "语言"),
             ("api", "/zh/api/", "API 参考"),
+            ("projects", "/zh/projects/", "项目 API"),
             ("stdlib", "/zh/stdlib/", "标准库指南"),
             ("emo-ui", "/zh/guides/emo-ui/intro", "EmoUI"),
         ],
@@ -161,6 +166,7 @@ L10N = {
             ("intro", "/zh/intro/", "语言参考"),
             ("lang", "/zh/lang/", "核心类型指南"),
             ("api", "/zh/api/", "API 参考"),
+            ("projects", "/zh/projects/", "项目 API 参考"),
             ("stdlib", "/zh/stdlib/", "标准库指南"),
             ("tour", "/zh/guides/tour/", "语言导览"),
             ("emo-ui", "/zh/guides/emo-ui/intro", "EmoUI 指南"),
@@ -1066,6 +1072,69 @@ def build_all_pages(model, data, args, links):
     return pages
 
 
+def build_project_pages(project_model, args, links):
+    pages = []
+    for lang in ("en", "zh-CN"):
+        is_zh = lang == "zh-CN"
+        idx_body, idx_side = project_api_pages.render_projects_index(project_model, lang)
+        pages.append({
+            "id": "projects-index",
+            "out": "projects/index.html" if not is_zh else "zh/projects/index.html",
+            "lang": lang,
+            "nav_id": "projects",
+            "api_page": True,
+            "project_page": True,
+            "main_class": "content api-content",
+            "body_html": idx_body,
+            "sidebar_html": idx_side,
+            "title": "Project API Reference — Emo" if not is_zh else "项目 API 参考文档 — Emo",
+            "description": "API reference for reusable packages and module trees under projects/ in Emo." if not is_zh else "projects/ 目录下可复用包与模块树的 Emo API 参考文档。",
+            "switch_href": "/zh/projects/" if not is_zh else "/projects/",
+            "source_href": "%s/tree/%s/projects" % (args.repo.rstrip("/"), args.branch),
+            "source_label": "项目源码" if is_zh else "projects source",
+            "verified": (
+                "签名从编译器 AST 提取并经 Emo_check 检查；demo/corpus/golden/probe 测试工程不计入公开 API。" if is_zh else
+                "Signatures extracted from the compiler AST and checked by Emo_check; test-only demo, corpus, golden, and probe packages are excluded."
+            ),
+            "links": links,
+        })
+        for p in project_model["projects"]:
+            pid = p["id"]
+            body_html, side_html = project_api_pages.render_project(project_model, p, args.stdlib_model, args.repo, args.branch, lang)
+            c = p["counts"]
+            pages.append({
+                "id": "project-" + pid,
+                "out": ("projects/%s/index.html" % pid) if not is_zh else ("zh/projects/%s/index.html" % pid),
+                "lang": lang,
+                "nav_id": "projects",
+                "api_page": True,
+                "project_page": True,
+                "main_class": "content api-content",
+                "body_html": body_html,
+                "sidebar_html": side_html,
+                "title": ("%s project API — Emo" % pid) if not is_zh else ("%s 项目 API — Emo" % pid),
+                "description": api_pages.plain_summary(p.get("summary_en") or pid, 160),
+                "switch_href": ("/zh/projects/%s/" % pid) if not is_zh else ("/projects/%s/" % pid),
+                "source_href": "%s/tree/%s/%s" % (args.repo.rstrip("/"), args.branch, p["project_dir"]),
+                "source_label": "项目源码" if is_zh else "project source",
+                "verified": (
+                    "本页 %d 个公开分组、%d 个模块、%d 个函数/方法签名均经编译器提取与 Emo_check 检查。" % (c["sections"], c["modules"], c["functions"] + c["methods"])
+                    if is_zh else
+                    "Signatures for %d public groups across %d modules (%d functions/methods) extracted from the compiler AST and checked by Emo_check." % (c["sections"], c["modules"], c["functions"] + c["methods"])
+                ),
+                "links": links,
+            })
+    return pages
+
+
+def make_search_js(entries, public_path):
+    js = "window.EMO_API_INDEX=" + json.dumps(
+        entries, ensure_ascii=False, separators=(",", ":")
+    ).replace("</", "<\\/") + ";\n"
+    src = public_path + "?v=" + hashlib.sha256(js.encode("utf-8")).hexdigest()[:12]
+    return js, src
+
+
 def main():
     ap = argparse.ArgumentParser(description="Build the Emo documentation site.")
     ap.add_argument("--out", default=os.path.join(ROOT, "_build", "docs-site"))
@@ -1073,6 +1142,7 @@ def main():
     ap.add_argument("--branch", default="develop")
     ap.add_argument("--extractor", default=None, help="path to a prebuilt extract_api executable")
     ap.add_argument("--api-data", default=None, help="read pre-extracted API JSON from a file instead of running the extractor")
+    ap.add_argument("--project-api-data", default=None, help="read pre-extracted project API JSON from a file")
     ap.add_argument("--registry", default="stdlib/registry", help="stdlib registry root passed to the extractor")
     args = ap.parse_args()
 
@@ -1085,15 +1155,26 @@ def main():
     else:
         data = api_model.run_extractor(ROOT, args.extractor, args.registry)
 
+    plan = project_api_model.build_project_plan(ROOT)
+    if args.project_api_data:
+        with open(args.project_api_data, encoding="utf-8") as f:
+            pdata = json.load(f)
+    else:
+        pdata = project_api_model.run_project_extractor(ROOT, plan, extractor_exe=args.extractor)
+
     model = api_model.build_model(data, ROOT)
+    args.stdlib_model = model
+    project_model = project_api_model.build_project_model(pdata, plan, ROOT, model)
     links = build_doc_links_map()
-    index_js = "window.EMO_API_INDEX=" + json.dumps(
-        api_pages.build_search_index(model), ensure_ascii=False, separators=(",", ":")
-    ).replace("</", "<\\/") + ";\n"
-    search_js_src = "/api/search-index.js?v=" + hashlib.sha256(index_js.encode("utf-8")).hexdigest()[:12]
-    pages = build_all_pages(model, data, args, links)
+    index_js, search_js_src = make_search_js(api_pages.build_search_index(model), "/api/search-index.js")
+    project_index_js, project_search_js_src = make_search_js(
+        project_api_pages.build_project_search_index(project_model), "/projects/search-index.js"
+    )
+    pages = build_all_pages(model, data, args, links) + build_project_pages(project_model, args, links)
     for p in pages:
-        if p.get("api_page"):
+        if p.get("project_page"):
+            p["search_js_src"] = project_search_js_src
+        elif p.get("api_page"):
             p["search_js_src"] = search_js_src
 
     out = os.path.abspath(args.out)
@@ -1131,6 +1212,12 @@ def main():
     os.makedirs(os.path.dirname(search_js_path), exist_ok=True)
     with open(search_js_path, "w", encoding="utf-8") as f:
         f.write(index_js)
+    built += 1
+
+    project_search_js_path = os.path.join(out, "projects", "search-index.js")
+    os.makedirs(os.path.dirname(project_search_js_path), exist_ok=True)
+    with open(project_search_js_path, "w", encoding="utf-8") as f:
+        f.write(project_index_js)
     built += 1
 
     logo = os.path.join(ROOT, "public", "assets", "logo.png")

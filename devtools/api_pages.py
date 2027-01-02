@@ -260,6 +260,8 @@ html:has(.api-content) { scroll-behavior: auto; }
 .api-card pre { margin: 0.45rem 0 0.2rem; }
 .api-subtle-block { border-left: 2px solid var(--line); padding-left: 0.9rem; margin: 0.9rem 0; }
 .api-methods-heading { margin: 1.3rem 0 0.4rem; font-size: 0.95rem; font-weight: 600; color: var(--dim); }
+.api-cat-heading { margin: 1.35rem 0 0.5rem; font-size: 1.08rem; font-weight: 600; }
+.api-dep-links a { margin-right: 0.35rem; }
 .api-kind-group { margin-bottom: 1.8rem; }
 .api-kind-group > h3 { scroll-margin-top: calc(var(--navbar-h) + 0.8rem); }
 .api-type-block { margin-bottom: 1.5rem; }
@@ -818,7 +820,7 @@ def type_card(trow, type_map, refs, repo, branch, file, pkg, lang):
         out.append("</tbody></table>")
         first = trow["members"][0]["name"]
         access = "%s.%s" % (qfor_member, first)
-        code = ('import "%s"\n\n' % pkg["name"] if pkg else "") + "const value = " + access
+        code = trow.get("enum_usage") or (('import "%s"\n\n' % pkg["name"] if pkg else "") + "const value = " + access)
         out.append('<div class="api-usage"><div class="api-usage-title">%s</div>%s</div>' % (t(lang)["usage"], code_block(code)))
 
     # Constructor block for stdlib struct/class types.
@@ -1239,6 +1241,10 @@ def render_api_index(model, lang):
             html.escape(tr["search_placeholder"], quote=True), tr["search_placeholder"]
         ),
         '<p class="api-hint">%s</p><div class="api-search-results"></div>' % tr["search_hint"],
+        '<p><a href="%s">%s</a></p>' % (
+            api_prefix(lang) + "/projects/",
+            "项目 API（projects/）→" if zh else "Project API reference under projects/ →",
+        ),
         "</div>",
         '<h2 id="core-api">%s</h2><div class="api-grid">' % tr["core_api"],
     ]

@@ -104,7 +104,9 @@ Markdown 页面有两个阅读通道，另外还有第三个通道渲染经编�
   <https://docs.emo-lang.cn/api/>）覆盖全部 43 个标准库包的公开函数、
   方法、struct、class、interface 和 enum，给出参数类型、返回值类型、
   字段类型、用法示例和精确到行的源码链接。内建函数、核心类型方法与内置
-  `emo` 命名空间在 <https://docs.emo-lang.cn/zh/api/core/>。站点构建时
+  `emo` 命名空间在 <https://docs.emo-lang.cn/zh/api/core/>。`projects/` 目录下的
+  可复用包与项目模块树的 API 单独放在 <https://docs.emo-lang.cn/zh/projects/>
+  （英文：<https://docs.emo-lang.cn/projects/>）。站点构建时
   （`just docs-site`）签名直接从编译器 AST 提取并经 `Emo_check` 检查；
   `just api-docs-check` 校验示例与全站链接。
 

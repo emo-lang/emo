@@ -28,6 +28,7 @@ type pkg_info = {
 
 type unit_info = {
   pkg : pkg_info;
+  section : string;
   file : string;
   rel_dirs : string list;
   module_path : string list;
@@ -45,7 +46,14 @@ let short_name name =
   | None -> name
   | Some i -> String.sub name (i + 1) (String.length name - i - 1)
 
-let walk_package_files root short =
+let test_or_example rel_dirs stem =
+  List.exists (fun d -> d = "test" || d = "examples" || d = "testdata") rel_dirs
+  || stem = "test"
+  ||
+  let n = String.length stem in
+  n > 5 && String.sub stem (n - 5) 5 = "_test"
+
+let walk_package_files ?(project_mode = false) root short =
   let body_stem =
     if Sys.file_exists (Filename.concat root "main.emo") then "main" else short
   in
@@ -60,14 +68,50 @@ let walk_package_files root short =
            else if Filename.check_suffix name ".emo" && name <> "package.emo"
            then
              let stem = Filename.remove_extension name in
-             let is_root = rel_dirs = [] && stem = body_stem in
-             let module_path =
-               if is_root then [ short ] else short :: (rel_dirs @ [ stem ])
-             in
-             let internal = List.exists (String.equal "internal") rel_dirs in
-             let in_units = short <> "wasm" || is_root || internal in
-             let public = (not internal) && (short <> "wasm" || is_root) in
-             (fs_path, rel_dirs, module_path, is_root, in_units, public) :: acc
+             if project_mode && test_or_example rel_dirs stem then acc
+             else
+               let is_root = rel_dirs = [] && stem = body_stem in
+               let module_path =
+                 if is_root then [ short ] else short :: (rel_dirs @ [ stem ])
+               in
+               let internal = List.exists (String.equal "internal") rel_dirs in
+               let in_units =
+                 project_mode || short <> "wasm" || is_root || internal
+               in
+               let public =
+                 (not internal) && (project_mode || short <> "wasm" || is_root)
+               in
+               (fs_path, rel_dirs, module_path, is_root, in_units, public)
+               :: acc
+           else acc)
+         []
+    |> List.sort (fun (a, _, _, _, _, _) (b, _, _, _, _, _) ->
+        String.compare a b)
+  in
+  walk [] root
+
+let walk_root_project_files root =
+  let rec walk rel_dirs fs_dir =
+    list_dir fs_dir
+    |> List.fold_left
+         (fun acc name ->
+           let fs_path = Filename.concat fs_dir name in
+           if is_dir fs_path then
+             if Sys.file_exists (Filename.concat fs_path "package.emo") then acc
+             else walk (rel_dirs @ [ name ]) fs_path @ acc
+           else if Filename.check_suffix name ".emo" && name <> "package.emo"
+           then
+             let stem = Filename.remove_extension name in
+             if test_or_example rel_dirs stem then acc
+             else
+               let module_path =
+                 if rel_dirs = [] && stem = "main" then [ "main" ]
+                 else rel_dirs @ [ stem ]
+               in
+               let is_root = rel_dirs = [] && stem = "main" in
+               let internal = List.exists (String.equal "internal") rel_dirs in
+               (fs_path, rel_dirs, module_path, is_root, true, not internal)
+               :: acc
            else acc)
          []
     |> List.sort (fun (a, _, _, _, _, _) (b, _, _, _, _, _) ->
@@ -130,6 +174,7 @@ let load_units pkgs =
              in
              {
                pkg;
+               section = pkg.short;
                file;
                rel_dirs;
                module_path;
@@ -725,11 +770,8 @@ let diag_json (d : Emo_support.Diagnostic.t) =
       ("line", `Int d.span.line);
     ]
 
-let () =
-  if Array.length Sys.argv <> 2 then (
-    Printf.eprintf "usage: extract_api <registry-root>\n";
-    exit 2);
-  let pkgs = discover_packages Sys.argv.(1) in
+let run_registry registry_root =
+  let pkgs = discover_packages registry_root in
   let all_units = load_units pkgs in
   let unit_list = List.filter (fun (u : unit_info) -> u.in_units) all_units in
   let units =
@@ -836,3 +878,214 @@ let () =
   in
   Yojson.Safe.pretty_to_channel stdout out;
   output_char stdout '\n'
+
+let json_string_list j =
+  match j with `List xs -> List.map Yojson.Safe.Util.to_string xs | _ -> []
+
+let load_plan_mount section_fallback (j : Yojson.Safe.t) =
+  let open Yojson.Safe.Util in
+  let dir = j |> member "dir" |> to_string in
+  let short = j |> member "short" |> to_string in
+  let manifest_path = Filename.concat dir "package.emo" in
+  let m =
+    Pkg.parse_manifest ~file:manifest_path ~source:(read_file manifest_path)
+  in
+  let pkg =
+    { short; manifest = m; dir; version = Pkg.Version.to_string m.Pkg.version }
+  in
+  let root_project = j |> member "root_project" |> to_bool in
+  let public_section = j |> member "public_section" |> to_bool in
+  let section =
+    match j |> member "section" with `String s -> s | _ -> section_fallback
+  in
+  let files =
+    if root_project then walk_root_project_files dir
+    else walk_package_files ~project_mode:true dir short
+  in
+  let units =
+    List.map
+      (fun (file, rel_dirs, module_path, is_root, in_units, public) ->
+        let source = read_file file in
+        let items, parse_diags =
+          Emo_parser.parse_program_with_diagnostics ~file ~source
+        in
+        {
+          pkg;
+          section;
+          file;
+          rel_dirs;
+          module_path;
+          is_root;
+          in_units;
+          public = public && public_section;
+          source;
+          lines = Array.of_list (String.split_on_char '\n' source);
+          items;
+          parse_diags;
+        })
+      files
+  in
+  let alias =
+    if (not root_project) && Sys.file_exists (Filename.concat dir "main.emo")
+    then Some ([ short; "main" ], [ short ])
+    else None
+  in
+  (units, alias)
+
+let dedup_units units =
+  let seen = Hashtbl.create 256 in
+  List.filter
+    (fun (u : unit_info) ->
+      if Hashtbl.mem seen u.file then false
+      else (
+        Hashtbl.replace seen u.file ();
+        true))
+    units
+
+let dedup_errors diags =
+  let seen = Hashtbl.create 128 in
+  List.filter
+    (fun (d : Emo_support.Diagnostic.t) ->
+      let key =
+        Printf.sprintf "%s\x00%s\x00%d\x00%s"
+          (match d.code with Some c -> c | None -> "")
+          d.span.file d.span.line d.message
+      in
+      if Hashtbl.mem seen key then false
+      else (
+        Hashtbl.replace seen key ();
+        true))
+    diags
+
+let run_plan plan_path =
+  let plan_json = Yojson.Safe.from_string (read_file plan_path) in
+  let open Yojson.Safe.Util in
+  let projects =
+    plan_json |> member "clusters" |> to_list
+    |> List.map (fun (c : Yojson.Safe.t) ->
+        let id = c |> member "id" |> to_string in
+        let mount_results =
+          c |> member "mounts" |> to_list |> List.map (load_plan_mount "")
+        in
+        let all_units = dedup_units (List.concat_map fst mount_results) in
+        let unit_list =
+          List.filter (fun (u : unit_info) -> u.in_units) all_units
+        in
+        let units =
+          List.map (fun (u : unit_info) -> (u.module_path, u.items)) unit_list
+        in
+        let aliases = List.filter_map snd mount_results in
+        let module_paths =
+          List.sort_uniq compare
+            (List.map (fun (u : unit_info) -> u.module_path) unit_list
+            @ List.map fst aliases)
+        in
+        let packages =
+          c |> member "packages" |> to_list |> List.map json_string_list
+        in
+        let package_deps =
+          c |> member "package_deps" |> to_list
+          |> List.map (fun (p : Yojson.Safe.t) ->
+              ( p |> member "path" |> json_string_list,
+                p |> member "deps" |> json_string_list ))
+        in
+        let program, pre_diags =
+          Check.preregister_types ~packages ~package_deps ~aliases ~units
+        in
+        let types_by_file = Hashtbl.create 256 in
+        let check_diags = ref [] in
+        List.iter
+          (fun (u : unit_info) ->
+            let targets = u.pkg.manifest.Pkg.targets in
+            let target =
+              if List.mem "c" targets then "c" else List.hd targets
+            in
+            let diags, _, _, types =
+              Check.check_module_typed ~modules:module_paths ~packages
+                ~package_deps ~aliases ~current:u.module_path ~program ~target
+                u.items
+            in
+            Hashtbl.replace types_by_file u.file types;
+            check_diags := List.rev_append diags !check_diags)
+          unit_list;
+        let all_diags =
+          List.concat_map (fun (u : unit_info) -> u.parse_diags) all_units
+          @ pre_diags @ List.rev !check_diags
+        in
+        let errors =
+          dedup_errors
+            (List.filter
+               (fun (d : Emo_support.Diagnostic.t) ->
+                 d.severity = Emo_support.Severity.Error)
+               all_diags)
+        in
+        let types_for u =
+          match Hashtbl.find_opt types_by_file u.file with
+          | Some t -> t
+          | None -> Hashtbl.create 1
+        in
+        let sections =
+          c |> member "sections" |> to_list
+          |> List.map (fun (s : Yojson.Safe.t) ->
+              let key = s |> member "key" |> to_string in
+              let public_units =
+                List.filter
+                  (fun (u : unit_info) -> u.section = key && u.public)
+                  all_units
+              in
+              let modules =
+                `List
+                  (List.map
+                     (fun u -> module_json ~program ~types:(types_for u) u)
+                     public_units)
+              in
+              `Assoc
+                [
+                  ("key", str key);
+                  ("name", s |> member "name");
+                  ("version", s |> member "version");
+                  ("targets", s |> member "targets");
+                  ("deps", s |> member "deps");
+                  ("link", s |> member "link");
+                  ("pkg_config", s |> member "pkg_config");
+                  ("frameworks", s |> member "frameworks");
+                  ("dir", s |> member "dir");
+                  ("import_name", s |> member "import_name");
+                  ("is_root_project", s |> member "is_root_project");
+                  ("mount_short", s |> member "mount_short");
+                  ("modules", modules);
+                ])
+        in
+        `Assoc
+          [
+            ("id", str id);
+            ("project_dir", c |> member "project_dir");
+            ("sections", `List sections);
+            ("errors", `List (List.map diag_json errors));
+          ])
+  in
+  let all_errors =
+    List.concat_map
+      (fun j ->
+        match j with
+        | `Assoc fields -> (
+            match List.assoc_opt "errors" fields with
+            | Some (`List es) -> es
+            | _ -> [])
+        | _ -> [])
+      projects
+  in
+  let out =
+    `Assoc [ ("projects", `List projects); ("errors", `List all_errors) ]
+  in
+  Yojson.Safe.pretty_to_channel stdout out;
+  output_char stdout '\n'
+
+let () =
+  if Array.length Sys.argv = 3 && Sys.argv.(1) = "--plan" then
+    run_plan Sys.argv.(2)
+  else if Array.length Sys.argv = 2 then run_registry Sys.argv.(1)
+  else (
+    Printf.eprintf
+      "usage: extract_api <registry-root> | extract_api --plan <plan.json>\n";
+    exit 2)

@@ -564,18 +564,18 @@ lang-tour:
 PYTHON := env_var_or_default("PYTHON", "python3")
 
 # docs-site: render the full documentation site (tour, language and core
-# structure pages, prose stdlib guides, and the compiler-checked Web API
-# reference for all stdlib packages — each with its Chinese mirror) into
-# _build/docs-site. Extracts API types with dune + Emo_check; needs python3
-# with the `markdown` package (override PYTHON= to pick an interpreter).
+# structure pages, prose stdlib guides, the Web API reference for all stdlib
+# packages, and the /projects/ API reference for projects/ packages — each
+# with its Chinese mirror) into _build/docs-site. Extracts API types with
+# dune + Emo_check; needs python3 with `markdown` (PYTHON= overrides).
 #
 # docs-site: build the documentation site as static HTML
 docs-site:
     {{PYTHON}} devtools/build-docs-site.py
 
 # api-docs-check: compiler-backed API docs self-test — checks extraction,
-# core method coverage against checker arms, generated usage snippets with
-# `emo check`, and every internal link/anchor of the built site.
+# core method coverage, stdlib and project usage snippets via `emo check`,
+# and every internal link/anchor of the built site (incl. /projects/).
 #
 # api-docs-check: verify Web API docs and generated examples
 api-docs-check:
