@@ -765,7 +765,7 @@ def with_marks(m Array[Mark]) Axes
 
 `svg` 返回文档;写进文件是调用方的事——这个包在两个托管目标上都能跑，而文件 IO 只有原生目标可用。同一张图也能渲染成终端文本和一个 PNG 文件。
 
-目标：两个托管目标。带校验的 `Table` 之上有十四种数据集图表——关系型、分布型、类别型、矩阵型——外加对数刻度、固定域、图例、分面、主题，以及手搭的 mark。参考：[`docs/zh-CN/stdlib/plot.md`](stdlib/plot.md) · 指南：[`docs/zh-CN/plot-guide.md`](plot-guide.md) · 示例：`examples/plot_demo`。
+目标：两个托管目标。带校验的 `Table` 之上有十四种数据集图表——关系型、分布型、类别型、矩阵型——外加对数刻度、固定域、图例、分面、主题，以及手搭的 mark。参考：[`docs/zh-CN/stdlib/plot.md`](stdlib/plot.md) · 指南：[`docs/zh-CN/guide/plot-guide.md`](guide/plot-guide.md) · 示例：`examples/plot_demo`。
 
 ## canvas 包
 

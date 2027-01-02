@@ -138,7 +138,7 @@ Emo 通过 `foreign def` 与 C 互操作：`c` 后端经 C ABI 直接调用符�
   `httpd.serve` 到带进程自有状态、中间件与优雅关闭的 JSON API。
 - [`emosh-guide.md`](emosh-guide.md)——用 Emo 写的命令解释器 `emosh`：
   管道、重定向、展开与内建命令。
-- [`plot-guide.md`](plot-guide.md)——用 `plot` 包画图：完整公开 API 与示例。
+- [`guide/plot-guide.md`](guide/plot-guide.md)——用 `plot` 包画图：完整指南与参考（`emo man plot-guide`）。
 - [`playwright-guide.md`](playwright-guide.md)——从 Emo 驱动真实浏览器。
 - [`macro-guide.md`](macro-guide.md)——面向任务的宏走读：配方与错误表。
 - [`emo-testing-guide.md`](emo-testing-guide.md)——详细的测试指南：发现规则、

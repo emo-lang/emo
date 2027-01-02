@@ -1,9 +1,10 @@
 (* The manual: every page the binary carries, under the one door `emo man`.
-   Three shelves, each riding the binary as generated data — the same
+   Four shelves, each riding the binary as generated data — the same
    route the stdlib sources take (T24.2), so an installed emo reads its
    own manual with nothing beside it:
 
      docs/stdlib.md, docs/stdlib/    Man_data    a package's reference page
+     docs/guide/                     Guide_data  a task guide beside the reference
      docs/intro/                    Docs_data   the language's introduction
      docs/lang/                     Lang_data   a core structure
 
@@ -15,6 +16,7 @@
 
 type kind =
   | Package (* the bundled standard library, the overview among them *)
+  | Guide (* a task guide beside the library's reference pages *)
   | Introduction (* the language's introduction pages *)
   | Structure (* the language's core structures *)
 
@@ -30,6 +32,11 @@ let packages =
   List.map
     (fun (name, markdown) -> { kind = Package; name; markdown })
     Man_data.pages
+
+let guides =
+  List.map
+    (fun (name, markdown) -> { kind = Guide; name; markdown })
+    Guide_data.pages
 
 let introductions =
   List.map
@@ -49,7 +56,7 @@ let structures =
    leave `find` answering by the table's order, so the table refuses to
    hold both. *)
 let pages : page list =
-  let all = packages @ introductions @ structures in
+  let all = packages @ guides @ introductions @ structures in
   let seen = Hashtbl.create 64 in
   List.iter
     (fun page ->
@@ -70,6 +77,7 @@ let find (name : string) : page option =
 let zh_markdown (item : page) : string option =
   match item.kind with
   | Package -> List.assoc_opt item.name Man_data.zh_pages
+  | Guide -> List.assoc_opt item.name Guide_data.zh_pages
   | Introduction -> List.assoc_opt item.name Docs_data.zh_pages
   | Structure -> List.assoc_opt item.name Lang_data.zh_pages
 
@@ -603,6 +611,7 @@ let structure_summary (name : string) (markdown : string) : string =
 let summary (page : page) : string =
   match page.kind with
   | Package -> package_summary page.name
+  | Guide -> first_sentence page.markdown
   | Introduction -> introduction_summary page.markdown
   | Structure -> structure_summary page.name page.markdown
 
@@ -644,7 +653,7 @@ let summary_for ~(zh : bool) (page : page) : string =
   else
     match page.kind with
     | Introduction -> introduction_summary page.markdown
-    | Package | Structure -> first_sentence_zh page.markdown
+    | Package | Guide | Structure -> first_sentence_zh page.markdown
 
 let targets_of name =
   match List.find_opt (fun (n, _, _) -> n = name) (overview_rows ()) with
@@ -659,7 +668,7 @@ let listing_text ?(zh = false) (page : page) : string =
       let targets = targets_of page.name in
       let s = summary_for ~zh page in
       if targets = "" then s else s ^ " (" ^ targets ^ ")"
-  | Introduction | Structure -> summary_for ~zh page
+  | Guide | Introduction | Structure -> summary_for ~zh page
 
 (* ---- the pages ---- *)
 
@@ -682,7 +691,7 @@ let header ~(title : string) ~(section : int) ~(center : string) =
 (* A page's section number and running title say which shelf it sits on,
    the way man's own sections do: 3 is the library's, 7 the language's. *)
 let man_section = function
-  | Package -> (3, "Emo Standard Library")
+  | Package | Guide -> (3, "Emo Standard Library")
   | Introduction | Structure -> (7, "Emo Language")
 
 let page ~(kind : kind) ~(name : string) ~(summary : string)
@@ -728,7 +737,7 @@ let synopsis (page : page) : string list =
             Printf.sprintf "import \"%s\"" page.name;
           ]
       | None -> [])
-  | Package | Introduction | Structure -> []
+  | Package | Guide | Introduction | Structure -> []
 
 let see_also (page : page) : string list =
   match page.kind with
@@ -741,7 +750,7 @@ let see_also (page : page) : string list =
         "emo man — list the pages";
         "emo man stdlib — the standard library's overview";
       ]
-  | Introduction | Structure -> [ "emo man — list the pages" ]
+  | Guide | Introduction | Structure -> [ "emo man — list the pages" ]
 
 (* The page laid out for a terminal. *)
 let page_text ?(zh = false) (item : page) : string =
@@ -754,6 +763,7 @@ let page_text ?(zh = false) (item : page) : string =
 
 let shelf_title = function
   | Package -> "STANDARD LIBRARY"
+  | Guide -> "GUIDES"
   | Introduction -> "INTRODUCTION"
   | Structure -> "CORE STRUCTURES"
 
@@ -805,17 +815,18 @@ let list_page ?(zh = false) () =
        [
          (if zh then
             "本列表列出编译器内嵌的手册页及其 docs/zh-CN 中文译文摘要。页名与英文手册完全一致（区分大小写）。加 --cn \
-             并给页名（如 emo man plot_guide --cn）时，中文页面在终端上按 man 页排版，在管道中原样输出中文 \
+             并给页名（如 emo man plot-guide --cn）时，中文页面在终端上按 man 页排版，在管道中原样输出中文 \
              Markdown；某页没有中文译文时报错退出 65，不静默回退英文。"
           else
-            "The binary carries its own manual on three shelves: a reference \
-             page for every package of the bundled standard library, the \
-             language's introduction pages, and one page for each of its core \
-             structures. Without one, the pages it carries are listed; with \
-             one, that page is laid out for a terminal, and a piped run prints \
-             it as the markdown it is written in. `--cn` reads a page's \
-             Chinese mirror from docs/zh-CN the same way, or lists pages with \
-             Chinese summaries.");
+            "The binary carries its own manual on four shelves: a reference \
+             page for every package of the bundled standard library, the task \
+             guides that walk the library's packages, the language's \
+             introduction pages, and one page for each of its core structures. \
+             Without one, the pages it carries are listed; with one, that page \
+             is laid out for a terminal, and a piped run prints it as the \
+             markdown it is written in. `--cn` reads a page's Chinese mirror \
+             from docs/zh-CN the same way, or lists pages with Chinese \
+             summaries.");
        ]);
   emit b "";
   List.iter (emit b)
@@ -839,6 +850,7 @@ let list_page ?(zh = false) () =
     [
       ( shelf_title Package,
         List.sort (fun a b -> String.compare a.name b.name) packages );
+      (shelf_title Guide, guides);
       (shelf_title Introduction, introductions);
       (shelf_title Structure, structures);
     ];

@@ -1,6 +1,6 @@
 # `plot` 指南（完整手册页）
 
-Emo `plot` 包的完整指南与参考，覆盖数组 `Canvas` 画图、不可变 `Figure` 与 `Axes` 值图、`Table` 驱动的统计图与分面、底层 mark、主题，以及 SVG、终端和 PNG 输出。本文件的英文源文件 `docs/stdlib/plot_guide.md` 是 `emo man plot_guide` 提供的内容，而本中文译文就是 `emo man plot_guide --cn` 提供的内容（管道输出原样打印对应源文件字节，终端上排版成 man 页）；`emo man plot --cn` 是精简包参考页的中文版。
+Emo `plot` 包的完整指南与参考，覆盖数组 `Canvas` 画图、不可变 `Figure` 与 `Axes` 值图、`Table` 驱动的统计图与分面、底层 mark、主题，以及 SVG、终端和 PNG 输出。本页的英文源文件是 `docs/guide/plot-guide.md`，即 `emo man plot-guide` 提供的内容；本中文译文（`docs/zh-CN/guide/plot-guide.md`）就是 `emo man plot-guide --cn` 提供的内容（管道输出原样打印对应源文件字节，终端上排版成 man 页）；`emo man plot --cn` 是精简包参考页的中文版。
 
 ## 能力范围与保证
 
@@ -239,6 +239,13 @@ def clear() Canvas
 - `clear_panel()` 用新建的默认 `axes()` 替换当前面板（重置其轴标签、比例尺、域、标题、`grid` 开关和图例开关），把该面板的调色板循环归零，并让指向它的句柄失效。其他面板不受影响。
 - `clear()` 以当前的 `grid_rows` 和 `grid_cols` 调 `subplots`（重建所有全新面板，保留 `share_mode` 和 `use_shared_legend`），清空图题，并让所有句柄失效。
 
+要把数据集图放进某个格位，先用它的 `*_axes` 形式建出 `Axes`，再交给 `set_axes`：
+
+```emo
+c.select(0, 1)
+c.set_axes(plot.stat.scatter_axes(meals, plot.channels().x("bill").y("tip").color("day")))
+```
+
 ### `Canvas` 的低层内部方法
 
 样式句柄会直接调用 `Canvas` 上的一组记账方法。按 Emo 的结构化可见性规则它们是公开的，但普通画图代码不应调用：`cur_axes()`（当前 `Axes`）、`set_cur_axes(ax)`（替换当前面板槽位）、`store_mark(m)`（追加一条 mark 并返回新整数 id）、`get_mark(id)` 和 `put_mark(id, m)`（按 id 读或替换 mark，id 未知或已清除时 raise）、`next_cycle()`（读并推进当前面板调色板计数）以及 `drop_current_locations()`（清除当前面板的句柄定位）。句柄方法每次调用都按 id 查表，不跨 `clear`/`set_axes` 持有数组下标。
@@ -415,6 +422,14 @@ def with_title(s String) Axes
 - `Domain.fixed`（由 `with_x_domain`/`with_y_domain` 设置）原样携带调用者的两端，在渲染时检查 `lo < hi`（否则 raise），刻度落在固定两端内。
 - 线性轴刻度用 `scale.ticks(lo, hi, 5)`。数字刻度标签经 `tick_text(x)`：等于自身向下取整的值不带 `.0` 打印（如 `"2"`），其余用浮点 `to_string()`。
 
+固定域原样携带调用者给的两端，并把落在矩形外的数据裁掉——越界的数据不再洒到邻近面板或标签上：
+
+```emo
+const fixed_ax = plot.axes().with_x_label("Year").with_y_label("Revenue").with_y_domain(40.0, 80.0).with_marks([
+  plot.mark.line([2020.0, 2021.0, 2022.0, 2023.0], [42.0, 51.0, 47.0, 62.0])
+])
+```
+
 ### 像素空间裁剪
 
 mark 的数据几何绝不画出面板的绘图矩形。裁剪在数据到像素映射（`DrawContext.px` 和 `py`）之后在像素空间进行，实现在 `internal/clip.emo`，每个内置 mark 都调用它：
@@ -493,6 +508,24 @@ def diverging() Colormap
 
 `marks.length() == 0` 的 `Axes` 是空白格：`render` 完全跳过它的网格、边框、刻度和标签绘制，也不让它进入共享域并集。`Share.all` 按轴、在同一坐标族内对非空白面板的已解析域取并集——固定域原样钉在自己的面板上，类别面板与类别面板取并集，连续面板与连续面板取并集——每个面板画在自己这族的并集上；`Share.none` 保留各面板自己的域。矩阵数据集图会在生成的图上设置 `Share.none`。
 
+手搭的网格自己组装 axes、交给图：
+
+```emo
+const quarters = ["Q1", "Q2", "Q3", "Q4"]
+const units_ax = plot.axes().with_x_label("Quarter").with_y_label("Units").with_marks([plot.mark.bar(quarters, [20.0, 28.0, 26.0, 34.0])])
+const revenue_ax = plot.axes().with_x_label("Quarter").with_y_label("Revenue").with_marks([plot.mark.bar(quarters, [180.0, 220.0, 190.0, 260.0])])
+const costs_ax = plot.axes().with_x_label("Quarter").with_y_label("Costs").with_marks([plot.mark.bar(quarters, [120.0, 160.0, 140.0, 190.0])])
+
+plot.svg(plot.figure().with_title("Quarterly review").with_grid(2, 2).with_axes([units_ax, revenue_ax, costs_ax]))
+```
+
+每种数据集图也都有单面板的 `*_axes` 形态、只回答 `Axes`——同样的表、同样的通道，回答一个 axes 而不是一张图——正适合放进网格格位：
+
+```emo
+const ax = plot.scatter_axes(meals, { "x": "bill", "y": "tip", "color": "day" }).with_title("Weekend bills")
+plot.svg(plot.figure().with_axes([ax]))
+```
+
 ## 表与缺失数字
 
 `Table` 是包内最小的列表——刻意不做成 data-frame。数值列与类别列分开存放，共享同一个行数 `rows Int64`：
@@ -526,6 +559,24 @@ def build() Table
 ```
 
 `build()` 复制显式 presence 数组，给没有显式 presence 的数值列补上全在场数组，再交给 `table_missing` 做全部校验与 raise。对同一个名字先 `.cat` 再 `.num` 会在 `build()` 被名字重叠检查抓到。
+
+一次 `table` 调用读起来就像它建出的数据——这里的 `meals` 在四行之上带三个数值列、两个类别列：
+
+```emo
+const meals = plot.table(
+  { "bill": [16.99, 10.34, 21.01, 23.68], "tip": [1.01, 1.66, 3.50, 3.31], "party": [2.0, 3.0, 2.0, 4.0] },
+  { "day": ["Sun", "Sat", "Sun", "Sat"], "time": ["Dinner", "Dinner", "Lunch", "Dinner"] }
+)
+```
+
+读取走列的类型这一边——`rows` 是行数：
+
+```emo
+meals.rows                    // 4
+meals.number("bill")          // 数值列的值
+meals.presence("bill")        // 并行的 presence 数组
+meals.label("day")            // 类别列的值
+```
 
 `Table` 上也可直接用的列辅助：
 
@@ -570,6 +621,14 @@ def clustermap(t Table, ch Channels) Figure
 
 2. 原有的根函数接收 `Map[String, String]`，为兼容原样不变：`plot.scatter(t Table, ch Map[String, String]) Figure`，同样 14 个名字（`plot.line`、`plot.reg`、`plot.hist`、`plot.kde`、`plot.ecdf`、`plot.box`、`plot.violin`、`plot.bar`、`plot.count`、`plot.strip`、`plot.point`、`plot.heatmap`、`plot.clustermap`），以及根上的 `*_axes` 形式（`plot.scatter_axes`、`plot.line_axes`、……、`plot.clustermap_axes`）。另有两个公开根辅助直接暴露分派：`plot.panel_axes(kind String, t Table, ch Map[String, String]) Axes`（为给定图型名建单个不分面面板）和 `plot.faceted(t Table, ch Map[String, String], kind String) Figure`（对图型 `kind` 运行分面组装器）。
 
+两种形式回答同一张图——`to_map()` 负责转换：
+
+```emo
+const ch = plot.channels().x("bill").y("tip").color("day").size("party")
+const f1 = plot.stat.scatter(meals, ch)
+const f2 = plot.scatter(meals, ch.to_map())   // 相同的 Figure
+```
+
 两种形式的通道校验只在通道“名字”拼错在哪一步暴露上不同：`Channels` 在编译期抓错方法名，Map 形式在运行时经 `internal.channels.check` 检查键（未知词或该图不读的通道 raise）。列种类、必需通道和行形状两者都在建图时检查。`Channels` 里漏掉必需通道同样会在建图时因通道缺失而 raise。
 
 各数据集图读取的通道（`r` 必填，`o` 可选，`-` 不读且在 Map 形式里传入即 raise）：
@@ -607,6 +666,32 @@ def clustermap(t Table, ch Channels) Figure
 - `line`：每个分组水平一条折线，按表自身的行顺序画（行从不按 x 排序）。映射了 `color`、`marker`、`dash` 类别列时，颜色、点章形状和虚线样式各按水平的排序位置解析。标签默认取列名。
 - `reg`：不分组的单面板拟合（分面仍把它拆成多面板）。对保留的 `x`/`y` 对拟合 OLS，按序画：95% 置信带（在 `[xlo, xhi]` 上取 50 个网格点，`Band` mark，标签 `"95% band"`，最先画）、散点（`Scatter`，无标签）、拟合直线（`Line`，标签 `"fit"`）。至少需要两个可画的行。
 
+`scatter` 画 `meals`——每个 `day` 一个系列，每个点按 `party` 定大小：
+
+```emo
+plot.svg(plot.scatter(meals, { "x": "bill", "y": "tip", "color": "day", "size": "party" }))
+```
+
+`line` 每个 `region` 一条系列，按表自己的行序画：
+
+```emo
+const regions = plot.table(
+  { "quarter": [1.0, 2.0, 3.0, 4.0, 1.0, 2.0, 3.0, 4.0], "revenue": [12.0, 18.0, 15.0, 24.0, 9.0, 11.0, 16.0, 14.0] },
+  { "region": ["west", "west", "west", "west", "east", "east", "east", "east"] }
+)
+plot.svg(plot.line(regions, { "x": "quarter", "y": "revenue", "color": "region", "dash": "region" }))
+```
+
+`reg` 把 `score` 拟合到 `hours` 上，把置信带画在点下：
+
+```emo
+const study = plot.table(
+  { "hours": [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], "score": [52.0, 55.0, 61.0, 64.0, 66.0, 71.0, 74.0, 77.0] },
+  {}
+)
+plot.svg(plot.reg(study, { "x": "hours", "y": "score" }))
+```
+
 ### 分布图：`hist`、`kde`、`ecdf`、`box`、`violin`
 
 - `hist`：要求数值 `x`、可选类别 `color`（给数值 `color` 会 raise）。所有分组共享整体观测 `[min, max]` 网格和箱数 `max(1, ceil(sqrt(total_kept_rows)))`，水平之间在同一张直方图刻度上可比；每组一个 `Hist` mark，按分组水平取调色板色并以水平名作标签。y 标签默认 `"count"`。
@@ -614,6 +699,20 @@ def clustermap(t Table, ch Channels) Figure
 - `ecdf`：要求数值 `x`、可选类别 `color`。每组排序数值，画出经过每个值累积比例的阶梯折线（y 为 `proportion`）。
 - `box`：要求类别 `x`（给数值 `x` raise）和数值 `y`；不读 `color`。水平取 `y` 在场的行上的类别值（按字节排序）；没有保留行的水平不出现。对每水平算 Tukey 统计并出一条 `BoxPlot` mark。y 标签是 `y` 列名。
 - `violin`：要求类别 `x` 和数值 `y`；不读 `color`。每水平在 `lo - 3h` 到 `hi + 3h` 上取 100 点做 Silverman KDE，所有密度除以整行最大密度归一化，使小提琴宽度可比。某水平 `y` 标准差为 0 或 IQR 为 0 时 raise。出一条 `Violin` mark。
+
+同一张表，五张图——考试分数按班拆开：
+
+```emo
+const exam = plot.table(
+  { "score": [62.0, 70.0, 75.0, 81.0, 88.0, 58.0, 66.0, 73.0, 55.0, 68.0, 77.0, 83.0] },
+  { "class": ["A", "A", "A", "A", "A", "A", "B", "B", "B", "B", "B", "B"] }
+)
+plot.svg(plot.hist(exam, { "x": "score", "color": "class" }))
+plot.svg(plot.kde(exam, { "x": "score", "color": "class" }))
+plot.svg(plot.ecdf(exam, { "x": "score", "color": "class" }))
+plot.svg(plot.box(exam, { "x": "class", "y": "score" }))
+plot.svg(plot.violin(exam, { "x": "class", "y": "score" }))
+```
 
 ### 类别图：`bar`、`count`、`strip`、`point`
 
@@ -623,6 +722,20 @@ def clustermap(t Table, ch Channels) Figure
 - `count`：不需要 `y`；统计 `x` 每个排序水平的行数，画 `mark.bar(levels, counts)`，y 标签 `"count"`。标签列零行时 raise。
 - `strip`：要求数值 `y`、可选类别 `color`。在 band 中心不抖动地按原始行序画原始点（重叠的点保留为数据本身），按 `color` 水平拆成多个 `Strip` mark，按水平着色和命名。y 标签是 `y` 列名。
 - `point`：要求数值 `y`，像 `bar` 一样算每水平均值，画一个 `Point` mark，按排序后的 band 顺序连线并盖上 `circle` 点章（`point_style`）。y 标签是 `y` 列名。
+
+四张图共用这张营收表：
+
+```emo
+const regions = plot.table(
+  { "revenue": [12.0, 9.0, 18.0, 11.0, 15.0, 16.0, 24.0, 14.0] },
+  { "region": ["west", "east", "west", "east", "west", "east", "west", "east"],
+    "kind": ["store", "store", "online", "online", "store", "online", "online", "store"] }
+)
+plot.svg(plot.bar(regions, { "x": "region", "y": "revenue" }))
+plot.svg(plot.count(regions, { "x": "region" }))
+plot.svg(plot.strip(regions, { "x": "region", "y": "revenue", "color": "kind" }))
+plot.svg(plot.point(regions, { "x": "region", "y": "revenue" }))
+```
 
 ### 矩阵图：`heatmap` 与 `clustermap`
 
@@ -1227,4 +1340,4 @@ const ax = plot.axes().with_y_label("units").with_marks([
 - `examples/plot_demo`——原有的声明式与 `Table` 数据集图目录（覆盖每种 mark 与数据集图家族、分面、log 与固定域、深色主题、终端输出）。
 - `examples/png_demo`——PNG `Bytes` 长度、文件头字节与终端渲染 golden（托管目标）。
 
-相关手册页：运行 `emo man plot` 看精简包参考页，`emo man stdlib` 看包索引与通用约定，`emo man modules-and-visibility` 看包子模块与 `internal/` 可见性规则。
+包背后的设计笔记见 [`docs/zh-CN/visualization.md`](../visualization.md)。相关手册页：运行 `emo man plot` 看精简包参考页，`emo man stdlib` 看包索引与通用约定，`emo man modules-and-visibility` 看包子模块与 `internal/` 可见性规则。

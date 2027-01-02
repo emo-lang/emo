@@ -907,7 +907,8 @@ through one `render`, differing only in the renderer they construct, so
 another backend joins the same way without disturbing the figure or the
 marks.
 
-See also: the full guide page served as `emo man plot_guide` ([`plot_guide.md`](plot_guide.md)), the hands-on guide [`docs/plot-guide.md`](../plot-guide.md),
+See also: the guide page served as `emo man plot-guide`
+([`docs/guide/plot-guide.md`](../guide/plot-guide.md)),
 `examples/plot_canvas`, `examples/plot_demo`, `examples/png_demo`, and
 the design note
 [`docs/visualization.md`](../visualization.md).

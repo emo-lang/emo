@@ -159,11 +159,12 @@ $ emo man syntax --cn | head -1
 # Emo 语法
 ```
 
-`--cn` 在三个层架上的行为一致。在终端上它把中文镜像按同样的 man 格式排版（包页在 SYNOPSIS 保留真实清单的 `deps` 版本钉与 `import`；`plot_guide` 这类指南页没有钉版）。走管道或重定向时，原样输出中文镜像文件的字节。不带页名的 `emo man --cn` 用相同的页名列出中文摘要。页名始终是英文标识（`plot_guide`、`plot`、`Bytes`——绝不使用中文标题）。某页没有中文镜像时，`--cn` 不会静默回退英文：它在 stderr 说明缺少中文译文并以 65 退出。
+`--cn` 在四个层架上的行为一致。在终端上它把中文镜像按同样的 man 格式排版（包页在 SYNOPSIS 保留真实清单的 `deps` 版本钉与 `import`；`plot-guide` 这类指南页没有钉版）。走管道或重定向时，原样输出中文镜像文件的字节。不带页名的 `emo man --cn` 用相同的页名列出中文摘要。页名始终是英文标识（`plot-guide`、`plot`、`Bytes`——绝不使用中文标题）。某页没有中文镜像时，`--cn` 不会静默回退英文：它在 stderr 说明缺少中文译文并以 65 退出。
 
 页面不是手工复制的：构建时由 `devtools/gen-man-data.sh`、
-`devtools/gen-docs-data.sh` 与 `devtools/gen-lang-data.sh` 分别从
-`docs/stdlib.md` 加 `docs/stdlib/*.md`、`docs/intro/*.md`、`docs/lang/*.md`
+`devtools/gen-guide-data.sh`、`devtools/gen-docs-data.sh` 与
+`devtools/gen-lang-data.sh` 分别从
+`docs/stdlib.md` 加 `docs/stdlib/*.md`、`docs/guide/*.md`、`docs/intro/*.md`、`docs/lang/*.md`
 以及它们在 `docs/zh-CN/` 下的镜像生成 `pages` 与 `zh_pages` 数据列表
 （dune 规则同时依赖英文与中文目录），所以改文档或译文再重新构建就是全部更新——与标准库源码走过的路径
 相同(T24.2)。`just man-check`(或 `devtools/check-man-data.sh`)会把

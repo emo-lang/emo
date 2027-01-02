@@ -1247,7 +1247,7 @@ Targets: both hosted targets. Fourteen dataset charts over a validating `Table` 
 relational, distribution, categorical, and matrix — with log scales,
 fixed domains, legends, faceting, themes, and hand-built marks.
 Reference: [`docs/stdlib/plot.md`](stdlib/plot.md) · Guide:
-[`docs/plot-guide.md`](plot-guide.md) · Demo: `examples/plot_demo`.
+[`docs/guide/plot-guide.md`](guide/plot-guide.md) · Demo: `examples/plot_demo`.
 
 ## The `canvas` package
 
