@@ -105,6 +105,7 @@ The packages:
 | [`syscall`](#the-syscall-package) | the EmoOS gate's user side: the typed `ecall` surface | `riscv64` |
 | [`wasm`](#the-wasm-package) | a WebAssembly runtime in Emo: decode, validate, execute, host imports | `c` |
 | [`gc`](#the-gc-package) | the GC heap's collector: tagged accessors over the machine object model, mark-sweep with cycle reclamation | the interpreter run, `c`, `riscv64` |
+| [`lexer`](#the-lexer-package) | lossless Emo source lexer: compiler tokens, comments, line breaks, positions, and directives | `c`, `wasm` |
 
 "both hosted targets" means `c` and `wasm`, the targets most packages
 declare; the table names each package's own list. It is the package's
@@ -1719,3 +1720,20 @@ it names dies at the next `collect`.
 
 Targets: the interpreter run, `c`, `riscv64`. Reference:
 [`docs/stdlib/gc.md`](stdlib/gc.md) · Demo: `examples/gc_demo`.
+
+## The `lexer` package
+
+Emo source cut into the tokens the compiler's own lexer finds, with
+the same boundaries and spellings, plus what that lexer throws away:
+every prose comment (`Cmt`), the line breaks before each token (`nl`),
+each token's 1-based line and byte column, and the leading comments
+waiting on each token (`pre`). Directives (`// #name`, `// @name`)
+lex as their own `directive` tokens with their arguments as ordinary
+tokens after them; strings split into `str_open`, `chunk`,
+`interp_open`/`interp_close` holes, and `str_end` without re-spelling
+a single escape. Malformed input returns `(R.error, reason)` with
+`reason` reading `lexer: <line>:<col>: <message>`.
+
+Targets: `["c", "wasm"]`. Reference:
+[`docs/stdlib/lexer.md`](stdlib/lexer.md) · Demo:
+`examples/lexer_demo`.

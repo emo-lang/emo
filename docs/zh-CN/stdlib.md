@@ -72,6 +72,7 @@ REPL 是唯一没有 manifest 的 `import`：会话不钉任何版本，标准�
 | [`syscall`](#syscall-包) | EmoOS 门的用户侧：带类型的 `ecall` 表面 | `riscv64` |
 | [`wasm`](#wasm-包) | 用 Emo 写的 WebAssembly 运行时：解码、验证、执行、宿主 import | `c` |
 | [`gc`](#gc-包) | GC 堆的收集器：机器对象模型上的打标访问器，带环回收的 mark-sweep | 解释器运行、`c`、`riscv64` |
+| [`lexer`](#lexer-包) | 无损 Emo 源码词法器：编译器 token、注释、换行、位置与指令 | `c`、`wasm` |
 
 "两个托管目标"指 `c` 与 `wasm`，也是多数包声明的名单；表格逐项列出每个包自己的 target。这是包的清单，不是语言的：解释器直接求值程序、不产生产物;完整的构建目标集合——`c`、`wasm`、`riscv64`——在 [`demo-targets.md`](demo-targets.md) 里被逐一走通。
 
@@ -1141,3 +1142,11 @@ gc.compact()         // 标记、滑动、重写引用,应答归还的尾词
 
 目标：解释器运行、`c`、`riscv64`。参考：
 [`docs/zh-CN/stdlib/gc.md`](stdlib/gc.md) · 示例：`examples/gc_demo`。
+
+## lexer 包
+
+把 Emo 源码切分成编译器自己的词法器所识别的 token，边界与拼写完全一致，并保留被丢弃的信息：每条普通注释（`Cmt`）、每个 token 前的换行数（`nl`）、token 的 1 基行号与字节列号，以及附着在 token 前的注释列表（`pre`）。指令（`// #name`、`// @name`）作为独立的 `directive` token 发出，参数跟在其后按普通 token 切分；字符串拆成 `str_open`、`chunk`、插值洞 `interp_open`/`interp_close` 与 `str_end`，不改动任何转义写法。非法输入返回 `(R.error, reason)`，`reason` 形如 `lexer: <line>:<col>: <message>`。
+
+目标：`["c", "wasm"]`。参考：
+[`docs/zh-CN/stdlib/lexer.md`](stdlib/lexer.md) · 示例：
+`examples/lexer_demo`。

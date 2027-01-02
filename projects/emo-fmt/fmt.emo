@@ -28,12 +28,14 @@
 // added, dropped, or re-spelled — which is what makes formatting
 // idempotent and leaves the program's meaning untouched.
 
+import "lexer"
+
 const spaces16 = "                "
 const cmp_ops = ["==", "!=", "<", "<=", ">", ">="]
 const unary_ops = ["!", "-", "~"]
 
 class Fmt {
-  def init(toks Array[lex.Tok], manifest Bool) {
+  def init(toks Array[lexer.Tok], manifest Bool) {
     self.toks = toks
     self.manifest = manifest
     self.pos = 0
@@ -85,11 +87,11 @@ class Fmt {
     return self.err == ""
   }
 
-  def cur() lex.Tok {
+  def cur() lexer.Tok {
     return self.toks[self.pos]
   }
 
-  def ahead(k Int64) lex.Tok {
+  def ahead(k Int64) lexer.Tok {
     const j = self.pos + k
     if j >= self.toks.length() {
       return self.toks[self.toks.length() - 1]
@@ -147,7 +149,7 @@ class Fmt {
 
   // Whether a token sits right against the one before it — what a
   // call's parentheses owe their callee and an optional `?` its type.
-  def touches_previous(t lex.Tok) Bool {
+  def touches_previous(t lexer.Tok) Bool {
     return self.prev_line == t.line && self.prev_end == t.col
   }
 
@@ -160,7 +162,7 @@ class Fmt {
   }
 
   def found() String {
-    return lex.describe(self.cur())
+    return lexer.describe(self.cur())
   }
 
   def begin() {
@@ -321,7 +323,7 @@ class Fmt {
   // Prints one token: the comments before it first, each where the
   // source had it, then the token itself. The end of the file prints
   // its trailing comments and nothing else.
-  def put(t lex.Tok, kind String, text String, role String) {
+  def put(t lexer.Tok, kind String, text String, role String) {
     var i = 0
     while i < t.pre.length() {
       self.comment(t.pre[i], role)
@@ -336,7 +338,7 @@ class Fmt {
     }
   }
 
-  def comment(c lex.Cmt, role String) {
+  def comment(c lexer.Cmt, role String) {
     if c.nl == 0 {
       // trailing the code on its line
       if self.line_len > 0 {
@@ -2413,8 +2415,11 @@ class Fmt {
 // Formats one source. The manifest profile — `package.emo` — is the
 // one place a bare brace after a name opens a configuration block.
 def run(source String, manifest Bool) (R, String) {
-  case lex.tokenize(source) {
+  case lexer.tokenize(source) {
     (R.error, why) then {
+      if why.starts_with?("lexer: ") {
+        return (R.error, why.substring(7, why.length() - 7))
+      }
       return (R.error, why)
     }
     (R.ok, toks) then {

@@ -1,0 +1,17 @@
+kw | const | 2:1 nl=1 pre=1
+ident | answer | 2:7 nl=0 pre=0
+op | = | 2:14 nl=0 pre=0
+num | 1_000 | 2:16 nl=0 pre=0
+ident | text | 3:1 nl=1 pre=0
+op | = | 3:6 nl=0 pre=0
+str_open | " | 3:8 nl=0 pre=0
+chunk | n= | 3:9 nl=0 pre=0
+interp_open | ${ | 3:11 nl=0 pre=0
+ident | answer | 3:13 nl=0 pre=0
+interp_close | } | 3:19 nl=0 pre=0
+str_end | " | 3:20 nl=0 pre=0
+eof |  | 4:1 nl=1 pre=0
+first comment: // note
+first kind: `const`
+num kind: `1_000`
+refused: lexer: 1:5: unterminated string literal

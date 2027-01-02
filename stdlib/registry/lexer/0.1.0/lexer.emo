@@ -1,9 +1,9 @@
-// The lexer: the source cut into the tokens the compiler's own lexer
-// finds — the same boundaries, the same spellings — plus what that
-// lexer throws away: every comment, the line breaks before each token,
-// and where each token sits. The formatter prints from this stream and
-// nothing else, so a token is never re-spelled: a number keeps its `_`
-// separators, a string keeps its escapes, a comment keeps its words.
+// The lexer package: Emo source cut into the tokens the compiler's
+// own lexer finds — the same boundaries, the same spellings — plus
+// what that lexer throws away: every comment, the line breaks before
+// each token, and where each token sits. A consumer reads this stream
+// and nothing else, so a token is never re-spelled: a number keeps its
+// `_` separators, a string keeps its escapes, a comment keeps its words.
 //
 // What the lexer refuses, it refuses the way the compiler does: a
 // string left open, an escape that does not exist, a `_` that does not
@@ -165,8 +165,8 @@ def describe(t Tok) String {
 }
 
 // The whole source as tokens, ending with an `eof` that carries any
-// trailing comments — or the reason the source cannot be lexed, with
-// its line and column.
+// trailing comments — or the reason the source cannot be lexed,
+// prefixed `lexer:` and carrying the line and column.
 def tokenize(source String) (R, Array[Tok]) {
   const b = source.to_bytes()
   const n = b.length()
@@ -243,7 +243,7 @@ def tokenize(source String) (R, Array[Tok]) {
         }
         if ch == 92 {
           if i + 1 >= n {
-            return (R.error, "${open_line}:${open_col}: unterminated string literal")
+            return (R.error, "lexer: ${open_line}:${open_col}: unterminated string literal")
           }
           const e = b.get(i + 1)
           var ok = e == 110 || e == 114 || e == 116 || e == 92 || e == squote || e == dquote
@@ -255,20 +255,20 @@ def tokenize(source String) (R, Array[Tok]) {
             if quote == btick {
               hint = "supported escapes are \\n \\r \\t \\\\ \\' \\\" and \\`"
             }
-            return (R.error, "${line}:${col}: invalid escape sequence — ${hint}")
+            return (R.error, "lexer: ${line}:${col}: invalid escape sequence — ${hint}")
           }
           i = i + 2
           col = col + 2
           continue
         }
         if ch == lf {
-          return (R.error, "${open_line}:${open_col}: unterminated string literal")
+          return (R.error, "lexer: ${open_line}:${open_col}: unterminated string literal")
         }
         i = i + 1
         col = col + 1
       }
       if !closed {
-        return (R.error, "${open_line}:${open_col}: unterminated string literal")
+        return (R.error, "lexer: ${open_line}:${open_col}: unterminated string literal")
       }
       continue
     }
@@ -322,10 +322,10 @@ def tokenize(source String) (R, Array[Tok]) {
           scanning = false
         }
         if name_len == 0 {
-          return (R.error, "${sline}:${scol}: a directive needs a name after its sigil")
+          return (R.error, "lexer: ${sline}:${scol}: a directive needs a name after its sigil")
         }
         if nl == 0 && out.length() > 0 {
-          return (R.error, "${sline}:${scol}: a directive must be on its own line")
+          return (R.error, "lexer: ${sline}:${scol}: a directive must be on its own line")
         }
         out.push(Tok.new(kind: "directive", text: source.substring(start, k - start), line: sline, col: scol, nl: nl, pre: pre.to_array()))
         pre = ArrayBuilder.new()
@@ -340,10 +340,10 @@ def tokenize(source String) (R, Array[Tok]) {
           m = m + 1
         }
         if m < j && b.get(m) == 40 {
-          return (R.error, "${sline}:${scol}: a directive's arguments must touch its name — write `@name(...)`")
+          return (R.error, "lexer: ${sline}:${scol}: a directive's arguments must touch its name — write `@name(...)`")
         }
         if m < j {
-          return (R.error, "${sline}:${scol}: a directive takes only its name and optional (arguments)")
+          return (R.error, "lexer: ${sline}:${scol}: a directive takes only its name and optional (arguments)")
         }
         i = j
         col = scol + (j - start)
@@ -489,7 +489,7 @@ def tokenize(source String) (R, Array[Tok]) {
               ws_after = is_ws(b.get(i + 2))
             }
             if !ws_before || !ws_after {
-              return (R.error, "${tline}:${tcol}: the send operator `<-` needs a space on each side — write `a <- b`, never `a<-b`")
+              return (R.error, "lexer: ${tline}:${tcol}: the send operator `<-` needs a space on each side — write `a <- b`, never `a<-b`")
             }
             text = "<-"
             i = i + 2
@@ -557,7 +557,7 @@ def tokenize(source String) (R, Array[Tok]) {
         if c == 36 {
           // a quote's hole opener, outside any string
           if i + 1 >= n || b.get(i + 1) != 123 {
-            return (R.error, "${tline}:${tcol}: unexpected character `$` — `@`, `$` and `#` have no meaning in Emo")
+            return (R.error, "lexer: ${tline}:${tcol}: unexpected character `$` — `@`, `$` and `#` have no meaning in Emo")
           }
           kind = "interp_open"
           text = dollar_brace
@@ -606,7 +606,7 @@ def tokenize(source String) (R, Array[Tok]) {
             const run = scan_digits(b, i, cls)
             i = run[0]
             if run[2] != "" {
-              return (R.error, "${tline}:${tcol}: ${run[2]}")
+              return (R.error, "lexer: ${tline}:${tcol}: ${run[2]}")
             }
             if run[1] == 0 {
               var word = "octal"
@@ -616,20 +616,20 @@ def tokenize(source String) (R, Array[Tok]) {
               if cls == 2 {
                 word = "binary"
               }
-              return (R.error, "${tline}:${tcol}: a ${word} literal needs at least one digit")
+              return (R.error, "lexer: ${tline}:${tcol}: a ${word} literal needs at least one digit")
             }
           } else {
             const run = scan_digits(b, i, 0)
             i = run[0]
             if run[2] != "" {
-              return (R.error, "${tline}:${tcol}: ${run[2]}")
+              return (R.error, "lexer: ${tline}:${tcol}: ${run[2]}")
             }
             if i < n && b.get(i) == 46 && i + 1 < n && is_digit(b.get(i + 1)) {
               i = i + 1
               const frac = scan_digits(b, i, 0)
               i = frac[0]
               if frac[2] != "" {
-                return (R.error, "${tline}:${tcol}: ${frac[2]}")
+                return (R.error, "lexer: ${tline}:${tcol}: ${frac[2]}")
               }
               has_dot = true
             }
@@ -644,7 +644,7 @@ def tokenize(source String) (R, Array[Tok]) {
                 const exp = scan_digits(b, i, 0)
                 i = exp[0]
                 if exp[2] != "" {
-                  return (R.error, "${tline}:${tcol}: ${exp[2]}")
+                  return (R.error, "lexer: ${tline}:${tcol}: ${exp[2]}")
                 }
                 has_exp = true
               }
@@ -658,7 +658,7 @@ def tokenize(source String) (R, Array[Tok]) {
           // plain Int64 digits take no suffix
           if radix || (!has_dot && !has_exp && !is_byte) {
             if i < n && b.get(i) == 76 {
-              return (R.error, "${tline}:${tcol}: Int64 literals need no suffix — write the digits bare; the default is Int64")
+              return (R.error, "lexer: ${tline}:${tcol}: Int64 literals need no suffix — write the digits bare; the default is Int64")
             }
           }
           text = source.substring(start, i - start)
@@ -673,7 +673,7 @@ def tokenize(source String) (R, Array[Tok]) {
           }
           if i < n && b.get(i) == 63 {
             if i + 1 < n && (is_ident_letter(b.get(i + 1)) || b.get(i + 1) == 63) {
-              return (R.error, "${tline}:${tcol}: a predicate name's `?` must be its last character")
+              return (R.error, "lexer: ${tline}:${tcol}: a predicate name's `?` must be its last character")
             }
             i = i + 1
           }
@@ -696,23 +696,23 @@ def tokenize(source String) (R, Array[Tok]) {
         if c == squote {
           i = i + 1
           if i >= n {
-            return (R.error, "${tline}:${tcol}: unterminated character literal")
+            return (R.error, "lexer: ${tline}:${tcol}: unterminated character literal")
           }
           const first = b.get(i)
           if first == squote {
-            return (R.error, "${tline}:${tcol}: character literal must contain exactly one character")
+            return (R.error, "lexer: ${tline}:${tcol}: character literal must contain exactly one character")
           }
           if first == lf {
-            return (R.error, "${tline}:${tcol}: unterminated character literal")
+            return (R.error, "lexer: ${tline}:${tcol}: unterminated character literal")
           }
           var width = 0
           if first == 92 {
             if i + 1 >= n {
-              return (R.error, "${tline}:${tcol}: unterminated character literal")
+              return (R.error, "lexer: ${tline}:${tcol}: unterminated character literal")
             }
             const e = b.get(i + 1)
             if !(e == 110 || e == 114 || e == 116 || e == 92 || e == squote || e == dquote) {
-              return (R.error, "${tline}:${tcol}: invalid escape sequence — supported escapes are \\n \\r \\t \\\\ \\' and \\\"")
+              return (R.error, "lexer: ${tline}:${tcol}: invalid escape sequence — supported escapes are \\n \\r \\t \\\\ \\' and \\\"")
             }
             width = 2
           } else {
@@ -729,7 +729,7 @@ def tokenize(source String) (R, Array[Tok]) {
               width = 4
             }
             if width == 0 || i + width > n {
-              return (R.error, "${tline}:${tcol}: invalid UTF-8 in character literal — a character literal holds one Unicode scalar value")
+              return (R.error, "lexer: ${tline}:${tcol}: invalid UTF-8 in character literal — a character literal holds one Unicode scalar value")
             }
             var k = 1
             var ok = true
@@ -741,12 +741,12 @@ def tokenize(source String) (R, Array[Tok]) {
               k = k + 1
             }
             if !ok {
-              return (R.error, "${tline}:${tcol}: invalid UTF-8 in character literal — a character literal holds one Unicode scalar value")
+              return (R.error, "lexer: ${tline}:${tcol}: invalid UTF-8 in character literal — a character literal holds one Unicode scalar value")
             }
           }
           i = i + width
           if i >= n || b.get(i) != squote {
-            return (R.error, "${tline}:${tcol}: character literal must contain exactly one character")
+            return (R.error, "lexer: ${tline}:${tcol}: character literal must contain exactly one character")
           }
           i = i + 1
           text = source.substring(start, i - start)
@@ -755,9 +755,9 @@ def tokenize(source String) (R, Array[Tok]) {
 
         if kind == "" {
           if c == 64 || c == 35 {
-            return (R.error, "${tline}:${tcol}: unexpected character `${source.substring(i, 1)}` — `@`, `$` and `#` have no meaning in Emo")
+            return (R.error, "lexer: ${tline}:${tcol}: unexpected character `${source.substring(i, 1)}` — `@`, `$` and `#` have no meaning in Emo")
           }
-          return (R.error, "${tline}:${tcol}: unexpected character `${source.substring(i, 1)}`")
+          return (R.error, "lexer: ${tline}:${tcol}: unexpected character `${source.substring(i, 1)}`")
         }
       }
     }
@@ -774,10 +774,10 @@ def tokenize(source String) (R, Array[Tok]) {
     const f = fr.substring(d, 1)
     const at = "${fr_line.substring(d * 9, 9).to_int64()}:${fr_col.substring(d * 9, 9).to_int64()}"
     if f == "q" || f == "k" {
-      return (R.error, "${at}: unterminated string literal")
+      return (R.error, "lexer: ${at}: unterminated string literal")
     }
     if f == "i" {
-      return (R.error, "${at}: unterminated string interpolation")
+      return (R.error, "lexer: ${at}: unterminated string interpolation")
     }
     d = d - 1
   }
